@@ -1,74 +1,102 @@
 import { isIP } from "node:net";
-import { homedir } from "node:os";
-import { join, relative, isAbsolute, sep } from "node:path";
-import { readFile, realpath, stat } from "node:fs/promises";
+import { join } from "node:path";
+import { open } from "node:fs/promises";
+import { CONFIG_DIR_NAME, getAgentDir } from "@earendil-works/pi-coding-agent";
 import type { CaptureAgent } from "./CaptureAgent.ts";
-import type { CaptureHostConfiguration } from "./CaptureHostConfiguration.ts";
+import type { CaptureConnection } from "./CaptureConnection.ts";
 
 const reportedConfigurationProblems = new Set<string>();
+const accessKeyHeader = "x-contextdepot-key";
 
-/** Reads and validates the opt-in host binding from the private user configuration file. */
-export async function loadHostConfiguration(agent: CaptureAgent): Promise<CaptureHostConfiguration | undefined> {
+/** Resolves the sole enabled ContextDepot connection in the host's user-level MCP configuration. */
+export async function loadCaptureConnection(
+  agent: CaptureAgent,
+  cwd: string,
+  projectTrusted: boolean,
+): Promise<CaptureConnection | undefined> {
   try {
-    const configPath = join(homedir(), ".config", "contextdepot", "pi-session-memory.json");
-    const [text, fileStat] = await Promise.all([readFile(configPath, "utf8"), stat(configPath)]);
-    const document: unknown = JSON.parse(text);
-    if (!isRecord(document) || !isRecord(document.hosts)) {
-      return reportConfigurationProblem(agent, "expected a hosts object in pi-session-memory.json");
-    }
+    const servers = await readMcpServers(join(getAgentDir(), "mcp.json"));
+    const [candidate, another] = Object.entries(servers).flatMap(([alias, server]) =>
+      /^[A-Za-z0-9_-]{1,200}$/.test(alias) && isRecord(server) && server.enabled !== false &&
+      isRecord(server.headers) && Object.keys(server.headers).some((name) => name.toLowerCase() === accessKeyHeader)
+        ? [{ alias, server }]
+        : []);
+    if (!candidate) return undefined;
+    if (another) return reportConfigurationProblem(agent, "multiple enabled MCP servers declare X-ContextDepot-Key; keep only one enabled");
 
-    const host = document.hosts[agent];
-    if (host === undefined || (isRecord(host) && (host.enabled === false || host.enabled === undefined))) {
-      return undefined;
+    const { alias, server } = candidate;
+    if (server.enabled !== undefined && server.enabled !== true) {
+      return reportConfigurationProblem(agent, "the selected MCP server has an invalid enabled field");
     }
-    if (!isRecord(host) || host.enabled !== true) {
-      return reportConfigurationProblem(agent, "expected a host object with a boolean enabled field");
-    }
-
-    if (host.accessKey !== undefined) {
-      if (process.platform === "win32") {
-        return reportConfigurationProblem(agent, "remove accessKey and use tokenEnv on Windows");
-      }
-      if (typeof host.accessKey !== "string") return reportConfigurationProblem(agent, "accessKey must be a string");
-      const currentUid = process.getuid?.();
-      if ((fileStat.mode & 0o077) !== 0 || (currentUid !== undefined && fileStat.uid !== currentUid)) {
-        return reportConfigurationProblem(agent, "the accessKey file must be owned by and accessible only to the current user");
+    if (projectTrusted) {
+      const projectServers = await readMcpServers(join(cwd, CONFIG_DIR_NAME, "mcp.json"));
+      const namespace = alias.replace(/-/g, "_");
+      if (Object.keys(projectServers).some((name) => name.replace(/-/g, "_") === namespace)) {
+        return reportConfigurationProblem(agent, "the selected MCP server has a project override");
       }
     }
 
-    if (!isServerName(host.mcpServer)) return reportConfigurationProblem(agent, "mcpServer must be the configured MCP alias");
-    if (!isEndpoint(host.endpoint)) return reportConfigurationProblem(agent, "endpoint must be an HTTPS /mcp URL or a loopback HTTP /mcp URL");
-    const allowAllProjects = host.allowAllProjects === true;
-    const projectRoots = readProjectRoots(host.projectRoots);
-    if (allowAllProjects ? host.projectRoots !== undefined : !projectRoots?.length) {
-      return reportConfigurationProblem(agent, "set absolute projectRoots or allowAllProjects, but not both");
+    const endpoint = server.url;
+    if (!isEndpoint(endpoint) || Object.hasOwn(server, "command") ||
+        (server.type !== undefined && server.type !== "http" && server.type !== "streamable-http")) {
+      return reportConfigurationProblem(agent, "the selected MCP server must use a Streamable HTTP /mcp URL (HTTPS or loopback HTTP)");
     }
-
-    const tokenEnv = host.tokenEnv === undefined ? "CONTEXTDEPOT_MCP_TOKEN" : host.tokenEnv;
-    if (typeof tokenEnv !== "string" || !/^[A-Za-z_][A-Za-z0-9_]{0,127}$/.test(tokenEnv)) {
-      return reportConfigurationProblem(agent, "tokenEnv must be a valid environment variable name");
+    if (server.oauth !== undefined || server.auth !== undefined) {
+      return reportConfigurationProblem(agent, "the selected MCP server must use headers instead of OAuth or provider sign-in");
     }
-    const environmentKey = process.env[tokenEnv];
-    const accessKey = environmentKey?.trim()
-      ? environmentKey
-      : typeof host.accessKey === "string"
-        ? host.accessKey
-        : undefined;
-    if (!accessKey?.trim() || /[\r\n]/.test(accessKey)) {
-      return reportConfigurationProblem(agent, "a nonempty access key without newlines is required");
+    const headers = resolveHeaders(server.headers);
+    if (!headers?.get(accessKeyHeader)) {
+      return reportConfigurationProblem(agent, "the selected MCP server needs resolvable headers including X-ContextDepot-Key");
     }
-
-    return {
-      mcpServer: host.mcpServer,
-      endpoint: host.endpoint,
-      accessKey,
-      allowAllProjects,
-      ...(projectRoots ? { projectRoots } : {}),
-    };
-  } catch (error) {
-    if (isRecord(error) && error.code === "ENOENT") return undefined;
-    return reportConfigurationProblem(agent, "could not read or parse pi-session-memory.json");
+    return { mcpServer: alias, endpoint, headers };
+  } catch {
+    return reportConfigurationProblem(agent, "could not read or parse the host MCP configuration");
   }
+}
+
+async function readMcpServers(path: string): Promise<Record<string, unknown>> {
+  const document = await readJson(path);
+  if (document === undefined || (isRecord(document) && document.mcpServers === undefined)) return {};
+  if (!isRecord(document) || !isRecord(document.mcpServers)) throw new Error("Expected an mcpServers object");
+  return document.mcpServers;
+}
+
+async function readJson(path: string): Promise<unknown> {
+  const handle = await open(path, "r").catch((error: unknown) => {
+    if (isRecord(error) && error.code === "ENOENT") return undefined;
+    throw error;
+  });
+  if (!handle) return undefined;
+  try {
+    if (!(await handle.stat()).isFile()) throw new Error("Expected a regular configuration file");
+    return JSON.parse(await handle.readFile("utf8"));
+  } finally {
+    await handle.close();
+  }
+}
+
+function resolveHeaders(value: unknown): Headers | undefined {
+  if (!isRecord(value)) return undefined;
+  const headers = new Headers();
+  const variable = /^[A-Za-z_][A-Za-z0-9_]*$/;
+  try {
+    for (const [name, template] of Object.entries(value)) {
+      if (typeof template !== "string" || template.startsWith("!") || headers.has(name)) return undefined;
+      // Pi supports both env-reference forms and escapes for literal dollar and exclamation marks.
+      const resolved = template.replace(/\$\$|\$!|\$\{[^}]*\}|\$[A-Za-z_][A-Za-z0-9_]*/g, (reference) => {
+        if (reference === "$$" || reference === "$!") return reference[1] ?? "";
+        const name = reference.startsWith("${") ? reference.slice(2, -1) : reference.slice(1);
+        if (!variable.test(name)) return reference;
+        const value = process.env[name];
+        if (!value) throw new Error("Missing header environment variable");
+        return value;
+      });
+      headers.set(name, resolved);
+    }
+  } catch {
+    return undefined;
+  }
+  return headers;
 }
 
 function reportConfigurationProblem(agent: CaptureAgent, reason: string): undefined {
@@ -78,42 +106,6 @@ function reportConfigurationProblem(agent: CaptureAgent, reason: string): undefi
     console.warn(problem);
   }
   return undefined;
-}
-
-/** Allows only an explicitly configured root or an explicitly enabled all-projects setting. */
-export async function isProjectAllowed(configuration: CaptureHostConfiguration, cwd: string): Promise<boolean> {
-  if (configuration.allowAllProjects) return true;
-  if (!isAbsolute(cwd) || !configuration.projectRoots) return false;
-
-  try {
-    const realCwd = await realpath(cwd);
-    for (const root of configuration.projectRoots) {
-      try {
-        const realRoot = await realpath(root);
-        const pathFromRoot = relative(realRoot, realCwd);
-        if (pathFromRoot === "" || (pathFromRoot !== ".." && !pathFromRoot.startsWith(`..${sep}`) && !isAbsolute(pathFromRoot))) {
-          return true;
-        }
-      } catch {
-        // A missing project root cannot authorize a capture.
-      }
-    }
-  } catch {
-    return false;
-  }
-
-  return false;
-}
-
-function readProjectRoots(value: unknown): readonly string[] | undefined {
-  if (!Array.isArray(value) || value.length === 0 || !value.every((item) => typeof item === "string" && isAbsolute(item))) {
-    return undefined;
-  }
-  return [...new Set(value)];
-}
-
-function isServerName(value: unknown): value is string {
-  return typeof value === "string" && value === value.trim() && value.length > 0 && value.length <= 200 && !/[\u0000-\u001f\u007f]/.test(value);
 }
 
 function isEndpoint(value: unknown): value is string {
