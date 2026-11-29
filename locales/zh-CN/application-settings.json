@@ -330,7 +330,7 @@
   "settingsSessionMemoryDisabledTitle": "关闭后",
   "settingsSessionMemoryRequirementsTitle": "使用前",
   "settingsSessionMemoryDisabledWhy": "关闭后不再记录新的对话，尚未整理的内容会暂停处理。已经开始整理的内容可能仍会保存，已有记忆不会删除。重新启用后，会继续整理尚未超过保存期限的内容；暂停期间，保存期限不会延长。",
-  "settingsSessionMemoryRequirements": "目前支持 Codex。请先在“模型服务”中设置对话模型，再配置原生 MCP Hook 或显式启用 Skill 会话工作流。只打开这里的开关不会开始捕获。自动选择空间仍处于预览阶段；向量查找候选空间还需搜索模型。",
+  "settingsSessionMemoryRequirements": "请先在“模型服务”中设置对话模型，再按客户端配置捕获：Codex 使用原生 MCP Hook，Pi 或 ThinkRail 使用扩展，也可以显式启用 Skill 会话工作流。只打开这里的开关不会开始捕获。自动选择空间仍处于预览阶段；向量查找候选空间还需搜索模型。",
   "settingsSessionMemoryInference": "设置对话模型",
   "settingsSessionMemorySaveError": "暂时无法确认是否保存成功",
   "settingsSessionMemoryReconcile": "设置可能已经保存。请点击重试，确认当前设置后再修改。"

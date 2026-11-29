@@ -1,0 +1,29 @@
+name: Check Pi and ThinkRail npm package
+
+on:
+  pull_request:
+    paths:
+      - 'extensions/pi/**'
+      - 'skills/context-depot/**'
+      - '.github/workflows/check-pi-extension.yml'
+      - '.github/workflows/release-pi-extension.yml'
+      - 'LICENSE'
+
+permissions:
+  contents: read
+
+jobs:
+  pi-extension:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: extensions/pi/package-lock.json
+      - name: Build and inspect npm archive
+        run: bash extensions/pi/scripts/build-release.sh "$RUNNER_TEMP/context-depot-check"

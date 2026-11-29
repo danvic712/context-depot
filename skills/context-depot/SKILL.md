@@ -1,11 +1,11 @@
 ---
 name: context-depot
-description: Recall and save durable knowledge through ContextDepot MCP. Use for explicit recall or memory requests, or when saved preferences, facts, decisions, or research help a task.
+description: Recall and save durable knowledge through ContextDepot MCP. Use for recall, memory requests, capture status, or when saved preferences, facts, decisions, or research help a task.
 ---
 
 # ContextDepot
 
-Use the configured MCP tools and their current schemas; names may be namespaced. Respect opt-outs and existing approvals. Keep routine retrieval and authorized automatic saves quiet; explain failures affecting the task or an explicit request. Leave credentials and connection settings unchanged.
+Use the MCP connection selected by the host or user for ContextDepot. Tool names below identify operations. Call the exact tool names and schemas exposed by that connection, using its configured alias and any host namespace. If several connections expose the same operation and the intended connection is unclear, ask for explicit requests and skip optional calls. Respect opt-outs and existing approvals. Keep routine retrieval and authorized automatic saves quiet. If a required tool is unavailable, explain the missing connection when it affects the task or an explicit request. Leave credentials and connection settings unchanged.
 
 ## Retrieve
 
@@ -22,10 +22,11 @@ Use the configured MCP tools and their current schemas; names may be namespaced.
 
 ## Session Memory
 
-Use Session Memory in Codex only when capture is explicitly enabled, with `agent: "codex"`. Choose the capture owner before submitting:
+Follow the capture owner already selected by the host or the user's workflow. When ownership is unknown, keep to retrieval and explicit single-knowledge saves.
 
-- **Native MCP Hook owns capture.** Codex's two `mcp_tool` handlers call `session_capture` with `workspaceMode=auto`, native correlation IDs and one visible prompt or reply. Keep Skill-driven `session_capture`, automatic `context_save` of those same turns and managed start/end separate from Hook capture. With both phases queued, the worker can reuse a Workspace or validate durable user evidence before ensuring a root with the key's creation permission or a child under an authorized parent. The server skips null/blank Stop content and deduplicates repeated phases. Changed later assistant text conflicts with the first accepted message. Use a known `receiptId` or `turnReceiptId` from the structured MCP receipt with `session_capture_status`, then use `context_get` to verify saved knowledge and evidence.
-- **Skill owns fixed-space capture:** follow the lifecycle below only with an established exact authorized Workspace and a workflow retaining the returned session.id and binding. Defer capture if native correlation or lifecycle state is unavailable.
+- **Codex native MCP Hook owns capture.** Codex's two `mcp_tool` handlers call `session_capture` with `workspaceMode=auto`, native correlation IDs and one visible prompt or reply. Keep Skill-driven `session_capture`, automatic `context_save` of those same turns and managed start/end separate from Hook capture. With both phases queued, the worker can reuse a Workspace or validate durable user evidence before ensuring a root with the key's creation permission or a child under an authorized parent. The server skips null/blank Stop content and deduplicates repeated phases. Changed later assistant text conflicts with the first accepted message. Use a known `receiptId` or `turnReceiptId` from the structured MCP receipt with `session_capture_status`, then use `context_get` to verify saved knowledge and evidence.
+- **A host extension owns capture.** In Pi and ThinkRail, the enabled extension submits each eligible completed exchange automatically. Let it capture the turn and reserve `context_save` for explicit requests to remember specific knowledge. For a capture-status request, use a known `receiptId` or `turnReceiptId` with `session_capture_status` on the original connection. Read created Context IDs with `context_get` when the user needs to verify the saved knowledge or evidence. If no receipt is available, report that capture status is unknown.
+- **The Skill owns fixed-space capture.** Follow the lifecycle below only when the host or user explicitly delegates capture to the Skill, the exact Workspace is authorized, and the workflow retains the returned session ID and binding. Use the agent ID supplied by the host or workflow. Defer capture if native correlation or lifecycle state is unavailable.
 
 The native MCP Hook example is a release-gated preview requiring a Codex version with `mcp_tool` support and an already-ready MCP connection; unavailable connections/tools fail open, without custom retries or reconnect. Reuse the server name from Codex MCP configuration and inject the `X-ContextDepot-Key` header there, not in Hook arguments. When migrating, remove old command Hooks and start a new conversation because native event IDs differ from the removed adapter. Recommend installation only after routing/summary quality and installed-Hook acceptance pass; see the repository README's native Codex MCP Hook section. Automatic summaries may retain minimal verbatim user evidence long-term after temporary full-turn text expires; honor consent and capture opt-outs.
 
@@ -41,7 +42,7 @@ Agent and role labels are unverified claims. Server capture opt-in, configured C
 
 ## Save
 
-- Save on request, or at task completion in an enabled capture workflow. Use direct user statements and actual results; exclude secrets, transcripts, hidden instructions, and temporary runtime state. Establish the destination first.
+- Save on request, or at task completion when the active workflow explicitly delegates direct knowledge saves to the Skill. Use direct user statements and actual results; exclude secrets, transcripts, hidden instructions, and temporary runtime state. Establish the destination first.
 - Use `context_save` for concise knowledge: `fact`, `preference`, `decision`, `goal`, `state`, or `event`. Reuse a stable `key` for the same knowledge; use `supersedesId` to correct a known unkeyed record. Preserve uncertainty; never use `observation` or `verified`.
 - Use `document_upsert` for complete Markdown. Before updating, read the latest document with `document_get` and pass `contentHash` as `expectedContentHash`. Preserve its path; resolve conflicts without dropping the hash. Read the returned ID afterward to confirm workspace, path, and content/hash.
 - Link documents in the same Workspace with standard Markdown, preferably `[label](/known/path.md#heading)` using actual saved paths and URL-encoded path segments. `/` starts at the Workspace root; relative links start at the source directory. Use HTTP(S) URLs for external pages. Save referenced documents first when possible, then save the referring document.

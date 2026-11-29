@@ -1,0 +1,52 @@
+{
+  "name": "@danvic712/pi-context-depot",
+  "version": "0.1.0",
+  "description": "Automatic ContextDepot session memory capture for Pi and Pi-based agents",
+  "type": "module",
+  "keywords": [
+    "pi-package",
+    "thinkrail-extension"
+  ],
+  "files": [
+    "src/",
+    "skills/"
+  ],
+  "exports": {
+    "./capture": "./src/capture.ts",
+    "./thinkrail": "./src/thinkrail.ts"
+  },
+  "thinkrail": {
+    "api": "1.0",
+    "server": "./src/thinkrail.ts"
+  },
+  "peerDependencies": {
+    "@earendil-works/pi-coding-agent": "*"
+  },
+  "peerDependenciesMeta": {
+    "@earendil-works/pi-coding-agent": {
+      "optional": true
+    }
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "1.32.2"
+  },
+  "devDependencies": {
+    "@earendil-works/pi-coding-agent": "1.6.1",
+    "@types/node": "24.13.3",
+    "semver": "7.8.5",
+    "typescript": "6.0.2"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "pi": {
+    "extensions": [
+      "./src/pi.ts"
+    ]
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/danvic712/context-depot.git",
+    "directory": "extensions/pi"
+  }
+}
