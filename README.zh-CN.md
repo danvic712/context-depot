@@ -234,16 +234,16 @@ env_http_headers = { "X-ContextDepot-Key" = "CONTEXTDEPOT_MCP_TOKEN" }
 
 ### Pi 与 ThinkRail 扩展
 
-对应 npm 标签发布后，在客户端安装 `@danvic712/pi-context-depot`。包已包含 ContextDepot Skill，通过宿主安装即可，无需下载源码仓库。
+支持安装即启用的 npm 版本发布后，在客户端安装 `@danvic712/pi-context-depot`。包已包含 ContextDepot Skill，通过宿主安装即可，无需下载源码仓库。
 
 - **Pi** 运行 `pi install npm:@danvic712/pi-context-depot@latest`。
 - **ThinkRail** 在**设置 → Extensions & skills → Install package…**中输入 `npm:@danvic712/pi-context-depot@latest`，然后启用 **ContextDepot Session Memory**。
 
-需要固定版本时，将 `@latest` 换成已发布的具体版本，例如 `@0.1.0`。
+需要固定版本时，将 `@latest` 换成已发布的具体版本。
 
-1. 在宿主中通过 Streamable HTTP 连接 ContextDepot，确认该连接提供 `session_capture`。
-2. 在 `~/.config/contextdepot/pi-session-memory.json` 中启用 `hosts.pi` 或 `hosts.thinkrail`。填写实际 MCP 连接名、对应的 `/mcp` 地址和访问密钥，以及允许捕获的项目路径。[查看完整配置示例](extensions/pi/README.md#configure-automatic-capture)。
-3. 重启或重载宿主，完成一轮包含明确项目决策的对话。等待后台处理后，在 ContextDepot 的目标空间检查结果。若有收据 ID，可用同一 MCP 连接调用 `session_capture_status`。`accepted` 表示已入队。
+宿主加载扩展后，只要已有唯一启用且提供 `session_capture` 的 ContextDepot MCP 连接，就会自动捕获合格回合。ContextDepot 自动为每个回合路由 Workspace。[查看连接要求和停用方式](extensions/pi/README.md#自动启用)。
+
+要验证捕获，可完成一轮包含明确项目决策的对话，等待后台处理后检查对应 Workspace。若有收据 ID，可通过同一连接调用 `session_capture_status`。`accepted` 表示已入队。
 
 从本地版切换到 npm 时，先移除宿主中的旧扩展条目。宿主只需保留一份 ContextDepot Skill。
 

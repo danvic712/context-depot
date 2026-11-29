@@ -16,7 +16,7 @@ export async function deliverTurn(
   agent: string,
   turn: CapturedTurn,
   hostSignal: AbortSignal | undefined,
-  canSend: () => boolean,
+  canSend: () => Promise<boolean>,
 ): Promise<CaptureDelivery> {
   if (inFlightCount >= MAX_IN_FLIGHT) return { outcome: "busy" };
   inFlightCount++;
@@ -26,7 +26,7 @@ export async function deliverTurn(
   let outcome: CaptureDelivery = { outcome: "unknown" };
   try {
     for (let attempt = 0; attempt < 2; attempt++) {
-      if (hostSignal?.aborted || !canSend()) return { outcome: "cancelled" };
+      if (hostSignal?.aborted || !await canSend()) return { outcome: "cancelled" };
       const remaining = deadline - Date.now();
       if (remaining <= 0) return outcome;
       const attemptBudget = Math.min(attempt === 0 ? FIRST_ATTEMPT_MS : TOTAL_BUDGET_MS - FIRST_ATTEMPT_MS, remaining);
@@ -39,7 +39,7 @@ export async function deliverTurn(
       try {
         const transport = new StreamableHTTPClientTransport(new URL(connection.endpoint), {
           requestInit: {
-            headers: { "X-ContextDepot-Key": connection.accessKey },
+            headers: connection.headers,
             signal: controller.signal,
           },
           redirectPolicy: "same-origin",
@@ -57,7 +57,7 @@ export async function deliverTurn(
         }
 
         // A host reload or disconnect may have happened while the MCP connection was opening.
-        if (hostSignal?.aborted || !canSend()) return { outcome: "cancelled" };
+        if (hostSignal?.aborted || !await canSend()) return { outcome: "cancelled" };
         const result = await client.callTool({
           name: "session_capture",
           arguments: {

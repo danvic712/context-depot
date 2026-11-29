@@ -3,11 +3,12 @@ import { existsSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { setImmediate as nextEventLoopTurn } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
-import type { ExtensionAPI, ExtensionFactory } from "@earendil-works/pi-coding-agent";
-import { isProjectAllowed, loadHostConfiguration } from "./config.ts";
+import type { ExtensionAPI, ExtensionContext, ExtensionFactory } from "@earendil-works/pi-coding-agent";
+import { loadCaptureConnection } from "./config.ts";
 import { projectTurn } from "./turn.ts";
 import { deliverTurn } from "./transport.ts";
 import type { CaptureAgent } from "./CaptureAgent.ts";
+import type { CaptureConnection } from "./CaptureConnection.ts";
 import type { PendingTurn } from "./PendingTurn.ts";
 import type { PiCaptureHost } from "./PiCaptureHost.ts";
 
@@ -19,12 +20,20 @@ const skillRelativePath = "skills/context-depot/SKILL.md";
 
 /** Creates a Pi-compatible factory with a fixed, explicitly declared host identity. */
 export function createSessionCapture(host: Readonly<PiCaptureHost>): ExtensionFactory {
-  return async (pi: ExtensionAPI) => {
+  return (pi: ExtensionAPI) => {
     if (!isSupportedAgent(host.agent) || (host.mode !== "tui" && host.mode !== "rpc")) return;
-    const configuration = await loadHostConfiguration(host.agent);
+    let configuration: CaptureConnection | undefined;
     let pending: PendingTurn | undefined;
     let inFlight = false;
     let activeController: AbortController | undefined;
+
+    const readConnection = (context: ExtensionContext) =>
+      loadCaptureConnection(host.agent, context.cwd, context.isProjectTrusted());
+    const matchesHostConfiguration = async (connection: CaptureConnection, context: ExtensionContext) => {
+      const current = await readConnection(context);
+      return current?.mcpServer === connection.mcpServer && current.endpoint === connection.endpoint &&
+        JSON.stringify([...current.headers]) === JSON.stringify([...connection.headers]);
+    };
 
     pi.on("resources_discover", (_event, context) => {
       if (context.mode !== host.mode) return;
@@ -62,30 +71,31 @@ export function createSessionCapture(host: Readonly<PiCaptureHost>): ExtensionFa
 
     pi.on("before_agent_start", async (event, context) => {
       const candidate = pending;
+      const connection = configuration;
       if (!candidate) return;
       if (context.mode !== host.mode || event.messageType !== "user" || candidate.started ||
           context.sessionManager.getSessionId() !== candidate.sessionId || event.prompt !== candidate.text ||
-          !configuration || !hasBoundCaptureTool(pi, configuration.mcpServer) ||
-          !await isProjectAllowed(configuration, candidate.cwd)) {
+          context.cwd !== candidate.cwd || !connection || !await matchesHostConfiguration(connection, context)) {
         candidate.invalid = true;
         return;
       }
 
-      if (pending !== candidate || candidate.invalid) return;
+      if (pending !== candidate || candidate.invalid || configuration !== connection) return;
       candidate.started = true;
       event.systemPromptOptions.sections.context_depot_session_memory = [
         "The context-depot extension owns automatic capture for eligible completed turns in this chat.",
-        `The user-configured MCP connection name is ${JSON.stringify(configuration.mcpServer)}.`,
+        `The user-configured MCP connection name is ${JSON.stringify(connection.mcpServer)}.`,
         "Do not manually capture or save this same turn again. For a user-requested status check, use this connection's session_capture_status tool when its receipt is known.",
       ].join(" ");
     });
 
     pi.on("agent_settled", (event, context) => {
       const candidate = pending;
+      const connection = configuration;
       pending = undefined;
       if (!candidate || !candidate.started || candidate.invalid || event.aborted ||
-          !configuration || context.mode !== host.mode || context.sessionManager.getSessionId() !== candidate.sessionId ||
-          host.signal?.aborted || !hasBoundCaptureTool(pi, configuration.mcpServer)) return;
+          !connection || context.mode !== host.mode || context.sessionManager.getSessionId() !== candidate.sessionId ||
+          context.cwd !== candidate.cwd || host.signal?.aborted) return;
 
       const turn = projectTurn(context.sessionManager.getBranch(), {
         clientSessionId: candidate.sessionId,
@@ -103,13 +113,15 @@ export function createSessionCapture(host: Readonly<PiCaptureHost>): ExtensionFa
       const abortFromHost = () => controller.abort(host.signal?.reason);
       host.signal?.addEventListener("abort", abortFromHost, { once: true });
 
-      const canSend = () => !controller.signal.aborted &&
-        context.sessionManager.getSessionId() === candidate.sessionId &&
-        hasBoundCaptureTool(pi, configuration.mcpServer);
+      // MCP discovery can finish while the first prompt is starting. Require the tool at delivery.
+      const canSend = async () => !controller.signal.aborted && hasBoundCaptureTool(pi, connection.mcpServer) &&
+        await matchesHostConfiguration(connection, context) &&
+        !controller.signal.aborted && configuration === connection &&
+        context.sessionManager.getSessionId() === candidate.sessionId && hasBoundCaptureTool(pi, connection.mcpServer);
       const send = async () => {
         // ThinkRail applies pending resource reloads after Pi's settlement handlers return.
         if (host.agent === "thinkrail") await nextEventLoopTurn();
-        return deliverTurn(configuration, host.agent, turn, controller.signal, canSend);
+        return deliverTurn(connection, host.agent, turn, controller.signal, canSend);
       };
       void send()
         .then((delivery) => logDelivery(host.agent, delivery))
@@ -121,9 +133,10 @@ export function createSessionCapture(host: Readonly<PiCaptureHost>): ExtensionFa
         });
     });
 
-    pi.on("session_start", () => {
+    pi.on("session_start", async (_event, context) => {
       pending = undefined;
       activeController?.abort(new Error("session_start"));
+      configuration = context.mode === host.mode ? await readConnection(context) : undefined;
     });
     pi.on("session_tree", () => {
       if (pending?.started) pending.invalid = true;
@@ -132,6 +145,7 @@ export function createSessionCapture(host: Readonly<PiCaptureHost>): ExtensionFa
     });
     pi.on("session_shutdown", () => {
       pending = undefined;
+      configuration = undefined;
       activeController?.abort(new Error("session_shutdown"));
     });
   };

@@ -243,16 +243,16 @@ For managed session lifecycle, recall and status tools instead of native Hooks, 
 
 ### Pi and ThinkRail extension
 
-Install `@danvic712/pi-context-depot` in your client after the corresponding npm tag is available. The package includes the ContextDepot Skill and installs through the host without a repository checkout.
+Install `@danvic712/pi-context-depot` in your client after an npm release with automatic activation is available. The package includes the ContextDepot Skill and installs through the host without a repository checkout.
 
 - **Pi:** run `pi install npm:@danvic712/pi-context-depot@latest`.
 - **ThinkRail:** open **Settings → Extensions & skills → Install package…**, enter `npm:@danvic712/pi-context-depot@latest`, then enable **ContextDepot Session Memory**.
 
-To pin an installation, replace `@latest` with a published version, such as `@0.1.0`.
+To pin an installation, replace `@latest` with a published version.
 
-1. In the host, connect ContextDepot over Streamable HTTP and confirm the connection exposes `session_capture`.
-2. In `~/.config/contextdepot/pi-session-memory.json`, enable the matching host under `hosts.pi` or `hosts.thinkrail`. Use the actual MCP alias, its matching `/mcp` URL and access key, and the project roots to include. [See the configuration example](extensions/pi/README.md#configure-automatic-capture).
-3. Restart or reload the host, then finish a chat turn containing a clear project decision. Check the intended space in ContextDepot after background processing. If you have a receipt ID, call `session_capture_status` on the same MCP connection. `accepted` means the turn was queued.
+Once loaded, the extension automatically captures eligible turns when the host has a single enabled ContextDepot MCP connection exposing `session_capture`. ContextDepot routes each turn to a Workspace. [See connection requirements and how to stop capture](extensions/pi/README.md#automatic-activation).
+
+To verify capture, finish a turn with a clear project decision and check its Workspace after background processing. If you have a receipt ID, call `session_capture_status` on the same connection. `accepted` means the turn was queued.
 
 If you previously installed a local copy of the extension, remove that entry before switching to npm. Keep one copy of the Skill in the host.
 
