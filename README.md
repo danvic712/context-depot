@@ -10,7 +10,7 @@
 
 ContextDepot gives your AI assistants a shared place to keep knowledge. Save facts, preferences, decisions and Markdown documents, then reuse them in another task or conversation. Connect an assistant through MCP (Model Context Protocol); use the web interface to browse, search and manage what you keep.
 
-This guide walks you through deployment, connecting an assistant, and saving your first piece of knowledge. Codex can also submit conversations for optional background memory capture.
+This guide walks you through deployment, connecting an assistant, and saving your first piece of knowledge. You can also enable [Session Memory](#optional-enable-session-memory) for Codex, Pi, or ThinkRail.
 
 ## Before you start
 
@@ -90,7 +90,7 @@ The guide saves all settings at the last step. Keep the page open without refres
 
 ## 3. Connect your assistant
 
-For Codex, [copy the setup prompt](#copy-the-codex-setup-prompt) to configure MCP and optionally install automatic capture hooks.
+For automatic Session Memory, [choose the setup for your host](#optional-enable-session-memory). Codex users can also [copy a prompt to configure MCP and Hooks](#copy-the-codex-setup-prompt).
 
 In your client's MCP settings, select **Streamable HTTP** and enter:
 
@@ -146,19 +146,25 @@ For longer content, provide the text and ask:
 
 Use **Search** to find saved knowledge. The web interface lets you browse and read it; ask your connected assistant to update or archive it as your needs change.
 
-## Optional: enable Codex session memory
+## Optional: enable Session Memory
 
-When enabled, Codex sends the visible prompt, reply, and session identifiers to ContextDepot as each turn starts and ends. ContextDepot processes completed turns and reuses matching spaces. When the user's message identifies a new project and supports a durable memory, ContextDepot can create a root space for an independent project or a child under a matching authorized parent, then save the summary and supporting evidence there.
+1. Under **Settings → Model services**, configure a **Chat model**. Add an Embedding model if you use vector search to find candidate spaces.
+2. Under **Settings → Access keys**, grant the client's key access to its project spaces or parent spaces. Enable root workspace creation on the key if the client should also be able to create independent project spaces.
+3. Under **Settings → Session memory**, turn on the application-wide switch. Then set up capture in your client. Use one capture workflow per turn.
 
-### Enable session memory in ContextDepot
+| Host | Automatic capture setup |
+| --- | --- |
+| Codex | [Native MCP Hooks](#codex-native-mcp-hooks) |
+| Pi | [ContextDepot Pi Package](#pi-and-thinkrail-extension) |
+| ThinkRail | [ContextDepot extension](#pi-and-thinkrail-extension) |
 
-1. Under **Settings → Model services**, configure a **Chat model**. Add a search model (Embedding) if you use vector search to find candidate spaces.
-2. Under **Settings → Access keys**, grant the Codex key access to the project spaces or parent spaces it should use. Enable root workspace creation on the key if it should also create independent project spaces. Names and descriptions help ContextDepot choose where a project belongs.
-3. Under **Settings → Session memory**, turn on session memory. The switch is off by default and applies to the whole application.
+### Codex native MCP Hooks
+
+Codex sends the visible prompt, reply, and session identifiers to ContextDepot as each turn starts and ends. ContextDepot processes the completed turn and reuses a matching authorized space or, where permitted, creates a project space when the user's message supports a durable memory.
 
 Automatic space selection is in preview. Live-model quality evaluation and end-to-end testing with an installed Codex client are still pending.
 
-### Copy the Codex setup prompt
+#### Copy the Codex setup prompt
 
 Copy the full prompt into a local Codex chat on the machine you want to configure. Codex fetches the hook template directly from GitHub, so you can use the prompt without cloning ContextDepot. Automatic capture requires native [`mcp_tool` hook](https://learn.chatgpt.com/docs/hooks#configure-an-mcp-tool-hook) support. Keep `detect` if you have a connection, or enter the actual `/mcp` address for a first connection. Set the access key locally.
 
@@ -201,7 +207,7 @@ Automatic capture scope: current project (can also be global or MCP only)
 
 With global hooks, all local Codex chats using that user configuration can submit conversations. Use one capture workflow per turn. Ordinary retrieval and explicit saves remain available.
 
-### Manual configuration reference
+#### Manual configuration reference
 
 Configure or reuse the MCP connection in the Codex user `config.toml`. Use the reachable `/mcp` address and supply the key environment variable to the process that starts Codex.
 
@@ -217,7 +223,7 @@ Merge both entries from the [hook template on GitHub](https://github.com/danvic7
 
 When upgrading, update the server and database. Existing `session_capture` rules with `workspaceMode: "auto"` use the new behavior after the server upgrade.
 
-### Check the result
+#### Check the result
 
 Restart Codex to load the configuration, then open a new chat. For project hooks, open the chat in that trusted project. Use `/mcp` to confirm that ContextDepot is connected and exposes `session_capture`. Review and trust both rules in **Settings → Hooks** in the desktop app or `/hooks` in the CLI.
 
@@ -225,7 +231,7 @@ State a clear decision you want to keep and include the project name. To test ch
 
 If you have a `receiptId` or `turnReceiptId` from the MCP result's structured content, query `session_capture_status` with one of them. `accepted` means queued. `saved` means the memory was saved. Use `context_get` with the returned Context ID to inspect the space, summary, and supporting user quote.
 
-### What to expect
+#### What to expect
 
 - **Privacy:** minimal verbatim user quotes remain with saved knowledge long-term, even after temporary conversation bodies expire. Enable capture only with consent for that retention. Sensitive-data detection cannot guarantee that all sensitive content is excluded.
 - **Connection limits:** Hooks require an already-connected MCP server. They add no reconnect, retry or offline replay; a failed call can lose a message. The example uses a five-second active execution timeout and does not guarantee exactly-once delivery.
@@ -234,6 +240,21 @@ If you have a `receiptId` or `turnReceiptId` from the MCP result's structured co
 - **Existing deployments:** enable capture in the UI even if you previously used `AgentSessions__Enabled`; that environment variable no longer controls it. The current instance applies this switch without restarting. Scheduled configuration refreshes run every minute; run only one application instance.
 
 For managed session lifecycle, recall and status tools instead of native Hooks, see the [Skill's Session Memory instructions](skills/context-depot/SKILL.md#session-memory). Use one capture workflow per turn.
+
+### Pi and ThinkRail extension
+
+Install `@danvic712/pi-context-depot` in your client after the corresponding npm tag is available. The package includes the ContextDepot Skill and installs through the host without a repository checkout.
+
+- **Pi:** run `pi install npm:@danvic712/pi-context-depot@latest`.
+- **ThinkRail:** open **Settings → Extensions & skills → Install package…**, enter `npm:@danvic712/pi-context-depot@latest`, then enable **ContextDepot Session Memory**.
+
+To pin an installation, replace `@latest` with a published version, such as `@0.1.0`.
+
+1. In the host, connect ContextDepot over Streamable HTTP and confirm the connection exposes `session_capture`.
+2. In `~/.config/contextdepot/pi-session-memory.json`, enable the matching host under `hosts.pi` or `hosts.thinkrail`. Use the actual MCP alias, its matching `/mcp` URL and access key, and the project roots to include. [See the configuration example](extensions/pi/README.md#configure-automatic-capture).
+3. Restart or reload the host, then finish a chat turn containing a clear project decision. Check the intended space in ContextDepot after background processing. If you have a receipt ID, call `session_capture_status` on the same MCP connection. `accepted` means the turn was queued.
+
+If you previously installed a local copy of the extension, remove that entry before switching to npm. Keep one copy of the Skill in the host.
 
 ## Background processing
 

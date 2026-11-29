@@ -10,7 +10,7 @@
 
 ContextDepot 为你的 AI 助手提供一个共享的知识存储。把事实、偏好、决策和 Markdown 文档保存下来，在其他任务或对话中继续使用。助手通过 MCP（模型上下文协议）读写知识，你可以在网页中浏览、搜索和管理这些内容。
 
-本教程带你完成部署、连接助手，并保存第一条知识。使用 Codex 时，还可以按需开启后台会话记忆。
+本教程带你完成部署、连接助手，并保存第一条知识。Codex、Pi 和 ThinkRail 还可以按需开启[会话记忆](#可选启用会话记忆)。
 
 ## 开始前准备
 
@@ -90,7 +90,7 @@ docker run -d \
 
 ## 3. 连接你的助手
 
-使用 Codex 时，可以[复制配置提示词](#复制提示词让-codex-配置)，让它写入 MCP 配置，并按需添加自动抓取 Hook。
+如需自动捕获，请[按宿主选择会话记忆配置](#可选启用会话记忆)。Codex 用户也可以[复制配置提示词](#复制提示词让-codex-配置)，配置 MCP 和 Hook。
 
 在客户端的 MCP 设置中选择 **Streamable HTTP**，填写：
 
@@ -146,19 +146,25 @@ npx skills add danvic712/context-depot --skill context-depot --global
 
 通过**搜索**查找已保存的知识。网页用于浏览和阅读；需要更新或归档时，可以让已连接的助手操作。
 
-## 可选：启用 Codex 会话记忆
-
-开启后，Codex 会在提交提问和结束一轮时，把可见的提问、回复和会话标识发给 ContextDepot。后台处理完整回合，复用适合的空间。如果用户明确谈到一个新项目，并且原话中有可保存的长期知识，ContextDepot 可为独立项目创建根级空间，或在匹配的已授权父空间下创建子空间，再保存摘要和必要的原文证据。
-
-### 在 ContextDepot 开启会话记忆
+## 可选：启用会话记忆
 
 1. 在**设置 → 模型服务**中配置**对话模型（Chat）**。使用向量搜索候选空间时，再配置搜索模型（Embedding）。
-2. 在**设置 → 访问密钥**中，为 Codex 的密钥授权要使用的项目空间或父空间。如果希望自动创建独立的根级项目空间，为该密钥开启创建根空间的权限。空间的名称和描述会帮助 ContextDepot 识别项目归属。
-3. 在**设置 → 会话记忆**中打开开关。此开关默认关闭，并对整个应用生效。
+2. 在**设置 → 访问密钥**中，为客户端的密钥授权项目空间或父空间。如果希望客户端可以创建独立的项目空间，为该密钥开启创建根空间的权限。
+3. 在**设置 → 会话记忆**中打开应用级开关，再配置客户端的捕获方式。同一回合只启用一种捕获方式。
+
+| 宿主 | 自动捕获配置 |
+| --- | --- |
+| Codex | [原生 MCP Hook](#codex-原生-mcp-hook) |
+| Pi | [ContextDepot Pi Package](#pi-与-thinkrail-扩展) |
+| ThinkRail | [ContextDepot 扩展](#pi-与-thinkrail-扩展) |
+
+### Codex 原生 MCP Hook
+
+Codex 会在提交提问和结束回合时分别发送可见的提问、回复和会话标识。ContextDepot 处理完整回合，复用匹配的已授权空间。当用户原话支持长期记忆且权限允许时，也可以创建项目空间。
 
 自动选择空间仍处于预览阶段。真实模型的质量评测和安装版 Codex 的端到端验收尚未完成。
 
-### 复制提示词让 Codex 配置
+#### 复制提示词让 Codex 配置
 
 在要配置的机器上打开一个本地 Codex 聊天，粘贴整段提示词。Codex 会直接从 GitHub 获取 Hook 模板，无需克隆 ContextDepot 仓库。自动抓取需要客户端支持原生 [`mcp_tool` Hook](https://learn.chatgpt.com/docs/hooks#configure-an-mcp-tool-hook)。已有连接时可保留「自动识别」，首次连接请填入实际的 `/mcp` 地址。密钥在本机配置。
 
@@ -192,7 +198,7 @@ MCP 地址：自动识别（首次连接请替换为实际的 https://你的服�
 
 选择全局时，这台机器上读取该用户配置的本地 Codex 聊天都可能提交对话。由 Hook 抓取后，同一轮对话只保留这一条抓取途径。普通 MCP 检索和显式保存仍可使用。
 
-### 手动配置参考
+#### 手动配置参考
 
 在 Codex 用户目录的 `config.toml` 中配置或复用 MCP 连接。填写实际可访问的 `/mcp` 地址，并让启动 Codex 的进程读取密钥环境变量。
 
@@ -208,7 +214,7 @@ env_http_headers = { "X-ContextDepot-Key" = "CONTEXTDEPOT_MCP_TOKEN" }
 
 从旧版本升级时，更新服务端和数据库即可。已有的 `session_capture` Hook 保留 `workspaceMode: "auto"`，服务端升级后便会按新流程处理。
 
-### 确认保存结果
+#### 确认保存结果
 
 重启 Codex 以加载配置，再开启新聊天。使用项目级 Hook 时，请在该受信任项目中开启。用 `/mcp` 确认 ContextDepot 已连接且提供 `session_capture`，并在桌面端**设置 → Hooks**或 CLI 的 `/hooks` 中审查并信任两条规则。
 
@@ -216,7 +222,7 @@ env_http_headers = { "X-ContextDepot-Key" = "CONTEXTDEPOT_MCP_TOKEN" }
 
 如果从 MCP 调用的结构化结果中取到了 `receiptId` 或 `turnReceiptId`，可以任选其一用 `session_capture_status` 查询。`accepted` 表示已入队，`saved` 表示已保存。用返回的 Context ID 调用 `context_get` 可以检查空间、摘要和用户原文。
 
-### 使用时需要了解
+#### 使用时需要了解
 
 - **隐私：** 最小必要的用户原文证据会随知识长期保存，即使临时对话正文已经过期。请在获得相应同意后开启捕获；敏感信息检测无法保证排除所有敏感内容。
 - **连接限制：** Hook 需要 MCP 已连接，不会自行重连、重试或离线补发，调用失败可能丢失消息。示例使用五秒活动执行超时，不保证每条消息恰好送达一次。
@@ -225,6 +231,21 @@ env_http_headers = { "X-ContextDepot-Key" = "CONTEXTDEPOT_MCP_TOKEN" }
 - **旧部署迁移：** 即使以前使用过 `AgentSessions__Enabled`，也需要在网页中开启，此环境变量已不再控制开关。当前实例直接应用此开关，无需重启；定时配置刷新改为每分钟执行，只运行一个应用实例。
 
 如需使用受管会话的生命周期、检索和状态工具，而非原生 Hook，请参考 [Skill 的 Session Memory 说明](skills/context-depot/SKILL.md#session-memory)。同一轮对话只使用一种捕获工作流。
+
+### Pi 与 ThinkRail 扩展
+
+对应 npm 标签发布后，在客户端安装 `@danvic712/pi-context-depot`。包已包含 ContextDepot Skill，通过宿主安装即可，无需下载源码仓库。
+
+- **Pi** 运行 `pi install npm:@danvic712/pi-context-depot@latest`。
+- **ThinkRail** 在**设置 → Extensions & skills → Install package…**中输入 `npm:@danvic712/pi-context-depot@latest`，然后启用 **ContextDepot Session Memory**。
+
+需要固定版本时，将 `@latest` 换成已发布的具体版本，例如 `@0.1.0`。
+
+1. 在宿主中通过 Streamable HTTP 连接 ContextDepot，确认该连接提供 `session_capture`。
+2. 在 `~/.config/contextdepot/pi-session-memory.json` 中启用 `hosts.pi` 或 `hosts.thinkrail`。填写实际 MCP 连接名、对应的 `/mcp` 地址和访问密钥，以及允许捕获的项目路径。[查看完整配置示例](extensions/pi/README.md#configure-automatic-capture)。
+3. 重启或重载宿主，完成一轮包含明确项目决策的对话。等待后台处理后，在 ContextDepot 的目标空间检查结果。若有收据 ID，可用同一 MCP 连接调用 `session_capture_status`。`accepted` 表示已入队。
+
+从本地版切换到 npm 时，先移除宿主中的旧扩展条目。宿主只需保留一份 ContextDepot Skill。
 
 ## 后台处理
 
