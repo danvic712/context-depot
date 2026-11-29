@@ -6,7 +6,9 @@ import semver from "semver";
 
 const packageName = "@danvic712/pi-context-depot";
 const registry = "https://registry.npmjs.org";
-const metadataUrl = `${registry}/${encodeURIComponent(packageName)}`;
+const registryName = encodeURIComponent(packageName);
+const versionUrl = (version) => `${registry}/${registryName}/${version}`;
+const tagsUrl = `${registry}/-/package/${registryName}/dist-tags`;
 const packageUrl = `https://www.npmjs.com/package/${packageName}`;
 const archive = process.argv[2];
 const revision = process.env.GITHUB_SHA;
@@ -38,6 +40,9 @@ try {
   } else {
     let result;
     if (!current.published) {
+      if (current.latest === version) {
+        throw new Error("latest references this version, but its metadata is not visible yet. Retry verification later.");
+      }
       runNpm(["publish", archive, "--access", "public", "--tag", "latest"]);
       result = "Published to latest.";
     } else if (current.latest !== version) {
@@ -46,40 +51,53 @@ try {
       result = "Verified existing archive and latest tag.";
     }
 
-    for (let attempt = 0; attempt < 5; attempt++) {
-      if (attempt > 0) await delay(3_000);
-      const verified = await readRegistry();
+    // A successful npm publish can take several minutes to become public.
+    for (let attempt = 0; attempt < 36; attempt++) {
+      if (attempt > 0) await delay(5_000);
+      const verified = await readRegistry(true);
       if (verified.superseded) {
         result = `latest now points to newer version ${verified.latest}.`;
         break;
       }
       if (verified.published && verified.latest === version) break;
-      if (attempt === 4) throw new Error("The registry did not confirm the version, integrity and latest tag.");
+      if (attempt === 35) {
+        throw new Error(`npm accepted or already has ${packageName}@${version}, but public confirmation timed out. Check the version and latest tag before retrying.`);
+      }
     }
     await report(result);
   }
 
-  async function readRegistry() {
-    const response = await fetch(metadataUrl, {
-      cache: "no-store",
-      redirect: "error",
-      signal: AbortSignal.timeout(10_000),
-    });
-    if (response.status === 404) return { published: false, superseded: false };
-    if (!response.ok) throw new Error(`npm registry lookup failed with HTTP ${response.status}.`);
-
-    const metadata = await response.json();
-    if (metadata?.name !== packageName || !isRecord(metadata.versions) || !isRecord(metadata["dist-tags"])) {
-      throw new Error("The registry returned invalid package metadata.");
+  async function readRegistry(waitingForVisibility = false) {
+    const [versionResponse, tagsResponse] = await Promise.all([
+      fetchRegistry(versionUrl(version)),
+      fetchRegistry(tagsUrl),
+    ]);
+    const published = versionResponse.ok;
+    if (!published && versionResponse.status !== 404) {
+      throw new Error(`npm version lookup failed with HTTP ${versionResponse.status}.`);
+    }
+    if (published) {
+      const metadata = await versionResponse.json();
+      if (metadata?.name !== packageName || metadata.version !== version || metadata.dist?.integrity !== integrity) {
+        throw new Error("This version already exists with different or unverifiable archive integrity. Use a new version for changed content.");
+      }
     }
 
-    const published = Object.hasOwn(metadata.versions, version);
-    if (published && metadata.versions[version]?.dist?.integrity !== integrity) {
-      throw new Error("This version already exists with different or unverifiable archive integrity. Use a new version for changed content.");
+    if (!tagsResponse.ok) {
+      if (tagsResponse.status === 401 || tagsResponse.status === 404) {
+        if (waitingForVisibility) return { published, superseded: false };
+        // npm can return 401 for the dist-tags of a package that has never been published.
+        if (!published && (await fetchRegistry(`${registry}/${registryName}`)).status === 404) {
+          return { published: false, superseded: false };
+        }
+      }
+      throw new Error(`npm dist-tag lookup failed with HTTP ${tagsResponse.status}.`);
     }
 
-    const latest = metadata["dist-tags"].latest;
-    if (latest !== undefined && (typeof latest !== "string" || !semver.valid(latest) || !Object.hasOwn(metadata.versions, latest))) {
+    const tags = await tagsResponse.json();
+    if (!isRecord(tags)) throw new Error("The registry returned invalid dist-tags.");
+    const latest = tags.latest;
+    if (latest !== undefined && (typeof latest !== "string" || !semver.valid(latest))) {
       throw new Error("The registry returned an invalid latest tag.");
     }
 
@@ -92,6 +110,15 @@ try {
 
 function readJson(path) {
   return readFile(new URL(path, import.meta.url), "utf8").then(JSON.parse);
+}
+
+function fetchRegistry(url) {
+  return fetch(url, {
+    headers: { accept: "application/json" },
+    cache: "no-store",
+    redirect: "error",
+    signal: AbortSignal.timeout(10_000),
+  });
 }
 
 function runNpm(args) {
