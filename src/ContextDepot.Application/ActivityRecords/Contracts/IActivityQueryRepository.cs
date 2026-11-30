@@ -1,0 +1,23 @@
+using ContextDepot.Application.ActivityRecords.Dtos;
+using ContextDepot.Application.Shared.Dtos;
+
+namespace ContextDepot.Application.ActivityRecords.Contracts;
+
+/// <summary>Read-only persistence for activity queries. Compound reads must share a database snapshot.</summary>
+public interface IActivityQueryRepository
+{
+    /// <summary>Establishes a snapshot before resolving the UTC window and returns the call page and coverage evidence from it.</summary>
+    Task<(ActivityPage<AgentCallSummary> Page, ActivityWindow Window, ActivityCoverageEvidence Evidence)> ListCallsAsync(
+        AgentCallQuery query, CancellationToken cancellationToken);
+
+    /// <summary>Reads a historical call, or null when it is missing.</summary>
+    Task<AgentCallDetail?> FindCallAsync(Guid callId, CancellationToken cancellationToken);
+
+    /// <summary>Reads all knowledge delivered by a call, or null if the call does not exist.</summary>
+    Task<ActivityPage<KnowledgeDelivery>?> ListCallDeliveriesAsync(Guid callId, PaginationQuery pagination,
+        CancellationToken cancellationToken);
+
+    /// <summary>Establishes a snapshot before resolving the UTC window; reads deliveries and optionally aggregates and versions, or null if knowledge is missing.</summary>
+    Task<ActivityKnowledgeRead?> ReadKnowledgeAsync(KnowledgeActivityQuery query, bool includeStatistics,
+        CancellationToken cancellationToken);
+}

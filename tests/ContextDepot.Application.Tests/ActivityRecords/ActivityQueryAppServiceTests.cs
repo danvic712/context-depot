@@ -1,0 +1,145 @@
+using ContextDepot.Application.ActivityRecords;
+using ContextDepot.Application.ActivityRecords.Contracts;
+using ContextDepot.Application.ActivityRecords.Dtos;
+using ContextDepot.Application.Settings.Contracts;
+using ContextDepot.Application.Shared.Dtos;
+using ContextDepot.Application.Shared.Exceptions;
+using ContextDepot.Domain.ActivityRecords;
+using Moq;
+
+namespace ContextDepot.Application.Tests.ActivityRecords;
+
+public sealed class ActivityQueryAppServiceTests
+{
+    [Fact]
+    public async Task ListCallsAsync_UsesNewUtcDayAndReportsAnEnabledWindowAsUnknown()
+    {
+        var now = new DateTimeOffset(2026, 11, 30, 0, 0, 1, TimeSpan.Zero);
+        var clock = new Mock<TimeProvider>(MockBehavior.Strict);
+        var repository = new Mock<IActivityQueryRepository>(MockBehavior.Strict);
+        var firstEnabled = now.AddHours(-1);
+        repository.Setup(value => value.ListCallsAsync(It.Is<AgentCallQuery>(query =>
+                query.Dates.FromDay == null && query.Dates.ToDay == null &&
+                query.AgentSource == "codex" && query.Outcome == ActivityOutcome.Failed), CancellationToken.None))
+            .Returns((AgentCallQuery query, CancellationToken _) =>
+            {
+                var window = query.Dates.Resolve(now);
+                Assert.Equal(new DateOnly(2026, 11, 24), window.FromDay);
+                Assert.Equal(new DateOnly(2026, 12, 1), window.ToDay);
+                return Task.FromResult((new ActivityPage<AgentCallSummary>([], 0, 1, 12), window,
+                    new ActivityCoverageEvidence(null, [new(true, firstEnabled)], null, null)));
+            });
+        var service = new ActivityQueryAppService(repository.Object, Mock.Of<IActivityCollectionSettingsService>(),
+            Mock.Of<IActivityToolCatalog>(), clock.Object);
+
+        var response = await service.ListCallsAsync(
+            new AgentCallFilters { AgentSource = "Codex", Outcome = "failed" }, new(), CancellationToken.None);
+
+        Assert.Equal(now, response.AsOf);
+        Assert.Equal("unknown", response.Coverage.Status);
+        Assert.Equal(firstEnabled, response.Coverage.EffectiveFrom);
+        Assert.Equal(now, response.Coverage.EffectiveTo);
+        Assert.Equal(new[] { "beforeCollection", "coverageUnknown" }, response.Coverage.Reasons);
+    }
+
+    [Theory]
+    [InlineData("Failed")]
+    [InlineData("1")]
+    [InlineData("failed,")]
+    public async Task ListCallsAsync_RejectsNonWireOutcomeBeforeAnyRead(string outcome)
+    {
+        var repository = new Mock<IActivityQueryRepository>(MockBehavior.Strict);
+        var service = new ActivityQueryAppService(repository.Object, Mock.Of<IActivityCollectionSettingsService>(),
+            Mock.Of<IActivityToolCatalog>(), TimeProvider.System);
+
+        var result = await Assert.ThrowsAsync<ContextDepotApplicationException>(() => service.ListCallsAsync(
+            new AgentCallFilters { Outcome = outcome }, new PaginationQuery(), CancellationToken.None));
+
+        Assert.Equal(ApplicationErrorCodes.InvalidResourceQuery, result.ErrorCode);
+        repository.VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    public async Task ListCallsAsync_RejectsAnInvalidRangeBeforeAnyRead()
+    {
+        var repository = new Mock<IActivityQueryRepository>(MockBehavior.Strict);
+        var service = new ActivityQueryAppService(repository.Object, Mock.Of<IActivityCollectionSettingsService>(),
+            Mock.Of<IActivityToolCatalog>(), TimeProvider.System);
+
+        var result = await Assert.ThrowsAsync<ContextDepotApplicationException>(() => service.ListCallsAsync(
+            new AgentCallFilters { FromDay = "2024-01-01", ToDay = "2024-04-02" }, new PaginationQuery(), CancellationToken.None));
+        Assert.Equal(ApplicationErrorCodes.InvalidResourceQuery, result.ErrorCode);
+        repository.VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    public void ExplicitTomorrow_IsValidatedAgainstTheSnapshotClockAcrossUtcMidnight()
+    {
+        var dates = new ActivityDateRange(new DateOnly(2026, 11, 29), new DateOnly(2026, 12, 1));
+        var midnight = new DateTimeOffset(2026, 11, 30, 0, 0, 0, TimeSpan.Zero);
+        var error = Assert.Throws<ContextDepotApplicationException>(() => dates.Resolve(midnight.AddTicks(-1)));
+        Assert.Equal(ApplicationErrorCodes.InvalidResourceQuery, error.ErrorCode);
+
+        var window = dates.Resolve(midnight);
+        Assert.Equal(midnight, window.AsOf);
+        Assert.Equal(midnight, window.ObservedTo);
+        Assert.Equal(new DateOnly(2026, 12, 1), window.ToDay);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task KnowledgeSubresources_TranslateAbsentCanonicalDocumentToDocumentNotFound(bool includeStatistics)
+    {
+        var id = Guid.CreateVersion7();
+        using var cancellation = new CancellationTokenSource();
+        var repository = new Mock<IActivityQueryRepository>(MockBehavior.Strict);
+        repository.Setup(value => value.ReadKnowledgeAsync(It.Is<KnowledgeActivityQuery>(query =>
+                query.Id == id && query.Type == ActivityContentKind.Document), includeStatistics, cancellation.Token))
+            .ReturnsAsync((ActivityKnowledgeRead?)null);
+        var service = new ActivityQueryAppService(repository.Object, Mock.Of<IActivityCollectionSettingsService>(),
+            Mock.Of<IActivityToolCatalog>(), Mock.Of<TimeProvider>(MockBehavior.Strict));
+
+        var error = await Assert.ThrowsAsync<ContextDepotApplicationException>(() => includeStatistics
+            ? service.GetKnowledgeStatisticsAsync("document", id, new KnowledgeActivityFilters(), 12, cancellation.Token)
+            : (Task)service.ListKnowledgeDeliveriesAsync("document", id, new KnowledgeActivityFilters(), new PaginationQuery(), cancellation.Token));
+
+        Assert.Equal(ApplicationErrorCodes.DocumentNotFound, error.ErrorCode);
+    }
+
+    [Fact]
+    public async Task GetKnowledgeStatisticsAsync_OrdersPresentationsByEnumOrdinal()
+    {
+        var id = Guid.CreateVersion7();
+        var workspaceId = Guid.CreateVersion7();
+        var now = new DateTimeOffset(2026, 11, 30, 12, 0, 0, TimeSpan.Zero);
+        var window = new ActivityDateRange(null, null).Resolve(now);
+        var knowledge = new ActivityKnowledge("context", id, "Database", new(workspaceId, "ops", "Ops"));
+        var totals = new[]
+        {
+            new ActivityDeliveryTotal("context_get", "contextDetail", 1, now.AddMinutes(-1)),
+            new ActivityDeliveryTotal("context_search", "contextResult", 2, now)
+        };
+        var read = new ActivityKnowledgeRead(
+            knowledge,
+            new ActivityPage<KnowledgeDelivery>([], 3, 1, 12),
+            window,
+            new ActivityCoverageEvidence(new(true, window.From.AddHours(-1)), [], now.AddMinutes(-1), now),
+            totals,
+            []);
+        var repository = new Mock<IActivityQueryRepository>(MockBehavior.Strict);
+        repository.Setup(value => value.ReadKnowledgeAsync(It.Is<KnowledgeActivityQuery>(query =>
+                query.Id == id && query.Type == ActivityContentKind.Context), true, CancellationToken.None))
+            .ReturnsAsync(read);
+        var service = new ActivityQueryAppService(repository.Object, Mock.Of<IActivityCollectionSettingsService>(),
+            Mock.Of<IActivityToolCatalog>(), Mock.Of<TimeProvider>(MockBehavior.Strict));
+
+        var statistics = await service.GetKnowledgeStatisticsAsync(
+            "context", id, new KnowledgeActivityFilters(), 12, CancellationToken.None);
+
+        Assert.Equal(["contextResult", "contextDetail"],
+            statistics.ByPresentation.Select(item => item.Presentation).ToArray());
+        Assert.Equal(["context_get", "context_search"],
+            statistics.ByTool.Select(item => item.ToolName).ToArray());
+    }
+}

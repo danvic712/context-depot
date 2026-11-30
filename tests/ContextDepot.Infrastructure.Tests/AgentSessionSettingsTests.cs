@@ -18,6 +18,8 @@ namespace ContextDepot.Infrastructure.Tests;
 
 public sealed class AgentSessionSettingsTests
 {
+    private const string ActivityCollectionKey = "ActivityRecords:CollectionEnabled";
+
     private static ApplicationSetting[] Records(string? enabled = "false")
     {
         var initial = new AddDatabaseManagedConfiguration().UpOperations.OfType<InsertDataOperation>()
@@ -28,6 +30,9 @@ public sealed class AgentSessionSettingsTests
             UpdatedAt = (DateTimeOffset)initial.Values[row, 2]!, ValueJson = (string)initial.Values[row, 3]!
         }).ToList();
         if (enabled is not null) records.Add(new() { Key = "AgentSessions:Enabled", ValueJson = enabled });
+        var activity = new AddActivityRecords().UpOperations.OfType<InsertDataOperation>()
+            .Single(operation => operation.Table == "application_settings");
+        records.Add(new() { Key = (string)activity.Values[0, 1]!, ValueJson = (string)activity.Values[0, 3]! });
         return records.ToArray();
     }
 
@@ -39,7 +44,8 @@ public sealed class AgentSessionSettingsTests
         records.Single(record => record.Key == "Retrieval:Search:DefaultLimit").ValueJson = "17";
         var snapshot = new DatabaseApplicationSettingsSnapshotBuilder().Build(records);
 
-        Assert.Equal(14, snapshot.Count);
+        Assert.Equal(15, snapshot.Count);
+        Assert.Equal("false", snapshot[ActivityCollectionKey]);
         Assert.Equal("dark", snapshot["ContextDepot:Appearance:Theme"]);
         Assert.Equal("17", snapshot["ContextDepot:Retrieval:Search:DefaultLimit"]);
         Assert.False(snapshot.ContainsKey("ContextDepot:IndexRepair:PollIntervalSeconds"));
@@ -81,13 +87,22 @@ public sealed class AgentSessionSettingsTests
             new DatabaseApplicationSettingsSnapshotBuilder().Build(Records(null))).Message);
 
     [Fact]
+    public void Snapshot_requires_the_migration_seed_for_activity_collection()
+    {
+        var records = Records().Where(record => record.Key != ActivityCollectionKey);
+        var error = Assert.Throws<InvalidOperationException>(() => new DatabaseApplicationSettingsSnapshotBuilder().Build(records));
+        Assert.Equal("ApplicationSettingsMissing", error.Message);
+        Assert.Contains(ActivityCollectionKey, Assert.IsType<string[]>(error.Data["keys"]));
+    }
+
+    [Fact]
     public void Snapshot_accepts_missing_legacy_index_interval()
     {
         var records = Records().Where(record => record.Key != "IndexRepair:PollIntervalSeconds");
 
         var snapshot = new DatabaseApplicationSettingsSnapshotBuilder().Build(records);
 
-        Assert.Equal(14, snapshot.Count);
+        Assert.Equal(15, snapshot.Count);
         Assert.False(snapshot.ContainsKey("ContextDepot:IndexRepair:PollIntervalSeconds"));
     }
 
@@ -105,7 +120,7 @@ public sealed class AgentSessionSettingsTests
 
         var snapshot = new DatabaseApplicationSettingsSnapshotBuilder().Build(records);
 
-        Assert.Equal(14, snapshot.Count);
+        Assert.Equal(15, snapshot.Count);
         Assert.DoesNotContain(snapshot.Keys, item => item.Contains("PollIntervalSeconds", StringComparison.OrdinalIgnoreCase));
     }
 

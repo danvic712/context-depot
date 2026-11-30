@@ -26,6 +26,7 @@ public static class ApplicationErrorCodes
     public const string IndexRepairConfigurationInvalid = "IndexRepairConfigurationInvalid";
     public const string InvalidAppearanceTheme = "InvalidAppearanceTheme";
     public const string InvalidAppearanceLanguage = "InvalidAppearanceLanguage";
+    public const string AgentCallNotFound = "agentCallNotFound";
     public const string InvalidResourceQuery = "InvalidResourceQuery";
     public const string InternalError = "InternalError";
     public const string ContextNotFound = "ContextNotFound";

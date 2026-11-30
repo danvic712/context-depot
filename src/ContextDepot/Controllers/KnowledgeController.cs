@@ -1,3 +1,6 @@
+using ContextDepot.Application.ActivityRecords.Contracts;
+using ContextDepot.Application.ActivityRecords.Dtos;
+using ContextDepot.Application.Shared.Dtos;
 using ContextDepot.Application.Overview;
 using ContextDepot.Application.Documents.Contracts;
 using Microsoft.AspNetCore.Mvc;
@@ -183,4 +186,48 @@ public sealed class KnowledgeController(OverviewAppService service, KnowledgeSea
     [HttpGet("/api/workspaces/{workspaceId:guid}/knowledge/{type}/{id:guid}")]
     public async Task<ActionResult<KnowledgePreview>> GetInWorkspaceAsync(Guid workspaceId, string type, Guid id, CancellationToken cancellationToken) =>
         Ok(await search.GetAsync(type, id, cancellationToken, workspaceId));
+
+    /// <summary>Lists recorded deliveries of a context or document in descending delivery time and identifier order.</summary>
+    /// <param name="type">The knowledge type: context or document.</param>
+    /// <param name="id">The knowledge identifier.</param>
+    /// <param name="activity">The activity query service.</param>
+    /// <param name="filters">The UTC day interval and optional document version.</param>
+    /// <param name="pagination">The one-based page (1–100000) and page size (1–60, default 12).</param>
+    /// <param name="cancellationToken">Cancels request processing.</param>
+    /// <returns>The delivery page and date coverage for the requested knowledge.</returns>
+    /// <response code="200">The delivery page and date coverage were returned.</response>
+    /// <response code="400">A query parameter is invalid (InvalidResourceQuery; InvalidRequest for model binding).</response>
+    /// <response code="404">The knowledge was not found.</response>
+    /// <response code="503">The database is unavailable or installation is incomplete.</response>
+    [HttpGet("{type}/{id:guid}/deliveries")]
+    [ProducesResponseType<DatedActivityPage<KnowledgeDelivery>>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status503ServiceUnavailable)]
+    public async Task<ActionResult<DatedActivityPage<KnowledgeDelivery>>> ListDeliveriesAsync(string type, Guid id,
+        [FromServices] IActivityQueryAppService activity, [FromQuery] KnowledgeActivityFilters filters,
+        [FromQuery] PaginationQuery pagination, CancellationToken cancellationToken) =>
+        Ok(await activity.ListKnowledgeDeliveriesAsync(type, id, filters, pagination, cancellationToken));
+
+    /// <summary>Gets usage statistics, version choices and the first delivery page from one database snapshot.</summary>
+    /// <param name="type">The knowledge type: context or document.</param>
+    /// <param name="id">The knowledge identifier.</param>
+    /// <param name="activity">The activity query service.</param>
+    /// <param name="filters">The UTC day interval and optional document version.</param>
+    /// <param name="cancellationToken">Cancels request processing.</param>
+    /// <param name="pageSize">The first-page size (1–60, default 12).</param>
+    /// <returns>Usage statistics, version choices and the first delivery page.</returns>
+    /// <response code="200">Statistics, version choices and the first delivery page were returned.</response>
+    /// <response code="400">A query parameter is invalid (InvalidResourceQuery; InvalidRequest for model binding).</response>
+    /// <response code="404">The knowledge was not found.</response>
+    /// <response code="503">The database is unavailable or installation is incomplete.</response>
+    [HttpGet("{type}/{id:guid}/usage-statistics")]
+    [ProducesResponseType<KnowledgeUsageStatistics>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status503ServiceUnavailable)]
+    public async Task<ActionResult<KnowledgeUsageStatistics>> GetUsageStatisticsAsync(string type, Guid id,
+        [FromServices] IActivityQueryAppService activity, [FromQuery] KnowledgeActivityFilters filters,
+        CancellationToken cancellationToken, [FromQuery] int pageSize = PaginationQuery.DefaultPageSize) =>
+        Ok(await activity.GetKnowledgeStatisticsAsync(type, id, filters, pageSize, cancellationToken));
 }

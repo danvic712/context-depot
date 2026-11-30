@@ -25,6 +25,41 @@ namespace ContextDepot.Controllers;
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
 public sealed class SettingsController(IAccessKeyAppService accessKeys, InferenceSettingsAppService inference, SettingsOverviewAppService overview, AgentSessionSettingsAppService agentSessions) : ControllerBase
 {
+    /// <summary>Reads the global activity collection setting.</summary>
+    /// <param name="activitySettings">The service that reads and saves the collection setting.</param>
+    /// <param name="cancellationToken">Cancels request processing.</param>
+    /// <returns>The stored activity collection setting and latest change time.</returns>
+    /// <response code="200">The stored setting and latest change time were returned.</response>
+    /// <response code="403">The request does not satisfy the existing settings management boundary.</response>
+    /// <response code="503">The database is unavailable or installation is incomplete.</response>
+    [HttpGet("activity-records")]
+    [ProducesResponseType<ActivityCollectionSettings>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status503ServiceUnavailable)]
+    public async Task<ActionResult<ActivityCollectionSettings>> GetActivityRecordsAsync(
+        [FromServices] IActivityCollectionSettingsService activitySettings, CancellationToken cancellationToken) =>
+        Ok(await activitySettings.GetAsync(cancellationToken));
+
+    /// <summary>Updates collection for newly entered calls without changing historical records.</summary>
+    /// <param name="request">The explicit collectionEnabled boolean.</param>
+    /// <param name="activitySettings">The service that reads and saves the collection setting.</param>
+    /// <param name="cancellationToken">Cancels request processing.</param>
+    /// <returns>The stored activity collection setting and latest change time.</returns>
+    /// <response code="200">The setting was saved; an identical value does not update its change time.</response>
+    /// <response code="400">The setting value was omitted or is invalid (InvalidRequest).</response>
+    /// <response code="403">The request does not satisfy the existing settings management boundary.</response>
+    /// <response code="415">The request body media type is not supported.</response>
+    /// <response code="503">The database is unavailable or installation is incomplete.</response>
+    [HttpPut("activity-records")]
+    [ProducesResponseType<ActivityCollectionSettings>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status415UnsupportedMediaType)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status503ServiceUnavailable)]
+    public async Task<ActionResult<ActivityCollectionSettings>> SaveActivityRecordsAsync(SaveActivityCollectionRequest request,
+        [FromServices] IActivityCollectionSettingsService activitySettings, CancellationToken cancellationToken) =>
+        Ok(await activitySettings.SaveAsync(request.CollectionEnabled, cancellationToken));
+
     /// <summary>
     /// Reads the application-wide session memory setting.
     /// </summary>

@@ -3,8 +3,13 @@ using Microsoft.Extensions.Diagnostics.HealthChecks;
 
 namespace ContextDepot.Extensions;
 
+/// <summary>Formats health check reports as JSON for the readiness endpoint.</summary>
 public static class ReadinessResponseWriter
 {
+    /// <summary>Writes the health report payload to the HTTP response.</summary>
+    /// <param name="context">The current HTTP context.</param>
+    /// <param name="report">The evaluated health report.</param>
+    /// <returns>A task that completes when the response has been written.</returns>
     public static async Task WriteAsync(HttpContext context, HealthReport report)
     {
         context.Response.ContentType = "application/json";

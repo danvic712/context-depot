@@ -1,0 +1,38 @@
+using ContextDepot.Application.Settings.Dtos;
+using ContextDepot.Infrastructure.RuntimeConfiguration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
+
+namespace ContextDepot.Infrastructure.Tests;
+
+public sealed class ActivityCollectionSettingsPublicationTests
+{
+    [Fact]
+    public async Task SaveAndPublishAsync_PublishesConfirmedDisableWithoutRereadingTheDatabase()
+    {
+        await using var services = new ServiceCollection().BuildServiceProvider();
+        var provider = new DatabaseApplicationSettingsConfigurationProvider();
+        provider.Publish(new Dictionary<string, string?>
+        {
+            [ActivityCollectionSetting.Key] = "true",
+            ["AgentSessions:Enabled"] = "true"
+        });
+        var publisher = new DatabaseApplicationSettingsSnapshotLoader(services.GetRequiredService<IServiceScopeFactory>(),
+            provider, new(), NullLogger<DatabaseApplicationSettingsSnapshotLoader>.Instance);
+        using var request = new CancellationTokenSource();
+        var saved = new ActivityCollectionSettings(false, DateTimeOffset.UnixEpoch);
+
+        var result = await publisher.SaveAndPublishAsync(token =>
+        {
+            Assert.Equal(request.Token, token);
+            request.Cancel();
+            return Task.FromResult(saved);
+        }, request.Token);
+
+        Assert.Equal(saved, result);
+        Assert.True(provider.TryGet(ActivityCollectionSetting.Key, out var enabled));
+        Assert.Equal("false", enabled);
+        Assert.True(provider.TryGet("AgentSessions:Enabled", out var sessions));
+        Assert.Equal("true", sessions);
+    }
+}

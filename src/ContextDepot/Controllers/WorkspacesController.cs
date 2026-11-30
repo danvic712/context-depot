@@ -160,6 +160,11 @@ public sealed class WorkspacesController(OverviewAppService service, WorkspaceBr
         return Created($"/api/workspaces/{result.Id}", result);
     }
 
+    /// <summary>Creates a child workspace directly under the specified parent workspace.</summary>
+    /// <param name="id">The parent workspace identifier.</param>
+    /// <param name="request">The child workspace name, slug and optional description.</param>
+    /// <param name="cancellationToken">Cancels request processing.</param>
+    /// <returns>The created child workspace and its resource location.</returns>
     [HttpPost("{id:guid}/children")]
     public async Task<ActionResult<WorkspaceSummary>> CreateChildAsync(Guid id, CreateWorkspaceRequest request,
         CancellationToken cancellationToken)

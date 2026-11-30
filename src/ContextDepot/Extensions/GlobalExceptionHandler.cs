@@ -7,10 +7,14 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace ContextDepot.Extensions;
 
+/// <summary>Maps domain, application and validation exceptions to RFC 9457 ProblemDetails responses.</summary>
+/// <param name="problemDetailsService">The ProblemDetails writer.</param>
+/// <param name="logger">The exception logger.</param>
 public sealed class GlobalExceptionHandler(
     IProblemDetailsService problemDetailsService,
     ILogger<GlobalExceptionHandler> logger) : IExceptionHandler
 {
+    /// <inheritdoc />
     public async ValueTask<bool> TryHandleAsync(
         HttpContext httpContext,
         Exception exception,
@@ -29,6 +33,9 @@ public sealed class GlobalExceptionHandler(
                 ? KnownCode(validationException.Errors.FirstOrDefault()?.ErrorCode, ApplicationErrorCodes.InvalidRequest)
                 : ApplicationErrorCodes.InternalError;
         var status = GetStatusCode(code);
+        var endpoint = httpContext.Features.Get<IExceptionHandlerFeature>()?.Endpoint;
+        if (endpoint?.Metadata.GetMetadata<ResponseCacheAttribute>() is { NoStore: true })
+            httpContext.Response.Headers.CacheControl = "no-store";
         var locale = httpContext.Request.Headers.AcceptLanguage.ToString()
             .Split(',', 2)[0].Split(';', 2)[0].Trim();
 
@@ -88,7 +95,7 @@ public sealed class GlobalExceptionHandler(
     private static int GetStatusCode(string code) => code switch
     {
         ApplicationErrorCodes.SettingsForbidden => StatusCodes.Status403Forbidden,
-        ApplicationErrorCodes.AccessKeyNotFound => StatusCodes.Status404NotFound,
+        ApplicationErrorCodes.AccessKeyNotFound or ApplicationErrorCodes.AgentCallNotFound => StatusCodes.Status404NotFound,
         ApplicationErrorCodes.SettingsConflict or ApplicationErrorCodes.SetupConflict or
             ApplicationErrorCodes.SetupIncomplete => StatusCodes.Status409Conflict,
         ApplicationErrorCodes.Unauthorized => StatusCodes.Status401Unauthorized,
