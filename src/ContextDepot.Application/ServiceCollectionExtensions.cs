@@ -1,3 +1,5 @@
+using ContextDepot.Application.ActivityRecords;
+using ContextDepot.Application.ActivityRecords.Contracts;
 using ContextDepot.Application.AgentContext.Contracts;
 using ContextDepot.Application.AgentContext;
 using ContextDepot.Application.AgentSessions.Contracts;
@@ -77,6 +79,9 @@ public static class ServiceCollectionExtensions
             new ConfigurationChangeTokenSource<IndexRepairOptions>(indexRepairSection));
         services.AddSingleton<IValidateOptions<IndexRepairOptions>, IndexRepairOptionsValidator>();
         services.AddScoped<AgentSessionSettingsAppService>();
+        services.AddScoped<IActivityCollectionSettingsService, ActivityCollectionSettingsAppService>();
+        services.AddScoped<IActivityQueryAppService, ActivityQueryAppService>();
+        services.AddScoped<IActivityRecordWriter, ActivityRecordWriter>();
         services.AddScoped<IValidator<SaveAgentSessionSettingsRequest>, SaveAgentSessionSettingsRequestValidator>();
         services.AddScoped<IAppearanceSettingsAppService, AppearanceSettingsAppService>();
         services.AddScoped<IAccessKeyAppService, AccessKeyAppService>();

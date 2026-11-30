@@ -83,7 +83,10 @@ public sealed class BootstrapRepository(ContextDepotDbContext db, VisibleWorkspa
                 x.HeadingPath,
                 x.Content,
                 x.ContentHash,
-                x.UpdatedAt))
+                x.UpdatedAt)
+            {
+                IndexedContentHash = x.Document.IndexedContentHash
+            })
             .ToListAsync(cancellationToken);
     }
 

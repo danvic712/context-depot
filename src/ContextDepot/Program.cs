@@ -1,5 +1,6 @@
 using System.Text.Json.Serialization;
 using System.Text.Json;
+using ContextDepot.Application.ActivityRecords.Contracts;
 using ContextDepot.Application.DataProtection;
 using ContextDepot.Application.Shared.Exceptions;
 using ContextDepot.Application;
@@ -70,16 +71,19 @@ try
 
     builder.Host.UseSerilog((context, logger) => logger
         .ReadFrom.Configuration(context.Configuration));
-    builder.Services.AddContextDepotErrorHandling();
+    builder.Services.AddOpenApi();
     builder.Services.AddControllers()
         .AddJsonOptions(options =>
         {
             options.JsonSerializerOptions.PropertyNamingPolicy = JsonNamingPolicy.CamelCase;
             options.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter(JsonNamingPolicy.CamelCase, allowIntegerValues: false));
         });
+    builder.Services.AddContextDepotErrorHandling();
     builder.Services.AddHealthChecks();
     builder.Services.AddHttpContextAccessor();
     builder.Services.AddSingleton<MCPToolExecutor>();
+    builder.Services.AddSingleton<MCPActivityFilter>();
+    builder.Services.AddScoped<IActivityToolCatalog, MCPRegisteredToolCatalog>();
     builder.Services.ConfigureHttpJsonOptions(options =>
     {
         options.SerializerOptions.PropertyNamingPolicy = JsonNamingPolicy.CamelCase;
@@ -107,7 +111,11 @@ try
         .WithTools<ContextTools>(mcpJsonOptions)
         .WithTools<SessionTools>(mcpJsonOptions)
         .WithTools<DocumentTools>(mcpJsonOptions)
-        .WithTools<WorkspaceTools>(mcpJsonOptions);
+        .WithTools<WorkspaceTools>(mcpJsonOptions)
+        .WithRequestFilters(filters => filters.AddCallToolFilter(next => (context, cancellationToken) =>
+            (context.Services ?? context.Server.Services)?.GetService<MCPActivityFilter>() is { } filter
+                ? filter.InvokeAsync(context, next, cancellationToken)
+                : next(context, cancellationToken)));
 
     var app = builder.Build();
 
@@ -117,6 +125,11 @@ try
     app.Services.GetRequiredService<BackgroundJobRegistrar>().Register();
 
     app.UseExceptionHandler();
+    if (app.Environment.IsDevelopment())
+    {
+        app.MapOpenApi();
+        app.UseSwaggerUI(options => options.SwaggerEndpoint("/openapi/v1.json", "ContextDepot API v1"));
+    }
     app.UseMiddleware<AccessKeyAuthenticationMiddleware>();
     app.UseMiddleware<InstallationSetupMiddleware>();
     app.UseMiddleware<WebWorkspaceAccessMiddleware>();

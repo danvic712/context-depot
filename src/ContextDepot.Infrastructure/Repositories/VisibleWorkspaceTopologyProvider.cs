@@ -8,19 +8,16 @@ public sealed class VisibleWorkspaceTopologyProvider(ContextDepotDbContext db)
 {
     private VisibleWorkspaceTree? snapshot;
 
-    internal async Task<VisibleWorkspaceTree> GetAsync(CancellationToken cancellationToken)
-    {
-        if (snapshot is not null)
-        {
-            return snapshot;
-        }
+    internal async Task<VisibleWorkspaceTree> GetAsync(CancellationToken cancellationToken) =>
+        snapshot ??= await ReadAsync(cancellationToken);
 
-        var workspaces = await db.Workspaces.AsNoTracking()
-            .ToArrayAsync(cancellationToken);
+    // Snapshot-backed consumers must bypass any topology cached before their transaction.
+    internal async Task<VisibleWorkspaceTree> ReadAsync(CancellationToken cancellationToken)
+    {
+        var workspaces = await db.Workspaces.AsNoTracking().ToArrayAsync(cancellationToken);
         var topology = new WorkspaceTopology(workspaces.Select(workspace =>
             new WorkspaceTreeNode(workspace.Id, workspace.ParentWorkspaceId, workspace.Slug)));
-        snapshot = new VisibleWorkspaceTree(workspaces, topology);
-        return snapshot;
+        return new VisibleWorkspaceTree(workspaces, topology);
     }
 
     internal void Invalidate() => snapshot = null;

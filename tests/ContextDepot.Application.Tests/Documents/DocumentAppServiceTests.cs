@@ -159,12 +159,19 @@ public sealed class DocumentAppServiceTests
     {
         const string content = "[Old link](../../outside.md)";
         var source = new Document(Guid.NewGuid(), WorkspaceId, "docs/readme.md", "README", DateTimeOffset.UtcNow);
+        var indexedHash = Hash("Previously indexed body");
+        source.Reconcile("README", indexedHash, DateTimeOffset.UtcNow);
         var repository = new Mock<IDocumentRepository>();
         repository.Setup(x => x.GetByIdAsync(source.Id, default)).ReturnsAsync(source);
         var service = CreateService(repository, new("docs/readme.md", content, Hash(content)));
         var result = await service.GetAsync(source.Id, default);
         Assert.NotNull(result);
         Assert.Equal(content, result.Content);
+        Assert.Equal(source.Id, result.Metadata.Id);
+        Assert.Equal(WorkspaceId, result.Metadata.WorkspaceId);
+        Assert.Equal(indexedHash, result.Metadata.IndexedContentHash);
+        Assert.Equal(indexedHash, result.Metadata.ContentHash);
+        Assert.Equal(Hash(content), result.ContentHash);
         Assert.False(result.Metadata.LinkValidation.IsValid);
         Assert.Equal("invalid_path", Assert.Single(result.Metadata.LinkValidation.Errors).Code);
     }

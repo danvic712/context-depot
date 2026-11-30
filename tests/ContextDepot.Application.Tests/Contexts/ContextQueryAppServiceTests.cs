@@ -156,11 +156,16 @@ public sealed class ContextQueryAppServiceTests
     {
         var workspaceId = Guid.CreateVersion7();
         var candidate = ContextCandidate(workspaceId, "Database is configured.");
+        var document = new BootstrapDocumentChunkCandidate(Guid.CreateVersion7(), Guid.CreateVersion7(), workspaceId, 0,
+            "setup.md", "Setup", "", "Set up the database.", "chunk-hash", DateTimeOffset.UtcNow)
+        {
+            IndexedContentHash = "indexed-document-hash"
+        };
         var repository = new Mock<IContextQueryRepository>();
         repository.Setup(x => x.FindLexicalContextCandidatesAsync(It.IsAny<ContextSearchQuery>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([new ContextSearchCandidateRecord(candidate, "projects/context-depot")]);
         repository.Setup(x => x.FindLexicalDocumentCandidatesAsync(It.IsAny<ContextSearchQuery>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync([]);
+            .ReturnsAsync([new DocumentSearchCandidateRecord(document, "projects/context-depot")]);
         var service = CreateService(repository, new Mock<IWorkspaceAppService>());
 
         var result = await service.SearchAsync(new ContextSearchRequest("database"), CancellationToken.None);
@@ -168,6 +173,9 @@ public sealed class ContextQueryAppServiceTests
         Assert.Equal("lexical-degraded", result.Retrieval.Mode);
         Assert.True(result.Retrieval.RetrievalDegraded);
         Assert.Single(result.Contexts);
+        var excerpt = Assert.Single(result.Documents);
+        Assert.Equal(workspaceId, excerpt.WorkspaceId);
+        Assert.Equal(document.IndexedContentHash, excerpt.IndexedContentHash);
     }
 
     [Fact]
@@ -224,23 +232,77 @@ public sealed class ContextQueryAppServiceTests
     [Fact]
     public async Task MixedResultsCarryGlobalOrderOnlyWhenRequested()
     {
-        var workspace = Guid.NewGuid();
-        var candidate = ContextCandidate(workspace, "Database information.");
-        var document = new BootstrapDocumentChunkCandidate(Guid.NewGuid(), Guid.NewGuid(), workspace, 0,
-            "database.md", "database", "", "database database database", "hash", DateTimeOffset.UtcNow);
+        var contextWorkspaceId = Guid.NewGuid();
+        var documentWorkspaceId = Guid.NewGuid();
+        var candidate = ContextCandidate(contextWorkspaceId, "Database information.");
+        var document = new BootstrapDocumentChunkCandidate(Guid.NewGuid(), Guid.NewGuid(), documentWorkspaceId, 0,
+            "database.md", "database", "", "database database database", "chunk-hash", DateTimeOffset.UtcNow)
+        {
+            IndexedContentHash = "indexed-document-hash"
+        };
         var repository = new Mock<IContextQueryRepository>();
         repository.Setup(x => x.FindLexicalContextCandidatesAsync(It.IsAny<ContextSearchQuery>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([new ContextSearchCandidateRecord(candidate, "projects")]);
         repository.Setup(x => x.FindLexicalDocumentCandidatesAsync(It.IsAny<ContextSearchQuery>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync([new DocumentSearchCandidateRecord(document, "projects")]);
+            .ReturnsAsync([new DocumentSearchCandidateRecord(document, "manuals")]);
         var service = CreateService(repository, new Mock<IWorkspaceAppService>());
         var ordered = await service.SearchAsync(new ContextSearchRequest("database", IncludeResultOrder: true), default);
-        Assert.Equal(0, Assert.Single(ordered.Documents).Ordinal);
-        Assert.Equal(1, Assert.Single(ordered.Contexts).Ordinal);
+        var documentMatch = Assert.Single(ordered.Documents);
+        var contextMatch = Assert.Single(ordered.Contexts);
+        Assert.Equal(0, documentMatch.Ordinal);
+        Assert.Equal(1, contextMatch.Ordinal);
+        Assert.Equal(documentWorkspaceId, documentMatch.WorkspaceId);
+        Assert.Equal(contextWorkspaceId, contextMatch.WorkspaceId);
+        Assert.Equal("indexed-document-hash", documentMatch.IndexedContentHash);
         var original = await service.SearchAsync(new ContextSearchRequest("database"), default);
         Assert.Null(Assert.Single(original.Contexts).Ordinal);
         Assert.Null(Assert.Single(original.Documents).Ordinal);
-        Assert.DoesNotContain("Ordinal", System.Text.Json.JsonSerializer.Serialize(original));
+        var json = JsonSerializer.Serialize(original, JsonSerializerOptions.Web);
+        Assert.DoesNotContain("ordinal", json, StringComparison.Ordinal);
+        Assert.DoesNotContain("workspaceId", json, StringComparison.Ordinal);
+        Assert.DoesNotContain("indexedContentHash", json, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("semantic-indexed-hash")]
+    [InlineData(null)]
+    public async Task Search_keeps_index_provenance_with_the_winning_semantic_chunk(string? indexedContentHash)
+    {
+        var workspaceId = Guid.NewGuid();
+        var lexical = new BootstrapDocumentChunkCandidate(Guid.NewGuid(), Guid.NewGuid(), workspaceId, 0,
+            "notes.md", "Notes", "", "Previously observed content.", "old-chunk-hash", DateTimeOffset.UtcNow)
+        {
+            IndexedContentHash = "lexical-indexed-hash"
+        };
+        var observed = lexical with
+        {
+            Content = "Semantically relevant content.",
+            ContentHash = "new-chunk-hash",
+            IndexedContentHash = indexedContentHash
+        };
+        var repository = new Mock<IContextQueryRepository>();
+        repository.Setup(x => x.FindLexicalContextCandidatesAsync(It.IsAny<ContextSearchQuery>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
+        repository.Setup(x => x.FindLexicalDocumentCandidatesAsync(It.IsAny<ContextSearchQuery>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new DocumentSearchCandidateRecord(lexical, "projects")]);
+        var generator = new Mock<IEmbeddingGenerator<string, Embedding<float>>>();
+        generator.Setup(x => x.GenerateAsync(It.IsAny<IEnumerable<string>>(), It.IsAny<EmbeddingGenerationOptions>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new GeneratedEmbeddings<Embedding<float>>([new(new[] { 1f, 0f, 0f })]));
+        var semantic = new Mock<ISemanticRetrievalRepository>();
+        semantic.Setup(x => x.FindContextCandidatesAsync(It.IsAny<SemanticCandidateQuery>(), It.IsAny<ReadOnlyMemory<float>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
+        semantic.Setup(x => x.FindDocumentCandidatesAsync(It.IsAny<SemanticCandidateQuery>(), It.IsAny<ReadOnlyMemory<float>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new SemanticDocumentCandidateRecord(observed, 0.9)]);
+
+        var result = await CreateService(repository, new Mock<IWorkspaceAppService>(), semantic, generator)
+            .SearchAsync(new ContextSearchRequest("database"), default);
+
+        Assert.Equal("hybrid", result.Retrieval.Mode);
+        var match = Assert.Single(result.Documents);
+        Assert.Equal(observed.DocumentId, match.DocumentId);
+        Assert.Equal(workspaceId, match.WorkspaceId);
+        Assert.Equal(observed.Content, match.Excerpt);
+        Assert.Equal(indexedContentHash, match.IndexedContentHash);
     }
 
 

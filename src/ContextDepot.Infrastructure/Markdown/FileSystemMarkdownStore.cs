@@ -61,6 +61,15 @@ public sealed class FileSystemMarkdownStore(IHostEnvironment environment, IOptio
         return new MarkdownDocument(relativePath, content, DocumentContentHasher.Compute(content));
     }
 
+    /// <inheritdoc />
+    public Task<bool> ExistsAsync(string relativePath, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var exists = File.Exists(ResolvePath(relativePath));
+        cancellationToken.ThrowIfCancellationRequested();
+        return Task.FromResult(exists);
+    }
+
     /// <summary>
     /// Atomically replaces canonical content without exposing a partially written destination file.
     /// </summary>

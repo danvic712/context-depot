@@ -39,6 +39,10 @@ internal static class BootstrapModelMapper
     {
         var workspacePath = workspacePaths.GetValueOrDefault(chunk.WorkspaceId, string.Empty);
         var path = workspacePath.Length == 0 ? chunk.Path : workspacePath + "/" + chunk.Path;
-        return new DocumentExcerptModel(chunk.DocumentId, chunk.Id, path, chunk.HeadingPath, chunk.Content, chunk.ContentHash);
+        return new DocumentExcerptModel(chunk.DocumentId, chunk.Id, path, chunk.HeadingPath, chunk.Content, chunk.ContentHash)
+        {
+            WorkspaceId = chunk.WorkspaceId,
+            IndexedContentHash = chunk.IndexedContentHash
+        };
     }
 }
