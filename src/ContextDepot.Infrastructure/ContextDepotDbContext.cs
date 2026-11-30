@@ -1,3 +1,4 @@
+using ContextDepot.Domain.ActivityRecords;
 using ContextDepot.Application.Shared.Runtime.Contracts;
 using ContextDepot.Domain.AgentSessions;
 using ContextDepot.Domain.Contexts;
@@ -54,6 +55,13 @@ public sealed class ContextDepotDbContext(
     public DbSet<InferenceProvider> InferenceProviders => Set<InferenceProvider>();
 
     public DbSet<InferenceRoute> InferenceRoutes => Set<InferenceRoute>();
+
+    public DbSet<AgentCall> AgentCalls => Set<AgentCall>();
+
+    public DbSet<KnowledgeDeliveryRecord> KnowledgeDeliveries => Set<KnowledgeDeliveryRecord>();
+
+    public DbSet<DailyStatistic> DailyStatistics => Set<DailyStatistic>();
+
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

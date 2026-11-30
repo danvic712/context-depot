@@ -88,6 +88,201 @@ namespace ContextDepot.Infrastructure.Migrations
                         });
                 });
 
+            modelBuilder.Entity("ContextDepot.Domain.ActivityRecords.AgentCall", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("AccessKeyId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("access_key_id");
+
+                    b.Property<string>("AgentSource")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("agent_source");
+
+                    b.Property<long>("DurationMs")
+                        .HasColumnType("bigint")
+                        .HasColumnName("duration_ms");
+
+                    b.Property<string>("ErrorCategory")
+                        .HasColumnType("text")
+                        .HasColumnName("error_category");
+
+                    b.Property<string>("Outcome")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("outcome");
+
+                    b.Property<DateTimeOffset>("StartedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("started_at");
+
+                    b.Property<string>("ToolName")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("tool_name");
+
+                    b.HasKey("Id")
+                        .HasName("pk_agent_calls");
+
+                    b.HasIndex("StartedAt", "Id")
+                        .HasDatabaseName("ix_agent_calls_started_at_id");
+
+                    b.ToTable("agent_calls", "public", t =>
+                        {
+                            t.HasCheckConstraint("ck_agent_calls_agent_source", "agent_source IS NULL OR (agent_source ~ '^[a-z0-9][a-z0-9._-]{0,63}$' AND agent_source <> 'unknown')");
+
+                            t.HasCheckConstraint("ck_agent_calls_duration", "duration_ms >= 0");
+
+                            t.HasCheckConstraint("ck_agent_calls_error_category", "error_category IS NULL OR (outcome = 'failed' AND\n    error_category IN ('invalidArgument', 'workspaceDenied', 'notFound', 'conflict', 'toolError'))");
+
+                            t.HasCheckConstraint("ck_agent_calls_outcome", "outcome IN ('succeeded', 'failed', 'canceled')");
+                        });
+                });
+
+            modelBuilder.Entity("ContextDepot.Domain.ActivityRecords.DailyStatistic", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("AggregateLevel")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("aggregate_level");
+
+                    b.Property<string>("ContentKind")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("content_kind");
+
+                    b.Property<Guid>("KnowledgeId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("knowledge_id");
+
+                    b.Property<DateTimeOffset>("LastServedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("last_served_at");
+
+                    b.Property<string>("Presentation")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("presentation");
+
+                    b.Property<long>("ServedCount")
+                        .HasColumnType("bigint")
+                        .HasColumnName("served_count");
+
+                    b.Property<string>("ToolName")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("tool_name");
+
+                    b.Property<DateOnly>("UtcDay")
+                        .HasColumnType("date")
+                        .HasColumnName("utc_day");
+
+                    b.Property<string>("VersionBucket")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("version_bucket");
+
+                    b.Property<Guid>("WorkspaceId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("workspace_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_daily_statistics");
+
+                    b.HasIndex("WorkspaceId", "ContentKind", "KnowledgeId", "UtcDay")
+                        .HasDatabaseName("ix_daily_statistics_knowledge_day");
+
+                    b.HasIndex("UtcDay", "WorkspaceId", "ContentKind", "KnowledgeId", "AggregateLevel", "VersionBucket", "ToolName", "Presentation")
+                        .IsUnique()
+                        .HasDatabaseName("ux_daily_statistics_dimensions");
+
+                    b.ToTable("daily_statistics", "public", t =>
+                        {
+                            t.HasCheckConstraint("ck_daily_statistics_count", "served_count > 0");
+
+                            t.HasCheckConstraint("ck_daily_statistics_dimension", "(aggregate_level = 'overall' AND version_bucket = 'all' AND (\n    (content_kind = 'context' AND presentation IN ('contextResult', 'contextDetail')) OR\n    (content_kind = 'document' AND presentation IN ('excerpt', 'fullDocument'))))\nOR (aggregate_level = 'version' AND content_kind = 'document' AND presentation IN ('excerpt', 'fullDocument')\n    AND (version_bucket = 'unknown' OR version_bucket ~ '^[a-f0-9]{64}$'))");
+                        });
+                });
+
+            modelBuilder.Entity("ContextDepot.Domain.ActivityRecords.KnowledgeDeliveryRecord", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("CallId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("call_id");
+
+                    b.Property<Guid?>("ContextItemId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("context_item_id");
+
+                    b.Property<Guid?>("DocumentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("document_id");
+
+                    b.Property<string>("Presentation")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("presentation");
+
+                    b.Property<DateTimeOffset>("ServedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("served_at");
+
+                    b.PrimitiveCollection<string[]>("VersionBuckets")
+                        .IsRequired()
+                        .HasColumnType("text[]")
+                        .HasColumnName("version_buckets");
+
+                    b.Property<Guid>("WorkspaceId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("workspace_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_knowledge_deliveries");
+
+                    b.HasIndex("ServedAt")
+                        .HasDatabaseName("ix_knowledge_deliveries_served_at");
+
+                    b.HasIndex("CallId", "ServedAt", "Id")
+                        .HasDatabaseName("ix_knowledge_deliveries_call_served_at_id");
+
+                    b.HasIndex("CallId", "WorkspaceId", "ContextItemId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_knowledge_deliveries_call_context")
+                        .HasFilter("context_item_id IS NOT NULL");
+
+                    b.HasIndex("CallId", "WorkspaceId", "DocumentId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_knowledge_deliveries_call_document")
+                        .HasFilter("document_id IS NOT NULL");
+
+                    b.HasIndex("WorkspaceId", "ContextItemId", "ServedAt", "Id")
+                        .HasDatabaseName("ix_knowledge_deliveries_context_served_at_id")
+                        .HasFilter("context_item_id IS NOT NULL");
+
+                    b.HasIndex("WorkspaceId", "DocumentId", "ServedAt", "Id")
+                        .HasDatabaseName("ix_knowledge_deliveries_document_served_at_id")
+                        .HasFilter("document_id IS NOT NULL");
+
+                    b.ToTable("knowledge_deliveries", "public", t =>
+                        {
+                            t.HasCheckConstraint("ck_knowledge_deliveries_one_knowledge_id", "(context_item_id IS NULL) <> (document_id IS NULL)");
+
+                            t.HasCheckConstraint("ck_knowledge_deliveries_presentation_versions", "(context_item_id IS NOT NULL AND presentation IN ('contextResult', 'contextDetail') AND cardinality(version_buckets) = 0)\nOR (document_id IS NOT NULL AND presentation IN ('excerpt', 'fullDocument') AND array_ndims(version_buckets) = 1\n    AND cardinality(version_buckets) > 0 AND array_position(version_buckets, NULL) IS NULL\n    AND NOT jsonb_path_exists(to_jsonb(version_buckets),\n        '$[*] ? (!(@ like_regex \"^(unknown|[0-9a-f]{64})$\"))'))");
+                        });
+                });
+
             modelBuilder.Entity("ContextDepot.Domain.AgentSessions.AgentSession", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1269,6 +1464,16 @@ namespace ContextDepot.Infrastructure.Migrations
                         .HasDatabaseName("ux_workspace_subject_bindings_subject");
 
                     b.ToTable("workspace_subject_bindings", "public");
+                });
+
+            modelBuilder.Entity("ContextDepot.Domain.ActivityRecords.KnowledgeDeliveryRecord", b =>
+                {
+                    b.HasOne("ContextDepot.Domain.ActivityRecords.AgentCall", null)
+                        .WithMany()
+                        .HasForeignKey("CallId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_knowledge_deliveries_agent_calls");
                 });
 
             modelBuilder.Entity("ContextDepot.Domain.AgentSessions.AgentSession", b =>

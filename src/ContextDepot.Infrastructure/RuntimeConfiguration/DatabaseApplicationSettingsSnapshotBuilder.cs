@@ -28,7 +28,8 @@ public sealed class DatabaseApplicationSettingsSnapshotBuilder
             ["VectorCoverage:CacheDurationSeconds"] = "ContextDepot:VectorCoverage:CacheDurationSeconds",
             ["Appearance:Language"] = "ContextDepot:Appearance:Language",
             ["Appearance:Theme"] = "ContextDepot:Appearance:Theme",
-            ["AgentSessions:Enabled"] = "AgentSessions:Enabled"
+            ["AgentSessions:Enabled"] = "AgentSessions:Enabled",
+            [ActivityCollectionSetting.Key] = ActivityCollectionSetting.Key
         };
 
     public IReadOnlyDictionary<string, string?> Build(IEnumerable<ApplicationSetting> records)
@@ -71,7 +72,8 @@ public sealed class DatabaseApplicationSettingsSnapshotBuilder
         try
         {
             using var document = JsonDocument.Parse(valueJson);
-            if (key.Equals("AgentSessions:Enabled", StringComparison.OrdinalIgnoreCase) &&
+            if ((key.Equals("AgentSessions:Enabled", StringComparison.OrdinalIgnoreCase) ||
+                key.Equals(ActivityCollectionSetting.Key, StringComparison.OrdinalIgnoreCase)) &&
                 document.RootElement.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
             {
                 throw new InvalidOperationException(InfrastructureErrorCodes.ApplicationSettingValueInvalid) { Data = { ["key"] = key } };

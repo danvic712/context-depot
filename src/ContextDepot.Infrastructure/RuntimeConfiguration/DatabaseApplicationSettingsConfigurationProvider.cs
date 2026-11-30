@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Microsoft.Extensions.Configuration;
 
 namespace ContextDepot.Infrastructure.RuntimeConfiguration;
@@ -31,5 +32,17 @@ public sealed class DatabaseApplicationSettingsConfigurationProvider : Configura
         Data = new Dictionary<string, string?>(snapshot, StringComparer.OrdinalIgnoreCase);
         HasPublishedSnapshot = true;
         OnReload();
+    }
+
+    internal void PublishActivityCollection(bool enabled)
+    {
+        var value = JsonSerializer.Serialize(enabled);
+        if (Data.TryGetValue(ActivityCollectionSetting.Key, out var current) && current == value)
+            return;
+
+        Publish(new Dictionary<string, string?>(Data, StringComparer.OrdinalIgnoreCase)
+        {
+            [ActivityCollectionSetting.Key] = value
+        });
     }
 }

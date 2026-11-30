@@ -1,3 +1,5 @@
+
+using ContextDepot.Application.ActivityRecords.Contracts;
 using ContextDepot.Application.AgentSessions.Contracts;
 using ContextDepot.Application.Bootstrap.Contracts;
 using ContextDepot.Application.Contexts.Contracts;
@@ -78,6 +80,8 @@ public static class ServiceCollectionExtensions
         services.AddSingleton(settingsConfigurationProvider);
         services.AddSingleton<DatabaseApplicationSettingsSnapshotBuilder>();
         services.AddSingleton<DatabaseApplicationSettingsSnapshotLoader>();
+        services.AddSingleton<IActivityCollectionSettingsPublisher>(sp => sp.GetRequiredService<DatabaseApplicationSettingsSnapshotLoader>());
+        services.AddSingleton<IActivityCollectionState, ActivityCollectionState>();
         services.AddSingleton<InferenceRuntimeSnapshotAccessor>();
         services.AddScoped(sp => new ScopedInferenceRuntimeSnapshot(
             sp.GetRequiredService<InferenceRuntimeSnapshotAccessor>().Current));
@@ -138,6 +142,9 @@ public static class ServiceCollectionExtensions
         services.AddScoped<VectorCoverageSnapshotProvider>();
         services.AddSingleton<VectorCoverageComputationGate>();
         services.AddScoped<IAgentSessionSettingsRepository, AgentSessionSettingsRepository>();
+        services.AddScoped<IActivityCollectionSettingsRepository, ActivityCollectionSettingsRepository>();
+        services.AddScoped<IActivityRecordRepository, ActivityRecordRepository>();
+        services.AddScoped<IActivityQueryRepository, ActivityQueryRepository>();
         services.AddScoped<IAppearanceSettingsRepository, AppearanceSettingsRepository>();
         services.AddScoped<ISetupRepository, SetupRepository>();
         services.AddScoped<IAccessKeyRepository, AccessKeyRepository>();
