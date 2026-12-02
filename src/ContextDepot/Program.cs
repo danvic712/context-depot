@@ -5,6 +5,7 @@ using System.Text.Json;
 using ContextDepot.Application.ActivityRecords.Contracts;
 using ContextDepot.Application.DataProtection;
 using ContextDepot.Application.Shared.Exceptions;
+using ContextDepot.Application.Telemetry.Dtos;
 using ContextDepot.Application;
 using ContextDepot.Infrastructure.Jobs;
 using Hangfire;
@@ -15,6 +16,7 @@ using ContextDepot.Infrastructure;
 using ContextDepot.MCP.Tools;
 using ContextDepot.MCP;
 using ContextDepot.Middlewares;
+using ContextDepot.Telemetry;
 using ContextDepot;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
@@ -81,6 +83,9 @@ try
         if (context.JsonPropertyInfo?.AttributeProvider?.GetCustomAttributes(typeof(DescriptionAttribute), inherit: true)
                 .FirstOrDefault() is DescriptionAttribute description)
             schema.Description ??= description.Description;
+        if (context.JsonPropertyInfo?.AttributeProvider is PropertyInfo
+            { DeclaringType: { } type, Name: nameof(SaveTelemetrySettingsRequest.Credential) } && type == typeof(SaveTelemetrySettingsRequest))
+            schema.WriteOnly = true;
         return Task.CompletedTask;
     }).AddOperationTransformer((operation, context, _) =>
     {
@@ -118,6 +123,7 @@ try
     builder.Services.AddContextDepotApplication(builder.Configuration);
     builder.Services.AddContextDepotEmbeddingProvider();
     builder.Services.AddContextDepotInfrastructure(builder.Configuration);
+    builder.Services.AddContextDepotTelemetry();
     builder.Services.AddContextDepotBackgroundJobs();
     builder.Services.Configure<HostOptions>(options => options.ShutdownTimeout = TimeSpan.FromSeconds(30));
     builder.Services.AddHangfireServer(options =>
@@ -150,7 +156,9 @@ try
         .InitializeAsync(CancellationToken.None);
     app.Services.GetRequiredService<BackgroundJobRegistrar>().Register();
 
+    app.UseMiddleware<TelemetryRequestMiddleware>();
     app.UseExceptionHandler();
+    app.UseRouting();
     if (app.Environment.IsDevelopment())
     {
         app.MapOpenApi();

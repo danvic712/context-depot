@@ -79,6 +79,10 @@ docker run -d \
 
 This command exposes port `8080` on the server's network interfaces. Apply the same access protection described above. Change the first port in `--publish 8080:8080` if needed, and replace `latest` with a published release tag to pin a version.
 
+### Optional: export system telemetry
+
+**Settings → System telemetry** can send traces and metrics to a deployment-approved HTTPS Collector. Local MCP activity records are independent of export.
+
 ## 2. Complete the first-run guide
 
 1. **Create a space.** Choose a recognizable name and identifier, such as `my-project`. Describe what you plan to keep there.

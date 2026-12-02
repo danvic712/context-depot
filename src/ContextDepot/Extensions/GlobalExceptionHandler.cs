@@ -27,12 +27,13 @@ public sealed class GlobalExceptionHandler(
 
         var businessException = exception as ContextDepotBusinessException;
         var validationException = exception as ValidationException;
-        var code = businessException is not null
+        var oversized = exception is BadHttpRequestException { StatusCode: StatusCodes.Status413PayloadTooLarge };
+        var code = oversized ? ApplicationErrorCodes.InvalidRequest : businessException is not null
             ? KnownCode(businessException.ErrorCode, ApplicationErrorCodes.InternalError)
             : validationException is not null
                 ? KnownCode(validationException.Errors.FirstOrDefault()?.ErrorCode, ApplicationErrorCodes.InvalidRequest)
                 : ApplicationErrorCodes.InternalError;
-        var status = GetStatusCode(code);
+        var status = oversized ? StatusCodes.Status413PayloadTooLarge : GetStatusCode(code);
         var endpoint = httpContext.Features.Get<IExceptionHandlerFeature>()?.Endpoint;
         if (endpoint?.Metadata.GetMetadata<ResponseCacheAttribute>() is { NoStore: true })
             httpContext.Response.Headers.CacheControl = "no-store";

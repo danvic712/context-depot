@@ -1,6 +1,6 @@
 using ContextDepot.Infrastructure.Telemetry;
+using ContextDepot.Telemetry;
 using System.Diagnostics;
-using System.Diagnostics.Metrics;
 using ContextDepot.Application.ActivityRecords.Contracts;
 using ContextDepot.Application.ActivityRecords.Dtos;
 using ContextDepot.Application.ActivityRecords;
@@ -18,16 +18,13 @@ internal sealed class MCPActivityFilter(
     IHttpContextAccessor httpContextAccessor,
     IServiceScopeFactory scopeFactory,
     TimeProvider clock,
-    IMeterFactory meterFactory,
+    ProductSpanSource productSpans,
+    TelemetryMetricCollection metrics,
     TelemetryRuntimeState telemetry,
+    OtlpDispatcher output,
     ILogger<MCPActivityFilter> logger)
 {
     private readonly AsyncLocal<ActivityCallCapture?> active = new();
-
-    private readonly Counter<long> lostWrites = meterFactory.Create("ContextDepot.ActivityRecords")
-        .CreateCounter<long>("contextdepot.activity.lost_writes");
-    private readonly Histogram<double> writeDuration = meterFactory.Create("ContextDepot.ActivityRecords")
-        .CreateHistogram<double>("contextdepot.activity.write_duration", "ms");
 
     public ActivityCallCapture? Active => active.Value;
 
@@ -54,7 +51,11 @@ internal sealed class MCPActivityFilter(
         var parentContext = parent is { IdFormat: ActivityIdFormat.W3C } ? parent.Context : default;
         var startedAt = clock.GetUtcNow();
         var started = clock.GetTimestamp();
-        var identity = SpanIdentity.Create(parentContext);
+        using var native = entered.SendsTraces ? productSpans.CreateDetached(parentContext, startedAt) : null;
+        if (entered.SendsTraces && native is null)
+            metrics.RecordDrop(new ExportFence(entered.Epoch, DisclosureEpoch: entered.DisclosureEpoch), "projection");
+        var identity = native is null ? SpanIdentity.Create(parentContext) : new SpanIdentity(
+            Convert.FromHexString(native.TraceId.ToHexString()), Convert.FromHexString(native.SpanId.ToHexString()));
         var parentSpanId = parentContext.TraceId != default && parentContext.SpanId != default
             ? Convert.FromHexString(parentContext.SpanId.ToHexString()) : null;
         var capture = new ActivityCallCapture();
@@ -85,6 +86,7 @@ internal sealed class MCPActivityFilter(
         {
             active.Value = outer;
             var completed = clock.GetTimestamp();
+            var lost = false;
             try
             {
                 var servedAt = clock.GetUtcNow();
@@ -95,16 +97,17 @@ internal sealed class MCPActivityFilter(
                 var writer = scope.ServiceProvider.GetRequiredService<IActivityRecordWriter>();
                 await writer.WriteAsync(new ActivityCall(identity, parentSpanId, keyId, source, tool.ProtocolTool.Name, startedAt, elapsed,
                         outcome, outcome == ActivityOutcome.Failed ? capture.ErrorCategory ?? ActivityFailureCategory.ToolError : null),
-                    outcome == ActivityOutcome.Succeeded ? capture.References : [], servedAt, timeout.Token);
+                    outcome == ActivityOutcome.Succeeded ? capture.References : [], servedAt, timeout.Token,
+                    native is not null ? span => output.RecordProduct(native, span, entered) : null);
             }
             catch (Exception)
             {
-                lostWrites.Add(1);
+                lost = true;
                 logger.LogWarning("Activity record was not written for MCP span {TraceId}/{SpanId}", SpanIdentity.Format(identity.TraceId), SpanIdentity.Format(identity.SpanId));
             }
             finally
             {
-                writeDuration.Record(clock.GetElapsedTime(completed).TotalMilliseconds);
+                if (entered.SendsMetrics) metrics.RecordActivityWrite(entered.Epoch, clock.GetElapsedTime(completed).TotalMilliseconds, lost);
             }
         }
     }
