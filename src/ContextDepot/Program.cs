@@ -1,3 +1,5 @@
+using System.ComponentModel;
+using System.Reflection;
 using System.Text.Json.Serialization;
 using System.Text.Json;
 using ContextDepot.Application.ActivityRecords.Contracts;
@@ -16,6 +18,8 @@ using ContextDepot.Middlewares;
 using ContextDepot;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
+using Microsoft.AspNetCore.Mvc.ModelBinding;
+using Microsoft.OpenApi;
 using ModelContextProtocol.AspNetCore;
 using ModelContextProtocol;
 using Serilog;
@@ -71,7 +75,29 @@ try
 
     builder.Host.UseSerilog((context, logger) => logger
         .ReadFrom.Configuration(context.Configuration));
-    builder.Services.AddOpenApi();
+    builder.Services.AddOpenApi(options => options.AddSchemaTransformer((schema, context, _) =>
+    {
+        // Application DTOs do not generate an XML file. Project their explicit property descriptions.
+        if (context.JsonPropertyInfo?.AttributeProvider?.GetCustomAttributes(typeof(DescriptionAttribute), inherit: true)
+                .FirstOrDefault() is DescriptionAttribute description)
+            schema.Description ??= description.Description;
+        return Task.CompletedTask;
+    }).AddOperationTransformer((operation, context, _) =>
+    {
+        // MVC flattens query DTOs; these properties do not go through the JSON schema transform.
+        foreach (var parameter in context.Description.ParameterDescriptions)
+        {
+            if (parameter.Source != BindingSource.Query || parameter.ModelMetadata is not
+                { ContainerType: { } container, PropertyName: { } property } ||
+                container.GetProperty(property)?.GetCustomAttribute<DescriptionAttribute>() is not { } description)
+                continue;
+
+            var documented = operation.Parameters?.FirstOrDefault(item => item.In == ParameterLocation.Query &&
+                string.Equals(item.Name, parameter.Name, StringComparison.Ordinal));
+            if (documented is not null) documented.Description ??= description.Description;
+        }
+        return Task.CompletedTask;
+    }));
     builder.Services.AddControllers()
         .AddJsonOptions(options =>
         {

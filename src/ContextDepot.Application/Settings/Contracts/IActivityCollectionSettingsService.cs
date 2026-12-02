@@ -8,5 +8,5 @@ public interface IActivityCollectionSettingsService
     Task<ActivityCollectionSettings> GetAsync(CancellationToken cancellationToken);
 
     /// <summary>Sets the desired value without creating a transition for an unchanged value.</summary>
-    Task<ActivityCollectionSettings> SaveAsync(bool collectionEnabled, CancellationToken cancellationToken);
+    Task<ActivityCollectionSettings> SaveAsync(SaveActivityCollectionRequest request, CancellationToken cancellationToken);
 }

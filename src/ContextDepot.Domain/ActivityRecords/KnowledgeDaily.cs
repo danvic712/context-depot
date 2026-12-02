@@ -1,7 +1,7 @@
 namespace ContextDepot.Domain.ActivityRecords;
 
 /// <summary>A rebuildable aggregate over one UTC day and knowledge dimension.</summary>
-public sealed class DailyStatistic
+public sealed class KnowledgeDaily
 {
     /// <summary>The technical primary key for the daily rollup row.</summary>
     public Guid Id { get; set; }
@@ -34,5 +34,5 @@ public sealed class DailyStatistic
     public long ServedCount { get; set; }
 
     /// <summary>The maximum delivery timestamp observed for this dimension tuple.</summary>
-    public DateTimeOffset LastServedAt { get; set; }
+    public long LastServedAtUnixNano { get; set; }
 }

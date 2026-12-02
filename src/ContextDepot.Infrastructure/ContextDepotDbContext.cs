@@ -1,4 +1,5 @@
 using ContextDepot.Domain.ActivityRecords;
+using ContextDepot.Domain.Telemetry;
 using ContextDepot.Application.Shared.Runtime.Contracts;
 using ContextDepot.Domain.AgentSessions;
 using ContextDepot.Domain.Contexts;
@@ -56,12 +57,11 @@ public sealed class ContextDepotDbContext(
 
     public DbSet<InferenceRoute> InferenceRoutes => Set<InferenceRoute>();
 
-    public DbSet<AgentCall> AgentCalls => Set<AgentCall>();
+    internal DbSet<OtlpSpan> Spans => Set<OtlpSpan>();
 
-    public DbSet<KnowledgeDeliveryRecord> KnowledgeDeliveries => Set<KnowledgeDeliveryRecord>();
+    internal DbSet<OtlpSpanEvent> SpanEvents => Set<OtlpSpanEvent>();
 
-    public DbSet<DailyStatistic> DailyStatistics => Set<DailyStatistic>();
-
+    internal DbSet<KnowledgeDaily> KnowledgeDaily => Set<KnowledgeDaily>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

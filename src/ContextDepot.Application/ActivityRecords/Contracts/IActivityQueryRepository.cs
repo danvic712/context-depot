@@ -1,3 +1,4 @@
+using ContextDepot.Domain.Telemetry;
 using ContextDepot.Application.ActivityRecords.Dtos;
 using ContextDepot.Application.Shared.Dtos;
 
@@ -11,10 +12,10 @@ public interface IActivityQueryRepository
         AgentCallQuery query, CancellationToken cancellationToken);
 
     /// <summary>Reads a historical call, or null when it is missing.</summary>
-    Task<AgentCallDetail?> FindCallAsync(Guid callId, CancellationToken cancellationToken);
+    Task<AgentCallDetail?> FindCallAsync(SpanIdentity identity, CancellationToken cancellationToken);
 
     /// <summary>Reads all knowledge delivered by a call, or null if the call does not exist.</summary>
-    Task<ActivityPage<KnowledgeDelivery>?> ListCallDeliveriesAsync(Guid callId, PaginationQuery pagination,
+    Task<ActivityPage<KnowledgeDelivery>?> ListCallDeliveriesAsync(SpanIdentity identity, PaginationQuery pagination,
         CancellationToken cancellationToken);
 
     /// <summary>Establishes a snapshot before resolving the UTC window; reads deliveries and optionally aggregates and versions, or null if knowledge is missing.</summary>

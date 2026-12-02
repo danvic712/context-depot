@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Microsoft.Extensions.Configuration;
+using ContextDepot.Application.Settings.Dtos;
 
 namespace ContextDepot.Infrastructure.RuntimeConfiguration;
 
@@ -34,15 +35,13 @@ public sealed class DatabaseApplicationSettingsConfigurationProvider : Configura
         OnReload();
     }
 
-    internal void PublishActivityCollection(bool enabled)
+    internal void PublishActivityCollection(ActivityCollectionSettings settings)
     {
-        var value = JsonSerializer.Serialize(enabled);
-        if (Data.TryGetValue(ActivityCollectionSetting.Key, out var current) && current == value)
-            return;
-
-        Publish(new Dictionary<string, string?>(Data, StringComparer.OrdinalIgnoreCase)
+        var snapshot = new Dictionary<string, string?>(Data, StringComparer.OrdinalIgnoreCase)
         {
-            [ActivityCollectionSetting.Key] = value
-        });
+            [ActivityCollectionSetting.Key] = JsonSerializer.Serialize(settings.CollectionEnabled),
+            [ActivityCollectionSetting.IncludeKnowledgeDetailsKey] = JsonSerializer.Serialize(settings.IncludeKnowledgeDetails)
+        };
+        if (!HasSameSnapshot(snapshot)) Publish(snapshot);
     }
 }

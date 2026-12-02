@@ -1,3 +1,4 @@
+using ContextDepot.Domain.Telemetry;
 using ContextDepot.Application.ActivityRecords.Dtos;
 using ContextDepot.Application.Shared.Dtos;
 
@@ -18,17 +19,17 @@ public interface IActivityQueryAppService
         CancellationToken cancellationToken);
 
     /// <summary>Returns the historical call or reports that it does not exist.</summary>
-    /// <param name="callId">The recorded call identifier.</param>
+    /// <param name="identity">The recorded native trace and span identifiers.</param>
     /// <param name="cancellationToken">Cancels the asynchronous operation.</param>
     /// <returns>The recorded call detail.</returns>
-    Task<AgentCallDetail> GetCallAsync(Guid callId, CancellationToken cancellationToken);
+    Task<AgentCallDetail> GetCallAsync(SpanIdentity identity, CancellationToken cancellationToken);
 
     /// <summary>Returns the requested page of deliveries attached to a call, irrespective of workspace.</summary>
-    /// <param name="callId">The recorded call identifier.</param>
+    /// <param name="identity">The recorded native trace and span identifiers.</param>
     /// <param name="pagination">The one-based page and page size.</param>
     /// <param name="cancellationToken">Cancels the asynchronous operation.</param>
     /// <returns>The requested delivery page.</returns>
-    Task<ActivityPage<KnowledgeDelivery>> ListCallDeliveriesAsync(Guid callId, PaginationQuery pagination,
+    Task<ActivityPage<KnowledgeDelivery>> ListCallDeliveriesAsync(SpanIdentity identity, PaginationQuery pagination,
         CancellationToken cancellationToken);
 
     /// <summary>Returns a page of deliveries and date coverage for canonically identified knowledge.</summary>

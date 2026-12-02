@@ -13,6 +13,6 @@ public sealed class ActivityCollectionSettingsAppService(
         repository.GetAsync(cancellationToken);
 
     /// <inheritdoc />
-    public Task<ActivityCollectionSettings> SaveAsync(bool collectionEnabled, CancellationToken cancellationToken) =>
-        publisher.SaveAndPublishAsync(token => repository.SaveAsync(collectionEnabled, token), cancellationToken);
+    public Task<ActivityCollectionSettings> SaveAsync(SaveActivityCollectionRequest request, CancellationToken cancellationToken) =>
+        publisher.SaveAndPublishAsync(token => repository.SaveAsync(request, token), cancellationToken);
 }

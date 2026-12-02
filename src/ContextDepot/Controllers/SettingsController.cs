@@ -25,13 +25,14 @@ namespace ContextDepot.Controllers;
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
 public sealed class SettingsController(IAccessKeyAppService accessKeys, InferenceSettingsAppService inference, SettingsOverviewAppService overview, AgentSessionSettingsAppService agentSessions) : ControllerBase
 {
-    /// <summary>Reads the global activity collection setting.</summary>
+    /// <summary>Reads local activity collection and the knowledge-detail disclosure setting.</summary>
     /// <param name="activitySettings">The service that reads and saves the collection setting.</param>
     /// <param name="cancellationToken">Cancels request processing.</param>
-    /// <returns>The stored activity collection setting and latest change time.</returns>
+    /// <returns>The stored activity settings and latest local collection change time.</returns>
     /// <response code="200">The stored setting and latest change time were returned.</response>
     /// <response code="403">The request does not satisfy the existing settings management boundary.</response>
     /// <response code="503">The database is unavailable or installation is incomplete.</response>
+    /// <remarks>Both flags default to false. updatedAt is null before the first local collection change and ignores disclosure changes.</remarks>
     [HttpGet("activity-records")]
     [ProducesResponseType<ActivityCollectionSettings>(StatusCodes.Status200OK)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
@@ -40,16 +41,17 @@ public sealed class SettingsController(IAccessKeyAppService accessKeys, Inferenc
         [FromServices] IActivityCollectionSettingsService activitySettings, CancellationToken cancellationToken) =>
         Ok(await activitySettings.GetAsync(cancellationToken));
 
-    /// <summary>Updates collection for newly entered calls without changing historical records.</summary>
-    /// <param name="request">The explicit collectionEnabled boolean.</param>
+    /// <summary>Updates local collection and/or disclosure without changing historical records.</summary>
+    /// <param name="request">The optional local collection and knowledge-detail disclosure booleans; supply at least one.</param>
     /// <param name="activitySettings">The service that reads and saves the collection setting.</param>
     /// <param name="cancellationToken">Cancels request processing.</param>
-    /// <returns>The stored activity collection setting and latest change time.</returns>
-    /// <response code="200">The setting was saved; an identical value does not update its change time.</response>
-    /// <response code="400">The setting value was omitted or is invalid (InvalidRequest).</response>
+    /// <returns>The stored activity settings and latest local collection change time.</returns>
+    /// <response code="200">The settings were saved. Only a change in local collection updates its change time.</response>
+    /// <response code="400">Neither setting was supplied or a value is invalid (InvalidRequest).</response>
     /// <response code="403">The request does not satisfy the existing settings management boundary.</response>
     /// <response code="415">The request body media type is not supported.</response>
     /// <response code="503">The database is unavailable or installation is incomplete.</response>
+    /// <remarks>Omitted flags are unchanged. Local collection qualifies new calls; includeKnowledgeDetails is a disclosure setting and does not change locally retained details.</remarks>
     [HttpPut("activity-records")]
     [ProducesResponseType<ActivityCollectionSettings>(StatusCodes.Status200OK)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]
@@ -58,7 +60,7 @@ public sealed class SettingsController(IAccessKeyAppService accessKeys, Inferenc
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status503ServiceUnavailable)]
     public async Task<ActionResult<ActivityCollectionSettings>> SaveActivityRecordsAsync(SaveActivityCollectionRequest request,
         [FromServices] IActivityCollectionSettingsService activitySettings, CancellationToken cancellationToken) =>
-        Ok(await activitySettings.SaveAsync(request.CollectionEnabled, cancellationToken));
+        Ok(await activitySettings.SaveAsync(request, cancellationToken));
 
     /// <summary>
     /// Reads the application-wide session memory setting.

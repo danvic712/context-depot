@@ -1,3 +1,5 @@
+using System.ComponentModel;
+
 namespace ContextDepot.Application.Shared.Dtos;
 
 /// <summary>
@@ -23,11 +25,13 @@ public record PaginationQuery
     /// <summary>
     /// Gets the one-based page number. Defaults to the first page.
     /// </summary>
+    [Description("The one-based page number, from 1 to 100000. Defaults to 1.")]
     public int Page { get; init; } = 1;
 
     /// <summary>
     /// Gets the number of items per page, from 1 to 60.
     /// </summary>
+    [Description("The number of items per page, from 1 to 60. Defaults to 12.")]
     public int PageSize { get; init; } = DefaultPageSize;
 
     /// <summary>

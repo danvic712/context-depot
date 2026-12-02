@@ -1,3 +1,4 @@
+using ContextDepot.Domain.Telemetry;
 using ContextDepot.Domain.ActivityRecords;
 using ContextDepot.Application.ActivityRecords.Contracts;
 using ContextDepot.Application.ActivityRecords.Dtos;
@@ -37,14 +38,14 @@ public sealed class ActivityQueryAppService(IActivityQueryRepository repository,
     }
 
     /// <inheritdoc />
-    public async Task<AgentCallDetail> GetCallAsync(Guid callId, CancellationToken cancellationToken) =>
-        await repository.FindCallAsync(callId, cancellationToken)
+    public async Task<AgentCallDetail> GetCallAsync(SpanIdentity identity, CancellationToken cancellationToken) =>
+        await repository.FindCallAsync(identity, cancellationToken)
         ?? throw new ContextDepotApplicationException(ApplicationErrorCodes.AgentCallNotFound);
 
     /// <inheritdoc />
-    public async Task<ActivityPage<KnowledgeDelivery>> ListCallDeliveriesAsync(Guid callId, PaginationQuery pagination,
+    public async Task<ActivityPage<KnowledgeDelivery>> ListCallDeliveriesAsync(SpanIdentity identity, PaginationQuery pagination,
         CancellationToken cancellationToken) =>
-        await repository.ListCallDeliveriesAsync(callId, CheckPagination(pagination), cancellationToken)
+        await repository.ListCallDeliveriesAsync(identity, CheckPagination(pagination), cancellationToken)
         ?? throw new ContextDepotApplicationException(ApplicationErrorCodes.AgentCallNotFound);
 
     /// <inheritdoc />

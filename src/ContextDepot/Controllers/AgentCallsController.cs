@@ -1,6 +1,8 @@
 using ContextDepot.Application.ActivityRecords.Contracts;
 using ContextDepot.Application.ActivityRecords.Dtos;
 using ContextDepot.Application.Shared.Dtos;
+using ContextDepot.Application.Shared.Exceptions;
+using ContextDepot.Domain.Telemetry;
 using Microsoft.AspNetCore.Mvc;
 
 namespace ContextDepot.Controllers;
@@ -17,13 +19,14 @@ public sealed class AgentCallsController(IActivityQueryAppService activity) : Co
     /// <returns>The current activity collection state, UTC day and registered tool names.</returns>
     /// <response code="200">The collection state and tool names were returned.</response>
     /// <response code="503">The database is unavailable or installation is incomplete.</response>
+    /// <remarks>The toolNames values come from the MCP registry; currentDayUtc is suitable for UTC date filters.</remarks>
     [HttpGet("availability")]
     [ProducesResponseType<ActivityAvailability>(StatusCodes.Status200OK)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status503ServiceUnavailable)]
     public async Task<ActionResult<ActivityAvailability>> GetAvailabilityAsync(CancellationToken cancellationToken) =>
         Ok(await activity.GetAvailabilityAsync(cancellationToken));
 
-    /// <summary>Lists MCP calls in descending start time and call ID order.</summary>
+    /// <summary>Lists MCP calls in descending start time, trace ID and span ID order.</summary>
     /// <param name="filters">The optional UTC day range, access key, agent source, tool name and outcome.</param>
     /// <param name="pagination">The one-based page (1–100000) and page size (1–60, default 12).</param>
     /// <param name="cancellationToken">Cancels request processing.</param>
@@ -31,6 +34,7 @@ public sealed class AgentCallsController(IActivityQueryAppService activity) : Co
     /// <response code="200">The call page and date coverage were returned.</response>
     /// <response code="400">A query parameter is invalid (InvalidResourceQuery; InvalidRequest for model binding).</response>
     /// <response code="503">The database is unavailable or installation is incomplete.</response>
+    /// <remarks>Use fromDay/toDay as a paired UTC interval (inclusive/exclusive). Omitting both selects the last seven UTC days. accessKeyId and toolName match exactly; agentSource=unknown selects calls with no source. outcome is succeeded, failed or canceled. The returned page includes asOf and collection coverage.</remarks>
     [HttpGet]
     [ProducesResponseType<DatedActivityPage<AgentCallSummary>>(StatusCodes.Status200OK)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]
@@ -40,34 +44,50 @@ public sealed class AgentCallsController(IActivityQueryAppService activity) : Co
         Ok(await activity.ListCallsAsync(filters, pagination, cancellationToken));
 
     /// <summary>Gets a recorded MCP call and its optional failure category.</summary>
-    /// <param name="callId">The recorded call identifier.</param>
+    /// <param name="traceId">The nonzero 32-digit lowercase W3C trace ID.</param>
+    /// <param name="spanId">The nonzero 16-digit lowercase W3C span ID.</param>
     /// <param name="cancellationToken">Cancels request processing.</param>
     /// <returns>The recorded call detail.</returns>
     /// <response code="200">The call was found.</response>
+    /// <response code="400">A trace or span ID is malformed (InvalidResourceQuery).</response>
     /// <response code="404">No call with that identifier exists (agentCallNotFound).</response>
     /// <response code="503">The database is unavailable or installation is incomplete.</response>
-    [HttpGet("{callId:guid}")]
+    /// <remarks>Both IDs refer to a recorded span, not a database UUID. accessKey.label is the current display name if the key still exists.</remarks>
+    [HttpGet("{traceId}/{spanId}")]
     [ProducesResponseType<AgentCallDetail>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status503ServiceUnavailable)]
-    public async Task<ActionResult<AgentCallDetail>> GetAsync(Guid callId, CancellationToken cancellationToken) =>
-        Ok(await activity.GetCallAsync(callId, cancellationToken));
+    public async Task<ActionResult<AgentCallDetail>> GetAsync([FromRoute] string traceId, [FromRoute] string spanId, CancellationToken cancellationToken) =>
+        Ok(await activity.GetCallAsync(ParseIdentity(traceId, spanId), cancellationToken));
 
     /// <summary>Lists the knowledge returned by a recorded call across all workspaces.</summary>
-    /// <param name="callId">The recorded call identifier.</param>
+    /// <param name="traceId">The nonzero 32-digit lowercase W3C trace ID.</param>
+    /// <param name="spanId">The nonzero 16-digit lowercase W3C span ID.</param>
     /// <param name="pagination">The one-based page (1–100000) and page size (1–60, default 12).</param>
     /// <param name="cancellationToken">Cancels request processing.</param>
     /// <returns>The delivery page for the requested call.</returns>
     /// <response code="200">The delivery page was returned, possibly empty.</response>
-    /// <response code="400">A pagination parameter is invalid (InvalidResourceQuery; InvalidRequest for model binding).</response>
+    /// <response code="400">A trace/span ID or pagination parameter is invalid (InvalidResourceQuery; InvalidRequest for model binding).</response>
     /// <response code="404">No call with that identifier exists (agentCallNotFound).</response>
     /// <response code="503">The database is unavailable or installation is incomplete.</response>
-    [HttpGet("{callId:guid}/deliveries")]
+    /// <remarks>Event identities are scoped to the call. eventIndex is the zero-based position in the span, not a separate resource ID.</remarks>
+    [HttpGet("{traceId}/{spanId}/deliveries")]
     [ProducesResponseType<ActivityPage<KnowledgeDelivery>>(StatusCodes.Status200OK)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status503ServiceUnavailable)]
-    public async Task<ActionResult<ActivityPage<KnowledgeDelivery>>> ListDeliveriesAsync(Guid callId,
+    public async Task<ActionResult<ActivityPage<KnowledgeDelivery>>> ListDeliveriesAsync([FromRoute] string traceId, [FromRoute] string spanId,
         [FromQuery] PaginationQuery pagination, CancellationToken cancellationToken) =>
-        Ok(await activity.ListCallDeliveriesAsync(callId, pagination, cancellationToken));
+        Ok(await activity.ListCallDeliveriesAsync(ParseIdentity(traceId, spanId), pagination, cancellationToken));
+
+    private static SpanIdentity ParseIdentity(string traceId, string spanId)
+    {
+        if (!SpanIdentity.IsValidTraceId(traceId)) throw InvalidId("traceId");
+        if (!SpanIdentity.IsValidSpanId(spanId)) throw InvalidId("spanId");
+        return new(Convert.FromHexString(traceId), Convert.FromHexString(spanId));
+    }
+
+    private static ContextDepotApplicationException InvalidId(string field) => new(ApplicationErrorCodes.InvalidResourceQuery,
+        new Dictionary<string, string[]> { [field] = [ApplicationErrorCodes.InvalidResourceQuery] });
 }

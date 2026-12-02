@@ -39,6 +39,7 @@ public sealed class DataProtectionSecretProtector(IDataProtectionProvider provid
         provider.CreateProtector(purpose switch
         {
             SecretProtectionPurpose.InferenceProviderApiKey => InferenceProviderApiKeyPurpose,
+            SecretProtectionPurpose.TelemetryExportCredential => "ContextDepot.Telemetry.ExportCredential.v1",
             _ => throw new ArgumentOutOfRangeException(nameof(purpose), purpose, null)
         });
 }

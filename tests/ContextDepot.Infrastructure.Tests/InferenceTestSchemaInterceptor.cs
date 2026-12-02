@@ -9,7 +9,11 @@ internal sealed class InferenceTestSchemaInterceptor(string schema) : DbCommandI
     private void Rewrite(DbCommand command) => command.CommandText = command.CommandText
         .Replace("\"public\"", $"\"{schema}\"", StringComparison.Ordinal)
         .Replace("'public'", $"'{schema}'", StringComparison.Ordinal)
-        .Replace("public.", schema + ".", StringComparison.Ordinal);
+        .Replace("public.", schema + ".", StringComparison.Ordinal)
+        .Replace("\"otel\"", $"\"{schema}\"", StringComparison.Ordinal)
+        .Replace("'otel'", $"'{schema}'", StringComparison.Ordinal)
+        .Replace("CREATE SCHEMA otel;", $"CREATE SCHEMA \"{schema}\";", StringComparison.Ordinal)
+        .Replace("otel.", schema + ".", StringComparison.Ordinal);
 
     public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(DbCommand command,
         CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default)

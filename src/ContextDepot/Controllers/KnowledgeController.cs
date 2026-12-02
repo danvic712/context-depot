@@ -187,7 +187,7 @@ public sealed class KnowledgeController(OverviewAppService service, KnowledgeSea
     public async Task<ActionResult<KnowledgePreview>> GetInWorkspaceAsync(Guid workspaceId, string type, Guid id, CancellationToken cancellationToken) =>
         Ok(await search.GetAsync(type, id, cancellationToken, workspaceId));
 
-    /// <summary>Lists recorded deliveries of a context or document in descending delivery time and identifier order.</summary>
+    /// <summary>Lists recorded deliveries of a context or document in descending event time, trace ID, span ID and event index order.</summary>
     /// <param name="type">The knowledge type: context or document.</param>
     /// <param name="id">The knowledge identifier.</param>
     /// <param name="activity">The activity query service.</param>
@@ -199,6 +199,7 @@ public sealed class KnowledgeController(OverviewAppService service, KnowledgeSea
     /// <response code="400">A query parameter is invalid (InvalidResourceQuery; InvalidRequest for model binding).</response>
     /// <response code="404">The knowledge was not found.</response>
     /// <response code="503">The database is unavailable or installation is incomplete.</response>
+    /// <remarks>Use fromDay/toDay as a paired UTC interval (inclusive/exclusive). For documents, version is all, unknown or a SHA-256 hash. Event identities are traceId, spanId and eventIndex. The page includes its asOf time and observed coverage.</remarks>
     [HttpGet("{type}/{id:guid}/deliveries")]
     [ProducesResponseType<DatedActivityPage<KnowledgeDelivery>>(StatusCodes.Status200OK)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]
@@ -221,6 +222,7 @@ public sealed class KnowledgeController(OverviewAppService service, KnowledgeSea
     /// <response code="400">A query parameter is invalid (InvalidResourceQuery; InvalidRequest for model binding).</response>
     /// <response code="404">The knowledge was not found.</response>
     /// <response code="503">The database is unavailable or installation is incomplete.</response>
+    /// <remarks>Totals reflect knowledge returned within UTC dates, not client receipt or adoption. repeatServedCount is max(servedCount - 1, 0); counts can be null without observations. Version choices cover the whole interval; deliveries are only the first matching page.</remarks>
     [HttpGet("{type}/{id:guid}/usage-statistics")]
     [ProducesResponseType<KnowledgeUsageStatistics>(StatusCodes.Status200OK)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]

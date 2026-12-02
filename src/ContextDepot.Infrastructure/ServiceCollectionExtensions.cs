@@ -1,4 +1,3 @@
-
 using ContextDepot.Application.ActivityRecords.Contracts;
 using ContextDepot.Application.AgentSessions.Contracts;
 using ContextDepot.Application.Bootstrap.Contracts;
@@ -11,6 +10,7 @@ using ContextDepot.Application.Settings.Contracts;
 using ContextDepot.Application.Setup.Contracts;
 using ContextDepot.Application.Shared.Exceptions;
 using ContextDepot.Application.Shared.Runtime.Contracts;
+using ContextDepot.Application.Telemetry.Contracts;
 using ContextDepot.Application.VectorIndex.Contracts;
 using ContextDepot.Application.Workspaces.Contracts;
 using ContextDepot.Infrastructure.AgentSessions;
@@ -23,6 +23,7 @@ using ContextDepot.Infrastructure.Markdown;
 using ContextDepot.Infrastructure.Options;
 using ContextDepot.Infrastructure.Repositories;
 using ContextDepot.Infrastructure.RuntimeConfiguration;
+using ContextDepot.Infrastructure.Telemetry;
 using ContextDepot.Infrastructure.VectorStore;
 using Hangfire;
 using Hangfire.InMemory;
@@ -80,8 +81,10 @@ public static class ServiceCollectionExtensions
         services.AddSingleton(settingsConfigurationProvider);
         services.AddSingleton<DatabaseApplicationSettingsSnapshotBuilder>();
         services.AddSingleton<DatabaseApplicationSettingsSnapshotLoader>();
+        services.AddSingleton<TelemetryRuntimeState>();
+        services.AddScoped<ITelemetrySettingsRepository, TelemetrySettingsRepository>();
+        services.AddSingleton<ITelemetrySettingsPublisher>(sp => sp.GetRequiredService<DatabaseApplicationSettingsSnapshotLoader>());
         services.AddSingleton<IActivityCollectionSettingsPublisher>(sp => sp.GetRequiredService<DatabaseApplicationSettingsSnapshotLoader>());
-        services.AddSingleton<IActivityCollectionState, ActivityCollectionState>();
         services.AddSingleton<InferenceRuntimeSnapshotAccessor>();
         services.AddScoped(sp => new ScopedInferenceRuntimeSnapshot(
             sp.GetRequiredService<InferenceRuntimeSnapshotAccessor>().Current));

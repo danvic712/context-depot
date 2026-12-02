@@ -30,9 +30,10 @@ public sealed class AgentSessionSettingsTests
             UpdatedAt = (DateTimeOffset)initial.Values[row, 2]!, ValueJson = (string)initial.Values[row, 3]!
         }).ToList();
         if (enabled is not null) records.Add(new() { Key = "AgentSessions:Enabled", ValueJson = enabled });
-        var activity = new AddActivityRecords().UpOperations.OfType<InsertDataOperation>()
+        var activity = new AddOtlpActivityRecords().UpOperations.OfType<InsertDataOperation>()
             .Single(operation => operation.Table == "application_settings");
-        records.Add(new() { Key = (string)activity.Values[0, 1]!, ValueJson = (string)activity.Values[0, 3]! });
+        for (var row = 0; row < activity.Values.GetLength(0); row++)
+            records.Add(new() { Key = (string)activity.Values[row, 1]!, ValueJson = (string)activity.Values[row, 3]! });
         return records.ToArray();
     }
 
@@ -44,7 +45,7 @@ public sealed class AgentSessionSettingsTests
         records.Single(record => record.Key == "Retrieval:Search:DefaultLimit").ValueJson = "17";
         var snapshot = new DatabaseApplicationSettingsSnapshotBuilder().Build(records);
 
-        Assert.Equal(15, snapshot.Count);
+        Assert.Equal(16, snapshot.Count);
         Assert.Equal("false", snapshot[ActivityCollectionKey]);
         Assert.Equal("dark", snapshot["ContextDepot:Appearance:Theme"]);
         Assert.Equal("17", snapshot["ContextDepot:Retrieval:Search:DefaultLimit"]);
@@ -102,7 +103,7 @@ public sealed class AgentSessionSettingsTests
 
         var snapshot = new DatabaseApplicationSettingsSnapshotBuilder().Build(records);
 
-        Assert.Equal(15, snapshot.Count);
+        Assert.Equal(16, snapshot.Count);
         Assert.False(snapshot.ContainsKey("ContextDepot:IndexRepair:PollIntervalSeconds"));
     }
 
@@ -120,7 +121,7 @@ public sealed class AgentSessionSettingsTests
 
         var snapshot = new DatabaseApplicationSettingsSnapshotBuilder().Build(records);
 
-        Assert.Equal(15, snapshot.Count);
+        Assert.Equal(16, snapshot.Count);
         Assert.DoesNotContain(snapshot.Keys, item => item.Contains("PollIntervalSeconds", StringComparison.OrdinalIgnoreCase));
     }
 

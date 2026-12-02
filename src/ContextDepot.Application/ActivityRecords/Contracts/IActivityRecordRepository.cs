@@ -1,13 +1,13 @@
-using ContextDepot.Application.ActivityRecords.Dtos;
+using ContextDepot.Domain.Telemetry;
 
 namespace ContextDepot.Application.ActivityRecords.Contracts;
 
-/// <summary>Persists validated activity facts and their derived statistics.</summary>
+/// <summary>Persists validated activity telemetry and its derived statistics.</summary>
 public interface IActivityRecordRepository
 {
-    /// <summary>Stores a call's facts once and updates the affected UTC day aggregates in the same transaction.</summary>
-    Task WriteAsync(ActivityCall call, IReadOnlyList<ActivityDelivery> deliveries, CancellationToken cancellationToken);
+    /// <summary>Stores a span once and updates the affected daily aggregates; returns true for a new commit.</summary>
+    Task<bool> WriteAsync(OtlpSpan span, CancellationToken cancellationToken);
 
-    /// <summary>Atomically replaces a UTC day's aggregates from its existing delivery facts.</summary>
+    /// <summary>Atomically replaces a UTC day's aggregates from its existing events.</summary>
     Task RebuildDayAsync(DateOnly utcDay, CancellationToken cancellationToken);
 }

@@ -1,26 +1,29 @@
-using ContextDepot.Domain.ActivityRecords;
-using ContextDepot.Application.ActivityRecords;
+using ContextDepot.Infrastructure.Telemetry;
+using System.Diagnostics;
+using System.Diagnostics.Metrics;
 using ContextDepot.Application.ActivityRecords.Contracts;
 using ContextDepot.Application.ActivityRecords.Dtos;
-using System.Diagnostics.Metrics;
-using ContextDepot.Application.Settings.Contracts;
+using ContextDepot.Application.ActivityRecords;
 using ContextDepot.Application.Shared.Runtime.Contracts;
-using ModelContextProtocol;
+using ContextDepot.Domain.ActivityRecords;
+using ContextDepot.Domain.Telemetry;
+using Microsoft.AspNetCore.Http.Features;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
+using ModelContextProtocol;
 
 namespace ContextDepot.MCP;
 
 internal sealed class MCPActivityFilter(
     IHttpContextAccessor httpContextAccessor,
-    IActivityCollectionState collectionState,
     IServiceScopeFactory scopeFactory,
     TimeProvider clock,
-    IIdGenerator idGenerator,
     IMeterFactory meterFactory,
+    TelemetryRuntimeState telemetry,
     ILogger<MCPActivityFilter> logger)
 {
     private readonly AsyncLocal<ActivityCallCapture?> active = new();
+
     private readonly Counter<long> lostWrites = meterFactory.Create("ContextDepot.ActivityRecords")
         .CreateCounter<long>("contextdepot.activity.lost_writes");
     private readonly Histogram<double> writeDuration = meterFactory.Create("ContextDepot.ActivityRecords")
@@ -41,15 +44,21 @@ internal sealed class MCPActivityFilter(
             return await next(context, cancellationToken);
         }
 
-        if (!collectionState.CollectionEnabled)
+        var entered = telemetry.Capture();
+        if (!entered.CollectionEnabled)
             return await next(context, cancellationToken);
 
         var header = http.Request.Headers[ActivityCodes.Header];
         var source = header.Count == 1 ? ActivityAgentSource.Normalize(header[0]) : null;
-        var capture = new ActivityCallCapture(idGenerator.NewId(), idGenerator);
-        var outer = active.Value;
+        var parent = http.Features.Get<IHttpActivityFeature>()?.Activity;
+        var parentContext = parent is { IdFormat: ActivityIdFormat.W3C } ? parent.Context : default;
         var startedAt = clock.GetUtcNow();
         var started = clock.GetTimestamp();
+        var identity = SpanIdentity.Create(parentContext);
+        var parentSpanId = parentContext.TraceId != default && parentContext.SpanId != default
+            ? Convert.FromHexString(parentContext.SpanId.ToHexString()) : null;
+        var capture = new ActivityCallCapture();
+        var outer = active.Value;
         var outcome = ActivityOutcome.Failed;
         active.Value = capture;
         try
@@ -75,27 +84,27 @@ internal sealed class MCPActivityFilter(
         finally
         {
             active.Value = outer;
-            var servedAt = clock.GetUtcNow();
-            var elapsed = Math.Max(0, (long)clock.GetElapsedTime(started).TotalMilliseconds);
-            var writeStarted = clock.GetTimestamp();
+            var completed = clock.GetTimestamp();
             try
             {
+                var servedAt = clock.GetUtcNow();
+                var elapsed = clock.GetElapsedTime(started, completed);
                 using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(2), clock);
                 // Audit persistence must not share the tool's DbContext or cancellation token.
                 await using var scope = scopeFactory.CreateAsyncScope();
                 var writer = scope.ServiceProvider.GetRequiredService<IActivityRecordWriter>();
-                await writer.WriteAsync(new ActivityCall(capture.Id, keyId, source, tool.ProtocolTool.Name, startedAt, elapsed,
+                await writer.WriteAsync(new ActivityCall(identity, parentSpanId, keyId, source, tool.ProtocolTool.Name, startedAt, elapsed,
                         outcome, outcome == ActivityOutcome.Failed ? capture.ErrorCategory ?? ActivityFailureCategory.ToolError : null),
-                    outcome == ActivityOutcome.Succeeded ? capture.GetDeliveries(servedAt) : [], timeout.Token);
+                    outcome == ActivityOutcome.Succeeded ? capture.References : [], servedAt, timeout.Token);
             }
             catch (Exception)
             {
                 lostWrites.Add(1);
-                logger.LogWarning("Activity record was not written for MCP invocation {CallId}", capture.Id);
+                logger.LogWarning("Activity record was not written for MCP span {TraceId}/{SpanId}", SpanIdentity.Format(identity.TraceId), SpanIdentity.Format(identity.SpanId));
             }
             finally
             {
-                writeDuration.Record(clock.GetElapsedTime(writeStarted).TotalMilliseconds);
+                writeDuration.Record(clock.GetElapsedTime(completed).TotalMilliseconds);
             }
         }
     }
