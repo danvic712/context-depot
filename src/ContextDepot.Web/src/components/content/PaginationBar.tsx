@@ -25,6 +25,7 @@ export interface PaginationBarProps {
   itemCount?: number;
   loading?: boolean;
   disabled?: boolean;
+  pageSizeDisabled?: boolean;
   compact?: boolean;
   summary?: ReactNode;
   ariaLabel?: string;
@@ -41,6 +42,7 @@ export function PaginationBar({
   itemCount = 0,
   loading = false,
   disabled = false,
+  pageSizeDisabled = disabled,
   compact = false,
   summary,
   ariaLabel,
@@ -125,7 +127,7 @@ export function PaginationBar({
                 id={pageSizeId}
                 label={t("paginationPageSize")}
                 value={String(pageSize)}
-                disabled={disabled}
+                disabled={pageSizeDisabled}
                 options={sizes.map((value) => ({
                   value: String(value),
                   label: number.format(value),

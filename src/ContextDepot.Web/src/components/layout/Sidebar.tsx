@@ -1,4 +1,10 @@
-import { HouseIcon, SearchIcon, FolderIcon, SettingsIcon } from "lucide-react";
+import {
+  HouseIcon,
+  SearchIcon,
+  FolderIcon,
+  HistoryIcon,
+  SettingsIcon,
+} from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Link, useLocation, useMatches, useNavigation } from "react-router";
 import type { NavigationItem, PageHandle } from "@/hooks/use-app-context";
@@ -20,6 +26,7 @@ const items = [
   { item: "home", path: "/", Icon: HouseIcon },
   { item: "search", path: "/search", Icon: SearchIcon },
   { item: "spaces", path: "/spaces", Icon: FolderIcon },
+  { item: "activity", path: "/activity", Icon: HistoryIcon },
   { item: "settings", path: "/settings", Icon: SettingsIcon },
 ] as const;
 
@@ -79,8 +86,8 @@ export function Sidebar() {
                 item === "settings" && "rail-settings",
               )}
             >
-              <Icon size={22} aria-hidden="true" />
-              <span>{t(item)}</span>
+              <Icon size={20} aria-hidden="true" />
+              <span>{t(item === "activity" ? "activityLog" : item)}</span>
               {pending && (
                 <span className="sr-only" role="status">
                   {t("loading")}

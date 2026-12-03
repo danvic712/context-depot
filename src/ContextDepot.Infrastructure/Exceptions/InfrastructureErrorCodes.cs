@@ -3,6 +3,7 @@ namespace ContextDepot.Infrastructure.Exceptions;
 // Diagnostic codes stay language-neutral; unexpected failures are localized at the host boundary.
 public static class InfrastructureErrorCodes
 {
+    public const string OtlpSpanIdentityConflict = nameof(OtlpSpanIdentityConflict);
     public const string AgentSessionSettingMissing = "AgentSessionSettingMissing";
     public const string BackgroundJobExecutionFailed = nameof(BackgroundJobExecutionFailed);
     public const string SessionMemoryChatUnavailable = nameof(SessionMemoryChatUnavailable);

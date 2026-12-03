@@ -156,7 +156,10 @@ public sealed class VectorDataSemanticRetrievalRepository : ISemanticRetrievalRe
                 x.HeadingPath,
                 x.Content,
                 x.ContentHash,
-                x.UpdatedAt))
+                x.UpdatedAt)
+            {
+                IndexedContentHash = x.Document.IndexedContentHash
+            })
             .ToDictionaryAsync(x => x.Id, cancellationToken);
 
         return vectorCandidates

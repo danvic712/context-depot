@@ -1,6 +1,8 @@
 using ContextDepot.Application.Settings;
 using ContextDepot.Application.Settings.Contracts;
 using ContextDepot.Application.Settings.Dtos;
+using ContextDepot.Application.Telemetry.Contracts;
+using ContextDepot.Application.Telemetry.Dtos;
 using Microsoft.AspNetCore.Mvc;
 
 namespace ContextDepot.Controllers;
@@ -25,6 +27,86 @@ namespace ContextDepot.Controllers;
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
 public sealed class SettingsController(IAccessKeyAppService accessKeys, InferenceSettingsAppService inference, SettingsOverviewAppService overview, AgentSessionSettingsAppService agentSessions) : ControllerBase
 {
+    /// <summary>Reads the global OTLP Traces and Metrics settings.</summary>
+    /// <param name="telemetry">The telemetry settings service.</param>
+    /// <param name="cancellationToken">Cancels the read.</param>
+    /// <returns>The stored preferences and revision, without the credential.</returns>
+    /// <remarks>Reports saved configuration, not Collector health. Does not expose the credential.</remarks>
+    /// <response code="200">Returns the configuration and its current revision.</response>
+    /// <response code="403">The request does not satisfy the existing settings management boundary.</response>
+    /// <response code="503">The database or installation is unavailable.</response>
+    [HttpGet("telemetry")]
+    [ProducesResponseType<TelemetrySettings>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status503ServiceUnavailable)]
+    public async Task<ActionResult<TelemetrySettings>> GetTelemetryAsync(
+        [FromServices] ITelemetrySettingsService telemetry, CancellationToken cancellationToken) =>
+        Ok(await telemetry.GetAsync(cancellationToken));
+
+    /// <summary>Replaces global OTLP settings without restarting the Host.</summary>
+    /// <param name="request">The desired configuration and the revision it replaces.</param>
+    /// <param name="telemetry">The telemetry settings service.</param>
+    /// <param name="cancellationToken">Cancels the request.</param>
+    /// <returns>The saved preferences and current revision, without the credential.</returns>
+    /// <remarks>Supply the current revision. Enabling requires an approved HTTPS origin and at least one signal.
+    /// The OTLP/HTTP signal paths are appended to the base address. A credential can only be replaced, cleared or kept on the same endpoint.</remarks>
+    /// <response code="200">Returns the saved configuration without the credential.</response>
+    /// <response code="400">An endpoint, signal selection or credential action is invalid (InvalidRequest).</response>
+    /// <response code="403">The request does not satisfy the existing settings management boundary.</response>
+    /// <response code="409">The submitted revision is stale (SettingsConflict).</response>
+    /// <response code="413">The request body exceeds 16 KiB.</response>
+    /// <response code="415">The request body media type is not supported.</response>
+    /// <response code="503">The database or installation is unavailable.</response>
+    [HttpPut("telemetry")]
+    [RequestSizeLimit(16 * 1024)]
+    [ProducesResponseType<TelemetrySettings>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
+    [ProducesResponseType(StatusCodes.Status413PayloadTooLarge)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status415UnsupportedMediaType)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status503ServiceUnavailable)]
+    public async Task<ActionResult<TelemetrySettings>> SaveTelemetryAsync(SaveTelemetrySettingsRequest request,
+        [FromServices] ITelemetrySettingsService telemetry, CancellationToken cancellationToken) =>
+        Ok(await telemetry.SaveAsync(request, cancellationToken));
+
+    /// <summary>Reads local activity collection and the knowledge-detail disclosure setting.</summary>
+    /// <param name="activitySettings">The service that reads and saves the collection setting.</param>
+    /// <param name="cancellationToken">Cancels request processing.</param>
+    /// <returns>The stored activity settings and latest local collection change time.</returns>
+    /// <response code="200">The stored setting and latest change time were returned.</response>
+    /// <response code="403">The request does not satisfy the existing settings management boundary.</response>
+    /// <response code="503">The database is unavailable or installation is incomplete.</response>
+    /// <remarks>Both flags default to false. updatedAt is null before the first local collection change and ignores disclosure changes.</remarks>
+    [HttpGet("activity-records")]
+    [ProducesResponseType<ActivityCollectionSettings>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status503ServiceUnavailable)]
+    public async Task<ActionResult<ActivityCollectionSettings>> GetActivityRecordsAsync(
+        [FromServices] IActivityCollectionSettingsService activitySettings, CancellationToken cancellationToken) =>
+        Ok(await activitySettings.GetAsync(cancellationToken));
+
+    /// <summary>Updates local collection and/or disclosure without changing historical records.</summary>
+    /// <param name="request">The optional local collection and knowledge-detail disclosure booleans; supply at least one.</param>
+    /// <param name="activitySettings">The service that reads and saves the collection setting.</param>
+    /// <param name="cancellationToken">Cancels request processing.</param>
+    /// <returns>The stored activity settings and latest local collection change time.</returns>
+    /// <response code="200">The settings were saved. Only a change in local collection updates its change time.</response>
+    /// <response code="400">Neither setting was supplied or a value is invalid (InvalidRequest).</response>
+    /// <response code="403">The request does not satisfy the existing settings management boundary.</response>
+    /// <response code="415">The request body media type is not supported.</response>
+    /// <response code="503">The database is unavailable or installation is incomplete.</response>
+    /// <remarks>Omitted flags are unchanged. Local collection qualifies new calls; includeKnowledgeDetails is a disclosure setting and does not change locally retained details.</remarks>
+    [HttpPut("activity-records")]
+    [ProducesResponseType<ActivityCollectionSettings>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status415UnsupportedMediaType)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status503ServiceUnavailable)]
+    public async Task<ActionResult<ActivityCollectionSettings>> SaveActivityRecordsAsync(SaveActivityCollectionRequest request,
+        [FromServices] IActivityCollectionSettingsService activitySettings, CancellationToken cancellationToken) =>
+        Ok(await activitySettings.SaveAsync(request, cancellationToken));
+
     /// <summary>
     /// Reads the application-wide session memory setting.
     /// </summary>

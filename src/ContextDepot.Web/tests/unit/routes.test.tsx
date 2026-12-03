@@ -54,7 +54,7 @@ async function english() {
   await initializeI18n("en", async () => {
     const directory = new URL("../../../../locales/en-US/", import.meta.url);
     const glob = new Glob(
-      "{navigation-and-actions,home-overview,knowledge-search,workspace-browser,application-settings,ui-states}.json",
+      "{navigation-and-actions,home-overview,knowledge-search,workspace-browser,application-settings,ui-states,activity-log}.json",
     );
     const messages = [];
     for await (const file of glob.scan({ cwd: directory.pathname })) {
@@ -297,20 +297,34 @@ describe("Sidebar navigation", () => {
     });
     try {
       await ready(router);
-      for (const path of ["/", "/search", "/spaces", "/settings"]) {
+      for (const path of [
+        "/",
+        "/search",
+        "/spaces",
+        "/activity",
+        "/settings",
+      ]) {
         const html = renderToStaticMarkup(<RouterProvider router={router} />);
         expect(menu(html)).toContain(`href="${path}"`);
         await router.navigate(`${path}`);
         expect(router.state.errors).toBeNull();
-        expect(
-          selected(
-            renderToStaticMarkup(<RouterProvider router={router} />),
-            path,
-          ),
-        ).toBe(true);
+        const destination = renderToStaticMarkup(
+          <RouterProvider router={router} />,
+        );
+        expect(selected(destination, path)).toBe(true);
+        if (path === "/activity") {
+          expect(destination).toContain('href="/settings#activity-records"');
+          expect(destination).not.toContain('role="tablist"');
+          expect(destination).toContain("Activity trace");
+          expect(destination).not.toContain('data-active="false"');
+        }
       }
       const html = renderToStaticMarkup(<RouterProvider router={router} />);
       expect(selected(html, "/")).toBe(false);
+      expect(menu(html)).toMatch(
+        /href="\/spaces".*href="\/activity".*href="\/settings"/,
+      );
+      expect(menu(html)).toContain("Activity log");
       expect(menu(html)).not.toContain("Timeline");
       expect(html).toContain('class="rail-brand-link"');
       expect(html).toContain(
@@ -571,6 +585,25 @@ describe("Header preferences", () => {
       expect(html).toContain('aria-label="Language: English"');
       expect(html).not.toContain("Use deployment default");
       expect(html).not.toContain("Following deployment default");
+    } finally {
+      router.dispose();
+    }
+  });
+
+  test("the activity settings fragment targets the section after session memory", async () => {
+    await english();
+    const router = createMemoryRouter(appRoutes, {
+      initialEntries: ["/settings#activity-records"],
+    });
+    try {
+      await ready(router);
+      expect(router.state.location.hash).toBe("#activity-records");
+      const html = renderToStaticMarkup(<RouterProvider router={router} />);
+      expect(html).toContain('href="#activity-records"');
+      expect(html).toMatch(
+        /id="session-memory".*id="activity-records".*id="access-keys"/,
+      );
+      expect(html).not.toContain('role="switch" id="activity-records-enabled"');
     } finally {
       router.dispose();
     }

@@ -1,3 +1,4 @@
+using System.Text.Json;
 using ContextDepot.Application.Bootstrap;
 using ContextDepot.Application.Bootstrap.Contracts;
 using ContextDepot.Application.Bootstrap.Dtos;
@@ -167,8 +168,11 @@ public sealed class BootstrapRetrievalTests
             "README",
             "Overview",
             "PostgreSQL",
-            "hash",
-            DateTimeOffset.UtcNow);
+            "chunk-hash",
+            DateTimeOffset.UtcNow)
+        {
+            IndexedContentHash = "indexed-document-hash"
+        };
         var repository = new Mock<IBootstrapRepository>();
         repository.Setup(x => x.FindScopeCandidatesAsync(It.IsAny<BootstrapQuery>(), It.IsAny<CancellationToken>())).ReturnsAsync([parent, child]);
         repository.Setup(x => x.FindContextCandidatesAsync(It.IsAny<BootstrapQuery>(), It.IsAny<CancellationToken>())).ReturnsAsync([]);
@@ -180,7 +184,19 @@ public sealed class BootstrapRetrievalTests
             .BootstrapAsync(new BootstrapRequest("postgresql", ["projects/context-depot"], 100), CancellationToken.None);
 
         Assert.Equal("projects/context-depot", Assert.Single(result.ScopeResolution.Workspaces));
-        Assert.Equal("projects/context-depot/docs/README.md", Assert.Single(result.Documents).Path);
+        var excerpt = Assert.Single(result.Documents);
+        Assert.Equal("projects/context-depot/docs/README.md", excerpt.Path);
+        Assert.Equal(childId, excerpt.WorkspaceId);
+        Assert.Equal("chunk-hash", excerpt.ContentHash);
+        Assert.Equal("indexed-document-hash", excerpt.IndexedContentHash);
+        var json = JsonSerializer.SerializeToElement(excerpt, JsonSerializerOptions.Web);
+        Assert.Equal("chunk-hash", json.GetProperty("contentHash").GetString());
+        Assert.False(json.TryGetProperty("workspaceId", out _));
+        Assert.False(json.TryGetProperty("indexedContentHash", out _));
+
+        var trimmed = await CreateService(workspaces, repository)
+            .BootstrapAsync(new BootstrapRequest("postgresql", ["projects/context-depot"], 1), CancellationToken.None);
+        Assert.Empty(trimmed.Documents);
     }
 
     [Fact]

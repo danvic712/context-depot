@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import type { LucideIcon } from "lucide-react";
 
+/** Renders an addressable settings card with a heading and description. */
 export function SettingsSection({
   id,
   title,
@@ -33,7 +34,7 @@ export function SettingsSection({
         )}
         <div className="settings-section-heading">
           <h2 id={`${id}-title`}>{title}</h2>
-          <p>{detail}</p>
+          <p id={`${id}-description`}>{detail}</p>
         </div>
         {action && <div className="settings-section-action">{action}</div>}
       </div>

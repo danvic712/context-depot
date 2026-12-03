@@ -11,7 +11,8 @@
     </ItemGroup>
 
     <ItemGroup>
-      <EmbeddedResource Include="..\..\locales\**\*.json">
+      <!-- The Activity Log UI catalog contains nested client-only messages. -->
+      <EmbeddedResource Include="..\..\locales\**\*.json" Exclude="..\..\locales\**\activity-log.json">
         <Link>locales\%(RecursiveDir)%(Filename)%(Extension)</Link>
       </EmbeddedResource>
     </ItemGroup>

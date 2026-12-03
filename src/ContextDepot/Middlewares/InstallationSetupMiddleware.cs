@@ -4,10 +4,16 @@ using ContextDepot.Domain.Setup;
 
 namespace ContextDepot.Middlewares;
 
+/// <summary>Blocks API and MCP endpoints with `SetupRequired` until initial installation setup has completed.</summary>
+/// <param name="next">The next middleware in the pipeline.</param>
 public sealed class InstallationSetupMiddleware(RequestDelegate next)
 {
     private int completed;
 
+    /// <summary>Verifies installation setup state for protected endpoints.</summary>
+    /// <param name="context">The current HTTP context.</param>
+    /// <param name="setup">The installation setup service.</param>
+    /// <returns>A task representing middleware completion.</returns>
     public async Task InvokeAsync(HttpContext context, ISetupAppService setup)
     {
         var path = context.Request.Path;
@@ -20,7 +26,8 @@ public sealed class InstallationSetupMiddleware(RequestDelegate next)
 
         if (path.StartsWithSegments("/api/settings/appearance") ||
             (!path.StartsWithSegments("/api/settings") && !path.StartsWithSegments("/api/workspaces") &&
-             !path.StartsWithSegments("/api/knowledge") && !path.StartsWithSegments("/mcp")))
+             !path.StartsWithSegments("/api/knowledge") && !path.StartsWithSegments("/api/agent-calls") &&
+             !path.StartsWithSegments("/mcp")))
         {
             await next(context);
             return;

@@ -1,3 +1,4 @@
+using ContextDepot.Domain.ActivityRecords;
 using System.ComponentModel;
 using ContextDepot.Application.Contexts.Contracts;
 using ContextDepot.Application.Contexts.Dtos;
@@ -11,9 +12,23 @@ using ModelContextProtocol.Server;
 
 namespace ContextDepot.MCP.Tools;
 
+/// <summary>MCP tools for task bootstrap, explicit context search, context details, saving and archiving.</summary>
+/// <param name="executor">The shared MCP tool executor.</param>
+/// <param name="logger">The tool logger.</param>
 public sealed class ContextTools(MCPToolExecutor executor, ILogger<ContextTools> logger)
 {
-    [McpServerTool(Name = "context_bootstrap", Title = "Load task-aware context", ReadOnly = true, Idempotent = true,
+    /// <summary>Loads task-aware context and guidance without mutating workspaces or saving knowledge.</summary>
+    /// <param name="service">The agent context application service.</param>
+    /// <param name="query">Task query or submitted prompt.</param>
+    /// <param name="workspaces">Optional explicit workspace paths.</param>
+    /// <param name="maxTokens">Shared retrieval token budget, from 1 to 8000.</param>
+    /// <param name="subject">Optional stable project, topic or personal subject.</param>
+    /// <param name="event">Optional event descriptor (`contextRequest` or `taskInput`).</param>
+    /// <param name="workflow">Explicit workflow preferences.</param>
+    /// <param name="locale">Optional locale (`zh-CN` or `en-US`).</param>
+    /// <param name="cancellationToken">Cancels the asynchronous operation.</param>
+    /// <returns>The task-aware context result and localized guidance.</returns>
+    [McpServerTool(Name = AgentToolNames.Bootstrap, Title = "Load task-aware context", ReadOnly = true, Idempotent = true,
         UseStructuredContent = true)]
     [Description(
         "Find information relevant to a task. Use event.type=taskInput for a submitted input. Returns the same context result for all callers and never creates a Workspace or saves knowledge.")]
@@ -38,10 +53,19 @@ public sealed class ContextTools(MCPToolExecutor executor, ILogger<ContextTools>
         return await executor.ExecuteAsync(async () =>
         {
             var result = await service.PrepareAsync(new(query, workspaces, subject, @event, workflow, maxTokens), cancellationToken);
-            return AgentContextMessages.AddGuidance(result, locale ?? executor.GetRequestLocale(), workflow?.AutomaticCapture == true);
+            var response = AgentContextMessages.AddGuidance(result, locale ?? executor.GetRequestLocale(), workflow?.AutomaticCapture == true);
+            MCPKnowledgeDelivery.Register(executor.ActivityCapture, response.Retrieval.Result);
+            return response;
         }, logger);
     }
 
+    /// <summary>Assesses a completed operation without retrieving, creating workspaces or saving knowledge.</summary>
+    /// <param name="service">The agent context application service.</param>
+    /// <param name="operation">Canonical operation metadata.</param>
+    /// <param name="event">Optional `operationCompleted` event descriptor.</param>
+    /// <param name="workflow">Optional workflow preferences.</param>
+    /// <param name="locale">Optional locale (`zh-CN` or `en-US`).</param>
+    /// <returns>The post-operation assessment result and localized guidance.</returns>
     [McpServerTool(Name = "context_activity", Title = "Assess knowledge after an operation", ReadOnly = true,
         Idempotent = true, UseStructuredContent = true)]
     [Description("Assess a completed operation through the same client-neutral context contract. Accepts canonical operation identifiers, never commands or raw tool output. Does not retrieve, create Workspaces, or save knowledge.")]
@@ -63,7 +87,16 @@ public sealed class ContextTools(MCPToolExecutor executor, ILogger<ContextTools>
         }, logger);
     }
 
-    [McpServerTool(Name = "context_search", Title = "Search explicit context", ReadOnly = true, Idempotent = true,
+    /// <summary>Searches durable structured context and Markdown excerpts across authorized workspaces.</summary>
+    /// <param name="service">The context query application service.</param>
+    /// <param name="query">The search query text.</param>
+    /// <param name="workspaces">Optional explicit workspace paths.</param>
+    /// <param name="includeDescendants">Whether to include child workspaces below each explicit workspace.</param>
+    /// <param name="kinds">Optional context kinds to include.</param>
+    /// <param name="limit">Maximum combined match count.</param>
+    /// <param name="cancellationToken">Cancels the asynchronous operation.</param>
+    /// <returns>The ranked context and document search matches.</returns>
+    [McpServerTool(Name = AgentToolNames.Search, Title = "Search explicit context", ReadOnly = true, Idempotent = true,
         UseStructuredContent = true)]
     [Description(
         "Search durable Context and Markdown excerpts for an explicit query. Omit workspaces to search every workspace available in the current access scope, or provide explicit workspace paths.")]
@@ -81,14 +114,21 @@ public sealed class ContextTools(MCPToolExecutor executor, ILogger<ContextTools>
         int? limit = null,
         CancellationToken cancellationToken = default)
     {
-        return await executor.ExecuteAsync(
-            () => service.SearchAsync(
-                new ContextSearchRequest(query, workspaces, includeDescendants, kinds, limit),
-                cancellationToken),
-            logger);
+        return await executor.ExecuteAsync(async () =>
+        {
+            var result = await service.SearchAsync(new ContextSearchRequest(query, workspaces, includeDescendants, kinds, limit),
+                cancellationToken);
+            MCPKnowledgeDelivery.Register(executor.ActivityCapture, result);
+            return result;
+        }, logger);
     }
 
-    [McpServerTool(Name = "context_get", Title = "Get context details", ReadOnly = true, Idempotent = true,
+    /// <summary>Reads full lifecycle and provenance details for a known context identifier.</summary>
+    /// <param name="service">The context query application service.</param>
+    /// <param name="contextId">The context identifier.</param>
+    /// <param name="cancellationToken">Cancels the asynchronous operation.</param>
+    /// <returns>The context detail, or <see langword="null"/> when not found.</returns>
+    [McpServerTool(Name = AgentToolNames.ContextGet, Title = "Get context details", ReadOnly = true, Idempotent = true,
         UseStructuredContent = true)]
     [Description(
         "Read a known Context ID in an authorized workspace, including archived and superseded lifecycle details.")]
@@ -97,11 +137,31 @@ public sealed class ContextTools(MCPToolExecutor executor, ILogger<ContextTools>
         Guid contextId,
         CancellationToken cancellationToken = default)
     {
-        return await executor.ExecuteAsync(
-            () => service.GetAsync(contextId, cancellationToken),
-            logger);
+        return await executor.ExecuteAsync(async () =>
+        {
+            var result = await service.GetAsync(contextId, cancellationToken);
+            if (result is not null)
+                executor.ActivityCapture?.Add(new(result.WorkspaceId, result.Id, KnowledgePresentation.ContextDetail));
+            return result;
+        }, logger);
     }
 
+    /// <summary>Saves a durable context item in an authorized workspace.</summary>
+    /// <param name="service">The context write application service.</param>
+    /// <param name="workspace">The target workspace path.</param>
+    /// <param name="kind">One of `fact`, `preference`, `decision`, `goal`, `state` or `event`.</param>
+    /// <param name="content">The durable context content.</param>
+    /// <param name="key">Optional logical key within the workspace.</param>
+    /// <param name="title">Optional display title.</param>
+    /// <param name="tags">Optional classification tags.</param>
+    /// <param name="importance">Importance score (default 50).</param>
+    /// <param name="confidence">Optional confidence score.</param>
+    /// <param name="supersedesId">Optional identifier of the context item being superseded.</param>
+    /// <param name="sourceRef">Optional external source reference.</param>
+    /// <param name="verificationStatus">Optional verification status.</param>
+    /// <param name="sourceAgent">Optional source agent identifier.</param>
+    /// <param name="cancellationToken">Cancels the asynchronous operation.</param>
+    /// <returns>The saved context result.</returns>
     [McpServerTool(Name = "context_save", Title = "Save durable context", Destructive = false,
         UseStructuredContent = true)]
     [Description(
@@ -146,6 +206,11 @@ public sealed class ContextTools(MCPToolExecutor executor, ILogger<ContextTools>
     }
 
 
+    /// <summary>Archives a known context item in an authorized workspace.</summary>
+    /// <param name="service">The context write application service.</param>
+    /// <param name="contextId">The context identifier to archive.</param>
+    /// <param name="cancellationToken">Cancels the asynchronous operation.</param>
+    /// <returns>The archive confirmation result.</returns>
     [McpServerTool(Name = "context_archive", Title = "Archive context", Destructive = true,
         UseStructuredContent = true)]
     [Description(

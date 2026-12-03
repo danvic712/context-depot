@@ -1,6 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk.Web">
 
     <PropertyGroup>
+        <GenerateDocumentationFile>true</GenerateDocumentationFile>
         <SpaRoot>../ContextDepot.Web/</SpaRoot>
         <SpaProxyServerUrl>http://localhost:5173</SpaProxyServerUrl>
         <SpaProxyLaunchCommand>bun run --bun dev</SpaProxyLaunchCommand>
@@ -17,6 +18,11 @@
 
     <ItemGroup>
         <PackageReference Include="Hangfire.AspNetCore" />
+        <PackageReference Include="OpenTelemetry.Extensions.Hosting" />
+        <PackageReference Include="OpenTelemetry.Instrumentation.AspNetCore" />
+        <PackageReference Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" />
+        <PackageReference Include="Microsoft.AspNetCore.OpenApi" />
+        <PackageReference Include="Swashbuckle.AspNetCore.SwaggerUI" />
         <PackageReference Include="Microsoft.EntityFrameworkCore" />
         <PackageReference Include="Microsoft.EntityFrameworkCore.Design" PrivateAssets="all" />
         <PackageReference Include="ModelContextProtocol.AspNetCore" />

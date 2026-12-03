@@ -1,0 +1,116 @@
+/* Shared geometry is available even before the lazy activity route loads. */
+.activity,
+.activity-route-skeleton {
+  --activity-folio-columns: 6rem minmax(0, 1fr);
+  --activity-folio-gap: 0 var(--space-4);
+  --activity-date-padding: var(--activity-entry-block-padding) 0 0;
+  --activity-day-tile-size: 5.5rem;
+  --activity-day-number-size: 1.875rem;
+  --activity-day-tile-inset: var(--space-2);
+  --activity-folio-padding: 0.375rem 1rem;
+  --activity-entry-columns: 3.1rem 0.875rem minmax(0, 1fr) 4.5rem 6.5rem;
+  --activity-entry-gap: 0.5rem;
+  --activity-trace-spine: calc(3.1rem + 0.5rem + 0.4375rem + var(--space-1));
+  --activity-trace-inset: 4.9rem;
+  --activity-entry-line-height: 4.25rem;
+  --activity-entry-padding: var(--space-1);
+  --activity-entry-block-padding: 0.375rem;
+  --activity-entry-primary-line: 1.25rem;
+  --activity-trace-anchor: calc(
+    var(--activity-entry-block-padding) + var(--activity-entry-primary-line) / 2
+  );
+}
+
+.activity-skeleton-folio {
+  display: grid;
+  grid-template-columns: var(--activity-folio-columns);
+  gap: var(--activity-folio-gap);
+  padding: var(--activity-folio-padding);
+}
+
+.activity-skeleton-folio [data-slot="skeleton"]::after {
+  animation: activity-skeleton-breathe 1.8s ease-in-out 180ms infinite;
+}
+
+@keyframes activity-skeleton-breathe {
+  50% {
+    opacity: 0.24;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .activity-skeleton-folio [data-slot="skeleton"]::after {
+    animation: none;
+  }
+}
+
+.activity-day-stamp,
+.activity-skeleton-date {
+  align-self: start;
+  justify-self: center;
+  padding: var(--activity-date-padding);
+}
+
+.activity-skeleton-date-tile {
+  display: block;
+  inline-size: var(--activity-day-tile-size);
+  aspect-ratio: 1;
+}
+
+.activity-skeleton-row {
+  display: grid;
+  grid-template-columns: var(--activity-entry-columns);
+  column-gap: var(--activity-entry-gap);
+  align-items: start;
+  min-block-size: var(--activity-entry-line-height);
+  padding: var(--activity-entry-block-padding) var(--activity-entry-padding);
+}
+
+.activity-skeleton-operation {
+  display: grid;
+  align-content: start;
+  gap: 0.25rem;
+  min-inline-size: 0;
+}
+
+.activity-route-skeleton {
+  display: grid;
+  min-inline-size: 0;
+}
+
+@media (width < 641px) {
+  .activity,
+  .activity-route-skeleton {
+    --activity-folio-columns: minmax(0, 1fr);
+    --activity-folio-gap: var(--space-1) 0;
+    --activity-folio-padding: 0.25rem 0.625rem;
+    --activity-date-padding: var(--space-1) 0.375rem;
+    --activity-day-tile-size: 4rem;
+    --activity-day-number-size: 1.5rem;
+    --activity-day-tile-inset: var(--space-1);
+    --activity-entry-columns: 2.55rem 0.625rem minmax(0, 1fr) 4.75rem;
+    --activity-trace-spine: calc(
+      2.55rem + 0.375rem + 0.3125rem + var(--space-1)
+    );
+    --activity-trace-inset: 1.2rem;
+    --activity-entry-gap: 0.375rem;
+    --activity-entry-padding: var(--space-1);
+  }
+
+  .activity-skeleton-row > :nth-child(-n + 3) {
+    grid-row: 1 / span 2;
+  }
+
+  .activity-skeleton-row .activity-skeleton-result {
+    grid-area: 1 / 4;
+  }
+
+  .activity-skeleton-row .activity-skeleton-duration {
+    grid-area: 2 / 4;
+  }
+
+  .activity-day-stamp,
+  .activity-skeleton-date {
+    justify-self: start;
+  }
+}

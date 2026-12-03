@@ -34,6 +34,13 @@ public interface IMarkdownStore
     /// </exception>
     Task<MarkdownDocument?> GetAsync(string relativePath, CancellationToken cancellationToken);
 
+    /// <summary>Checks whether the canonical file exists without requiring its content.</summary>
+    /// <param name="relativePath">The canonical path relative to the Markdown root, including the workspace storage path.</param>
+    /// <param name="cancellationToken">Cancels the operation.</param>
+    /// <returns>Whether the canonical file exists.</returns>
+    async Task<bool> ExistsAsync(string relativePath, CancellationToken cancellationToken) =>
+        await GetAsync(relativePath, cancellationToken) is not null;
+
     /// <summary>
     /// Atomically replaces canonical content without exposing a partially written destination file.
     /// </summary>

@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import {
   MonitorIcon,
   BrainIcon,
+  ListChecksIcon,
+  RadioTowerIcon,
   DatabaseIcon,
   SearchIcon,
   LinkIcon,
@@ -16,6 +18,7 @@ import {
   NetworkIcon,
   ChevronDownIcon,
 } from "lucide-react";
+import { useLocation } from "react-router";
 import { useTranslation } from "react-i18next";
 import { useAppContext } from "@/hooks/use-app-context";
 import { ThemeOptions } from "@/features/settings/ThemeOptions";
@@ -33,6 +36,8 @@ import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { AccessKeySettings } from "@/features/settings/AccessKeySettings";
 import { AboutSettings } from "@/features/settings/AboutSettings";
 import { InferenceSettings } from "@/features/settings/InferenceSettings";
+import { TelemetrySettings } from "@/features/settings/TelemetrySettings";
+import { ActivityRecordsSettings } from "@/features/settings/ActivityRecordsSettings";
 import { SessionMemorySettings } from "@/features/settings/SessionMemorySettings";
 import { SettingsResourceState } from "@/features/settings/SettingsResourceState";
 import {
@@ -52,6 +57,8 @@ const sections = [
   ["retrieval", "retrieval", SearchIcon],
   ["inference", "settingsInferenceNav", SparklesIcon],
   ["session-memory", "settingsSessionMemoryTitle", BrainIcon],
+  ["activity-records", "activityLog", ListChecksIcon],
+  ["telemetry", "settingsTelemetryTitle", RadioTowerIcon],
   ["access-keys", "settingsKeysNav", KeyRoundIcon],
   ["connections", "connections", LinkIcon],
   ["about", "about", InfoIcon],
@@ -60,6 +67,7 @@ export function Settings() {
   const { theme, language, appearancePending, onTheme, onLanguage } =
     useAppContext();
   const { t } = useTranslation();
+  const { hash: routeHash } = useLocation();
   const resource = useSettingsResource(getSettingsOverview, true);
   const meta = useRequestResource("application-meta", 0, getApplicationMeta);
   const [active, setActive] = useState("appearance");
@@ -94,22 +102,32 @@ export function Settings() {
       }
       setActive(next);
     };
-    const hash = window.location.hash.slice(1);
     const stack = document.querySelector(".settings-stack");
-    let restoreHash = sections.some(([id]) => id === hash);
+    const readTarget = () => {
+      const hash = window.location.hash.slice(1);
+      return sections.find(([id]) => id === hash)?.[0];
+    };
+    let target = readTarget();
     const layoutChanged = () => {
-      if (restoreHash) {
-        document.getElementById(hash)?.scrollIntoView();
-        if (!stack?.querySelector(".settings-loading")) restoreHash = false;
+      if (target) {
+        document.getElementById(target)?.scrollIntoView();
+        if (!stack?.querySelector(".settings-loading")) target = undefined;
       }
       update();
     };
     const cancelRestore = () => {
-      restoreHash = false;
+      target = undefined;
+    };
+    // Router links scroll on navigation; repeat after async settings shift the
+    // stack. Native section anchors can change the target during that restore.
+    const onHashChange = () => {
+      target = readTarget();
+      layoutChanged();
     };
     const frame = requestAnimationFrame(layoutChanged);
     const observer = new ResizeObserver(layoutChanged);
     if (stack) observer.observe(stack);
+    window.addEventListener("hashchange", onHashChange);
     window.addEventListener("scroll", update, { passive: true });
     window.addEventListener("resize", update);
     window.addEventListener("wheel", cancelRestore, { passive: true });
@@ -118,13 +136,14 @@ export function Settings() {
     return () => {
       cancelAnimationFrame(frame);
       observer.disconnect();
+      window.removeEventListener("hashchange", onHashChange);
       window.removeEventListener("scroll", update);
       window.removeEventListener("resize", update);
       window.removeEventListener("wheel", cancelRestore);
       window.removeEventListener("touchstart", cancelRestore);
       window.removeEventListener("keydown", cancelRestore);
     };
-  }, []);
+  }, [routeHash]);
   useEffect(() => {
     const nav = document.querySelector<HTMLElement>(".section-nav");
     const revealActive = () => {
@@ -298,6 +317,8 @@ export function Settings() {
         </SettingsSection>
         <InferenceSettings onChanged={resource.refresh} />
         <SessionMemorySettings />
+        <ActivityRecordsSettings />
+        <TelemetrySettings />
         <AccessKeySettings />
         <SettingsSection
           id="connections"

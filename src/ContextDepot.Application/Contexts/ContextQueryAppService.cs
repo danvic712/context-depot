@@ -260,7 +260,10 @@ public sealed class ContextQueryAppService : IContextQueryAppService
             candidate.Context.Key,
             candidate.Context.Title,
             candidate.Context.Content,
-            GetMatchType(candidate));
+            GetMatchType(candidate))
+        {
+            WorkspaceId = candidate.Context.WorkspaceId
+        };
 
     private static DocumentSearchMatch ToDocumentMatch(
         RankedDocumentCandidate candidate,
@@ -274,7 +277,11 @@ public sealed class ContextQueryAppService : IContextQueryAppService
             candidate.Document.Title,
             candidate.Document.HeadingPath,
             candidate.Document.Content,
-            GetMatchType(candidate));
+            GetMatchType(candidate))
+        {
+            WorkspaceId = candidate.Document.WorkspaceId,
+            IndexedContentHash = candidate.Document.IndexedContentHash
+        };
 
     private static SearchMatchType GetMatchType(RankedContextCandidate candidate) =>
         candidate.IsExactMatch

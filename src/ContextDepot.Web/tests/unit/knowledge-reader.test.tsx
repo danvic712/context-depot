@@ -64,6 +64,8 @@ describe("Knowledge reader", () => {
       expect(html).toContain("const source = true;");
       expect(html).toContain("Full content after the search excerpt.");
       expect(html).toContain('href="/"');
+      expect(html).not.toContain('href="/activity"');
+      expect(html).not.toContain("View delivery records");
       expect(html).toContain('dateTime="2026-10-02T00:00:00Z"');
       expect(html).not.toContain(' disabled=""');
       const preview = renderToStaticMarkup(

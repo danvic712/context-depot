@@ -102,7 +102,10 @@ public sealed class ContextQueryRepository(
                 chunk.HeadingPath,
                 chunk.Content,
                 chunk.ContentHash,
-                chunk.UpdatedAt))
+                chunk.UpdatedAt)
+            {
+                IndexedContentHash = chunk.Document.IndexedContentHash
+            })
             .ToListAsync(cancellationToken);
         return candidates
             .Select(candidate => new DocumentSearchCandidateRecord(

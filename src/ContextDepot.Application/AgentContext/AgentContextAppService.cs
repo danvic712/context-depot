@@ -20,8 +20,8 @@ public sealed class AgentContextAppService(IContextBootstrapAppService bootstrap
 {
     private static readonly HashSet<string> ContextOperations = new(StringComparer.Ordinal)
     {
-        "context_bootstrap", "context_activity", "context_search",
-        "session_start", "session_capture", "session_recall", "session_end", "session_status", "context_get", "context_save", "context_archive", "document_upsert", "document_get", "document_archive",
+        AgentToolNames.Bootstrap, "context_activity", AgentToolNames.Search,
+        "session_start", "session_capture", AgentToolNames.Recall, "session_end", "session_status", AgentToolNames.ContextGet, "context_save", "context_archive", "document_upsert", AgentToolNames.DocumentGet, "document_archive",
         "workspace_list", "workspace_upsert"
     };
 

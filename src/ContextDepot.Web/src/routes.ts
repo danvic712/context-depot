@@ -18,6 +18,7 @@ import {
 
 type PageRoute = RouteObject & { handle: PageHandle };
 
+/** The application route tree and its lazy page boundaries. */
 export const appRoutes: RouteObject[] = [
   {
     id: "app",
@@ -204,6 +205,21 @@ export const appRoutes: RouteObject[] = [
           import("./features/knowledge/DocumentLinkReader").then(
             ({ DocumentLinkReader }) => ({ Component: DocumentLinkReader }),
           ),
+        ),
+      },
+      {
+        path: "activity",
+        id: "activity",
+        ErrorBoundary: PageRouteError,
+        handle: {
+          page: "activity",
+          title: "activityLog",
+          navigation: "activity",
+        },
+        lazy: lazyPage(() =>
+          import("@/pages/activity/Activity").then(({ default: Activity }) => ({
+            Component: Activity,
+          })),
         ),
       },
       {

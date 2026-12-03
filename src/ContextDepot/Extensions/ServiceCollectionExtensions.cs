@@ -3,8 +3,12 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace ContextDepot.Extensions;
 
+/// <summary>Registers host error handling and SPA fallback routing.</summary>
 public static class ServiceCollectionExtensions
 {
+    /// <summary>Registers ProblemDetails, the global exception handler and model-state error translation.</summary>
+    /// <param name="services">The service collection.</param>
+    /// <returns>The same service collection.</returns>
     public static IServiceCollection AddContextDepotErrorHandling(this IServiceCollection services)
     {
         services.AddProblemDetails();
@@ -19,6 +23,9 @@ public static class ServiceCollectionExtensions
         return services;
     }
 
+    /// <summary>Maps the SPA fallback endpoint while preserving 404 responses for server paths.</summary>
+    /// <param name="endpoints">The endpoint route builder.</param>
+    /// <returns>The fallback endpoint convention builder.</returns>
     public static IEndpointConventionBuilder MapContextDepot(
         this IEndpointRouteBuilder endpoints)
     {

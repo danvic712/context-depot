@@ -27,6 +27,54 @@ export function saveAgentSessionSettings(
   });
 }
 
+/** Confirmed activity settings; updatedAt tracks only local collection changes. */
+export interface ActivityCollectionSettings {
+  collectionEnabled: boolean;
+  includeKnowledgeDetails: boolean;
+  updatedAt: string | null;
+}
+
+/** Validates the activity collection settings response without guessing a default. */
+export function parseActivityRecordsSettings(
+  data: unknown,
+): ActivityCollectionSettings {
+  const value = object(data);
+  return {
+    collectionEnabled: boolean(value.collectionEnabled),
+    includeKnowledgeDetails: boolean(value.includeKnowledgeDetails),
+    updatedAt: value.updatedAt === null ? null : date(value.updatedAt),
+  };
+}
+
+/** Reads the global activity collection setting. */
+export function getActivityRecordsSettings(signal: AbortSignal) {
+  return httpRequest({
+    url: "/settings/activity-records",
+    signal,
+    parse: parseActivityRecordsSettings,
+  });
+}
+
+/** A partial activity update must include at least one of the two independent settings. */
+export type ActivityRecordsUpdate =
+  | { collectionEnabled: boolean; includeKnowledgeDetails?: boolean }
+  | { collectionEnabled?: boolean; includeKnowledgeDetails: boolean };
+
+/** Saves only the supplied settings and returns the server-confirmed result. */
+export function saveActivityRecordsSettings(
+  update: ActivityRecordsUpdate,
+  signal: AbortSignal,
+) {
+  return httpRequest({
+    method: "PUT",
+    headers: { "X-ContextDepot-Management": "web" },
+    url: "/settings/activity-records",
+    data: update,
+    signal,
+    parse: parseActivityRecordsSettings,
+  });
+}
+
 export interface SettingsOverview {
   databaseState: string;
   markdownState: string;

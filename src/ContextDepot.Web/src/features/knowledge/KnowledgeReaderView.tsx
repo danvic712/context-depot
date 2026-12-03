@@ -200,7 +200,9 @@ export function KnowledgeReaderView({
           </Link>
         </Button>
         {navigation}
-        <div className="knowledge-reader-actions">{actions}</div>
+        <div className="knowledge-reader-actions max-w-full flex-wrap">
+          {actions}
+        </div>
       </div>
       <article className="knowledge-reader-document">
         <div

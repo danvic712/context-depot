@@ -1,3 +1,5 @@
+using ContextDepot.Application.ActivityRecords;
+using ContextDepot.Application.ActivityRecords.Contracts;
 using ContextDepot.Application.AgentContext.Contracts;
 using ContextDepot.Application.AgentContext;
 using ContextDepot.Application.AgentSessions.Contracts;
@@ -22,6 +24,8 @@ using ContextDepot.Application.Setup;
 using ContextDepot.Application.Shared.Runtime.Contracts;
 using ContextDepot.Application.Shared.Safety.Contracts;
 using ContextDepot.Application.Shared.Safety;
+using ContextDepot.Application.Telemetry;
+using ContextDepot.Application.Telemetry.Contracts;
 using ContextDepot.Application.Workspaces.Contracts;
 using ContextDepot.Application.Workspaces;
 using FluentValidation;
@@ -77,6 +81,12 @@ public static class ServiceCollectionExtensions
             new ConfigurationChangeTokenSource<IndexRepairOptions>(indexRepairSection));
         services.AddSingleton<IValidateOptions<IndexRepairOptions>, IndexRepairOptionsValidator>();
         services.AddScoped<AgentSessionSettingsAppService>();
+        services.AddScoped<IActivityCollectionSettingsService, ActivityCollectionSettingsAppService>();
+        var deployment = configuration.GetSection("ContextDepot:Telemetry");
+        services.AddSingleton(new TelemetryDestinationPolicy(deployment["CredentialHeader"]));
+        services.AddScoped<ITelemetrySettingsService, TelemetrySettingsAppService>();
+        services.AddScoped<IActivityQueryAppService, ActivityQueryAppService>();
+        services.AddScoped<IActivityRecordWriter, ActivityRecordWriter>();
         services.AddScoped<IValidator<SaveAgentSessionSettingsRequest>, SaveAgentSessionSettingsRequestValidator>();
         services.AddScoped<IAppearanceSettingsAppService, AppearanceSettingsAppService>();
         services.AddScoped<IAccessKeyAppService, AccessKeyAppService>();
