@@ -13,13 +13,17 @@ export type Messages =
     typeof import("../../../../locales/en-US/workspace-browser.json") &
     typeof import("../../../../locales/en-US/application-settings.json") &
     typeof import("../../../../locales/en-US/ui-states.json");
+type ActivityMessages =
+  (typeof import("../../../../locales/en-US/activity-log.json"))["activity"];
 export type Lang = "en" | "zh";
-export type TranslationLoader = (language: Lang) => Promise<Messages>;
+export type TranslationLoader = (
+  language: Lang,
+) => Promise<Messages & { activity?: ActivityMessages }>;
 
 declare module "i18next" {
   interface CustomTypeOptions {
     defaultNS: "translation";
-    resources: { translation: Messages };
+    resources: { translation: Messages; activity: ActivityMessages };
   }
 }
 
@@ -34,8 +38,9 @@ async function ensureLanguage(language: Lang, loader: TranslationLoader) {
   let request = pending.get(language);
   if (!request) {
     request = loader(language)
-      .then((messages) => {
+      .then(({ activity, ...messages }) => {
         i18n.addResourceBundle(language, "translation", messages);
+        if (activity) i18n.addResourceBundle(language, "activity", activity);
       })
       .finally(() => pending.delete(language));
     pending.set(language, request);

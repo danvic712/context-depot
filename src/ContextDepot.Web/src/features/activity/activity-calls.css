@@ -1,0 +1,15 @@
+.activity-list-pagination :is(button, [data-slot="pagination-link"]) {
+  min-height: 44px;
+}
+
+.activity-list-pagination [data-slot="pagination"] {
+  max-width: 100%;
+}
+
+.activity-list-pagination [data-slot="pagination-content"] {
+  flex-wrap: wrap;
+}
+
+.activity-list-pagination .pagination-controls {
+  flex-wrap: wrap;
+}

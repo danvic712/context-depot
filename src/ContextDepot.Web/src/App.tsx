@@ -36,6 +36,10 @@ import { SetupFrame } from "./features/setup/SetupFrame";
 import { rememberSetupAppearance } from "./features/settings/appearance-preferences";
 import { StartupError } from "./components/feedback/StartupError";
 import type { RequestFailureKind } from "./lib/request-failure";
+import {
+  ActivitySessionContext,
+  type ActivitySession,
+} from "./features/activity/activity-session";
 
 const startupFailureReasonKeys = {
   network: "startupNetworkError",
@@ -55,6 +59,10 @@ const KnowledgeSearchDialog = lazy(
 export default function App() {
   const gate = useLoaderData<SetupGate | null>();
   const revalidator = useRevalidator();
+  const [activitySession] = useState<ActivitySession>(() => ({
+    positions: new Map(),
+    closeBackgrounds: new Map(),
+  }));
   const [setupOverride, setSetupOverride] = useState<{
     source: typeof gate;
     status: SetupStatus;
@@ -123,14 +131,15 @@ export default function App() {
       ? navigation.location?.pathname === "/search"
       : page === "search";
   useEffect(() => {
-    if (params.toString() !== rawParams.toString()) {
+    // Activity owns its shareable query and validates it independently.
+    if (page !== "activity" && params.toString() !== rawParams.toString()) {
       setParams(params, {
         replace: true,
         state: location.state,
         preventScrollReset: true,
       });
     }
-  }, [params, rawParams, setParams, location.state]);
+  }, [page, params, rawParams, setParams, location.state]);
   const activeLang: Lang = i18n.resolvedLanguage === "zh" ? "zh" : "en";
   useEffect(() => {
     document.documentElement.lang = activeLang === "zh" ? "zh-CN" : "en";
@@ -288,7 +297,9 @@ export default function App() {
           />
         ) : (
           <div className="route-content" key={routeKey}>
-            <Outlet context={context} />
+            <ActivitySessionContext value={activitySession}>
+              <Outlet context={context} />
+            </ActivitySessionContext>
           </div>
         )}
       </AppShell>

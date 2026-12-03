@@ -2,6 +2,7 @@ import { useOutletContext } from "react-router";
 import type { Theme } from "@/features/settings/browser-preferences";
 import type { Lang } from "@/lib/i18n";
 
+/** Identifies the active page in the application shell. */
 export type PageId =
   | "home"
   | "search"
@@ -9,11 +10,16 @@ export type PageId =
   | "space"
   | "context"
   | "document"
+  | "activity"
   | "settings"
   | "setup"
   | "notFound";
-export type NavigationItem = "home" | "search" | "spaces" | "settings";
 
+/** Identifies a destination in the primary navigation. */
+export type NavigationItem =
+  "home" | "search" | "spaces" | "activity" | "settings";
+
+/** Metadata consumed by the shell and primary navigation. */
 export interface PageHandle {
   navigation: NavigationItem;
   page: PageId;
@@ -21,6 +27,7 @@ export interface PageHandle {
     | "home"
     | "search"
     | "spaces"
+    | "activityLog"
     | "settings"
     | "setupTitle"
     | "contextDetailTitle"

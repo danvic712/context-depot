@@ -6,22 +6,29 @@ import i18n, {
   initializeI18n,
   changeLanguage,
   type Lang,
-  type Messages,
   type TranslationLoader,
 } from "../../src/lib/i18n";
 
-async function readMessages(language: Lang): Promise<Messages> {
+async function readMessages(language: Lang): ReturnType<TranslationLoader> {
   const locale = language === "zh" ? "zh-CN" : "en-US";
   const directory = new URL(`../../../../locales/${locale}/`, import.meta.url);
   const glob = new Glob(
-    "{navigation-and-actions,home-overview,knowledge-search,workspace-browser,application-settings,ui-states}.json",
+    "{navigation-and-actions,home-overview,knowledge-search,workspace-browser,application-settings,ui-states,activity-log}.json",
   );
   const messages = [];
   for await (const file of glob.scan({ cwd: directory.pathname })) {
     messages.push(await Bun.file(new URL(file, directory)).json());
   }
-  expect(messages).toHaveLength(6);
+  expect(messages).toHaveLength(7);
   return Object.assign({}, ...messages);
+}
+
+function leafKeys(value: object, prefix = ""): string[] {
+  return Object.entries(value).flatMap(([key, child]) =>
+    child && typeof child === "object"
+      ? leafKeys(child, `${prefix}${key}.`)
+      : [`${prefix}${key}`],
+  );
 }
 
 function NavigationLabel() {
@@ -45,6 +52,20 @@ describe("UI translations", () => {
       readMessages("zh"),
     ]);
     expect(Object.keys(zh).sort()).toEqual(Object.keys(en).sort());
+  });
+
+  test("activity messages match across locales and load in their own namespace", async () => {
+    const [en, zh] = await Promise.all([
+      readMessages("en"),
+      readMessages("zh"),
+    ]);
+    expect(leafKeys(zh.activity ?? {}).sort()).toEqual(
+      leafKeys(en.activity ?? {}).sort(),
+    );
+    await initializeI18n("zh", readMessages);
+    expect(i18n.t("page.title", { ns: "activity" })).toBe("活动追踪");
+    await changeLanguage("en", readMessages);
+    expect(i18n.t("page.title", { ns: "activity" })).toBe("Activity trace");
   });
 
   test("a Chinese startup loads only Chinese before rendering", async () => {

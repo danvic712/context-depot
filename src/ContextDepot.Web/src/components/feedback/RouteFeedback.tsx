@@ -10,6 +10,7 @@ import { SearchPageSkeleton } from "@/features/knowledge/SearchSkeleton";
 import { KnowledgeReaderSkeleton } from "@/features/knowledge/KnowledgeReaderSkeleton";
 import "@/styles/header.css";
 import { SetupSkeleton } from "@/features/setup/SetupSkeleton";
+import { ActivityLedgerSkeleton } from "@/features/activity/activity-skeletons";
 
 function RouteSkeleton({
   pathname,
@@ -25,6 +26,7 @@ function RouteSkeleton({
   )
     return <KnowledgeReaderSkeleton />;
   if (pathname === "/") return <HomeSkeleton />;
+  if (pathname === "/activity") return <ActivityRouteSkeleton />;
   if (pathname === "/search") return <SearchPageSkeleton />;
   if (pathname === "/settings") return <SettingsSkeleton />;
   if (/^\/spaces(?:\/[^/]+(?:\/archived)?)?$/.test(pathname))
@@ -40,6 +42,21 @@ function RouteSkeleton({
       <Skeleton className="h-16 w-2/3" />
       <Skeleton className="mt-6 h-48 w-full" />
     </div>
+  );
+}
+
+/** Route-level placeholder for the activity workbench, mirroring its loaded geometry. */
+function ActivityRouteSkeleton() {
+  return (
+    <section className="activity-route-skeleton">
+      <header className="page-heading" aria-hidden="true">
+        <hgroup className="page-heading-copy">
+          <Skeleton className="page-title-skeleton" />
+          <Skeleton className="h-3.5 w-64 max-w-full" />
+        </hgroup>
+      </header>
+      <ActivityLedgerSkeleton label="" />
+    </section>
   );
 }
 
