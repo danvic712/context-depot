@@ -27,17 +27,19 @@ public sealed class AgentCallsController(IActivityQueryAppService activity) : Co
         Ok(await activity.GetAvailabilityAsync(cancellationToken));
 
     /// <summary>Lists MCP calls in descending start time, trace ID and span ID order.</summary>
-    /// <param name="filters">The optional UTC day range, access key, agent source, tool name and outcome.</param>
+    /// <param name="filters">The optional UTC day range, access key, agent source, tool name, outcome and returned knowledge scope.</param>
     /// <param name="pagination">The one-based page (1–100000) and page size (1–60, default 12).</param>
     /// <param name="cancellationToken">Cancels request processing.</param>
     /// <returns>The matching call page and date coverage.</returns>
     /// <response code="200">The call page and date coverage were returned.</response>
     /// <response code="400">A query parameter is invalid (InvalidResourceQuery; InvalidRequest for model binding).</response>
+    /// <response code="404">The selected knowledge is missing or not visible (contextNotFound or documentNotFound).</response>
     /// <response code="503">The database is unavailable or installation is incomplete.</response>
-    /// <remarks>Use fromDay/toDay as a paired UTC interval (inclusive/exclusive). Omitting both selects the last seven UTC days. accessKeyId and toolName match exactly; agentSource=unknown selects calls with no source. outcome is succeeded, failed or canceled. The returned page includes asOf and collection coverage.</remarks>
+    /// <remarks>Use fromDay/toDay as a paired UTC interval (inclusive/exclusive). Omitting both selects the last seven UTC days. accessKeyId and toolName match exactly; agentSource=unknown selects calls with no source. outcome is succeeded, failed or canceled. Supply knowledgeType (context or document) and knowledgeId (UUID) together to select calls that returned that knowledge before asOf. Only with that pair may version be supplied: all is the default, and documents also accept unknown or a 64-digit hexadecimal SHA-256 hash. Dates and ordering always use the call start, even if the return was on another UTC day. The page includes asOf and collection coverage.</remarks>
     [HttpGet]
     [ProducesResponseType<DatedActivityPage<AgentCallSummary>>(StatusCodes.Status200OK)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status503ServiceUnavailable)]
     public async Task<ActionResult<DatedActivityPage<AgentCallSummary>>> ListAsync([FromQuery] AgentCallFilters filters,
         [FromQuery] PaginationQuery pagination, CancellationToken cancellationToken) =>

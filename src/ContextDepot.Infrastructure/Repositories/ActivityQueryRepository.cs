@@ -29,7 +29,20 @@ public sealed class ActivityQueryRepository(ContextDepotDbContext db, VisibleWor
         var window = await ResolveWindowAsync(query.Dates, cancellationToken);
         var end = UnixNanoTime.Bound(window.ObservedTo);
         var interval = Calls.Where(row => row.StartTimeUnixNano >= UnixNanoTime.Bound(window.From) && row.StartTimeUnixNano < end);
+        var observed = interval;
         var filtered = interval;
+        if (query.Knowledge is { } scope)
+        {
+            var knowledge = await FindKnowledgeAsync(scope.Type, scope.Id, cancellationToken)
+                ?? throw new ContextDepotApplicationException(scope.Type == ActivityContentKind.Context
+                    ? ApplicationErrorCodes.ContextNotFound : ApplicationErrorCodes.DocumentNotFound);
+            // Dates select call starts; an already observed return may have crossed a UTC day boundary.
+            var asOf = UnixNanoTime.Bound(window.AsOf);
+            var scoped = ScopeDeliveries(Deliveries.Where(row => row.TimeUnixNano < asOf), knowledge);
+            // As in knowledge statistics, coverage observes the scope before version and other filters.
+            observed = WithReturnedEvent(interval, scoped);
+            filtered = scope.Version == ActivityCodes.AllVersions ? observed : WithReturnedEvent(interval, FilterVersion(scoped, scope.Version));
+        }
         if (query.AccessKeyId is { } keyId) filtered = filtered.Where(row => row.AccessKeyId == keyId);
         if (query.AgentSource is { } agentSource)
             filtered = agentSource == ActivityCodes.UnknownSource
@@ -51,7 +64,7 @@ public sealed class ActivityQueryRepository(ContextDepotDbContext db, VisibleWor
         var page = rows.Select(item => new AgentCallSummary(SpanIdentity.Format(item.Call.TraceId), SpanIdentity.Format(item.Call.SpanId),
             UnixNanoTime.ToUtc(item.Call.StartTimeUnixNano), DurationMs(item.Call), item.Call.ToolName, item.Call.Outcome,
             item.Call.AgentSource, new(item.Call.AccessKeyId, item.Label))).ToArray();
-        var evidence = await ReadCoverageAsync(window, interval.Select(row => row.StartTimeUnixNano), cancellationToken);
+        var evidence = await ReadCoverageAsync(window, observed.Select(row => row.StartTimeUnixNano), cancellationToken);
         return (new ActivityPage<AgentCallSummary>(page, total, query.Pagination.Page, query.Pagination.PageSize), window, evidence);
     }, cancellationToken);
 
@@ -81,16 +94,13 @@ public sealed class ActivityQueryRepository(ContextDepotDbContext db, VisibleWor
         CancellationToken cancellationToken) => InSnapshotAsync<ActivityKnowledgeRead?>(async () =>
     {
         var window = await ResolveWindowAsync(query.Dates, cancellationToken);
-        var knowledge = await FindKnowledgeAsync(query, cancellationToken);
+        var knowledge = await FindKnowledgeAsync(query.Type, query.Id, cancellationToken);
         if (knowledge is null) return null;
         var workspaceId = knowledge.Workspace.Id;
         var end = UnixNanoTime.Bound(window.ObservedTo);
         var interval = Deliveries.Where(row => row.TimeUnixNano >= UnixNanoTime.Bound(window.From) && row.TimeUnixNano < end);
-        var kind = query.Type.ToCode();
-        var workspace = workspaceId.ToString();
-        var knowledgeId = query.Id.ToString();
-        var scoped = interval.Where(row => row.WorkspaceId == workspace && row.KnowledgeKind == kind && row.KnowledgeId == knowledgeId);
-        var filtered = query.Version == ActivityCodes.AllVersions ? scoped : scoped.Where(row => row.VersionBuckets.Contains(query.Version));
+        var scoped = ScopeDeliveries(interval, knowledge);
+        var filtered = FilterVersion(scoped, query.Version);
 
         var evidence = await ReadCoverageAsync(window, scoped.Select(row => row.TimeUnixNano), cancellationToken);
         var (totals, versions) = includeStatistics && window.From < window.ObservedTo
@@ -157,19 +167,33 @@ public sealed class ActivityQueryRepository(ContextDepotDbContext db, VisibleWor
             .Select(row => ToVersion(row.Bucket)).ToArray());
     }
 
-    private async Task<ActivityKnowledge?> FindKnowledgeAsync(KnowledgeActivityQuery query, CancellationToken cancellationToken)
+    private static IQueryable<ActivitySpanRead> WithReturnedEvent(IQueryable<ActivitySpanRead> calls,
+        IQueryable<ActivityEventRead> deliveries) =>
+        calls.Where(call => deliveries.Any(row => row.TraceId == call.TraceId && row.SpanId == call.SpanId));
+
+    private static IQueryable<ActivityEventRead> ScopeDeliveries(IQueryable<ActivityEventRead> deliveries, ActivityKnowledge knowledge)
     {
-        var metadata = query.Type == ActivityContentKind.Context
-            ? await db.ContextItems.AsNoTracking().Where(row => row.Id == query.Id)
+        var workspace = knowledge.Workspace.Id.ToString();
+        var id = knowledge.Id.ToString();
+        return deliveries.Where(row => row.WorkspaceId == workspace && row.KnowledgeKind == knowledge.Type && row.KnowledgeId == id);
+    }
+
+    private static IQueryable<ActivityEventRead> FilterVersion(IQueryable<ActivityEventRead> deliveries, string version) =>
+        version == ActivityCodes.AllVersions ? deliveries : deliveries.Where(row => row.VersionBuckets.Contains(version));
+
+    private async Task<ActivityKnowledge?> FindKnowledgeAsync(ActivityContentKind type, Guid id, CancellationToken cancellationToken)
+    {
+        var metadata = type == ActivityContentKind.Context
+            ? await db.ContextItems.AsNoTracking().Where(row => row.Id == id)
                 .Select(row => new KnowledgeMetadata(row.Id, row.WorkspaceId, row.Title, null)).SingleOrDefaultAsync(cancellationToken)
-            : await db.Documents.AsNoTracking().Where(row => row.Id == query.Id)
+            : await db.Documents.AsNoTracking().Where(row => row.Id == id)
                 .Select(row => new KnowledgeMetadata(row.Id, row.WorkspaceId, row.Title, row.Path)).SingleOrDefaultAsync(cancellationToken);
         if (metadata is null) return null;
         var tree = await workspaces.ReadAsync(cancellationToken);
         var workspace = tree.Workspaces.SingleOrDefault(row => row.Id == metadata.WorkspaceId);
         if (workspace is null || (metadata.DocumentPath is { } path &&
             !await markdownStore.ExistsAsync(workspace.StoragePath + "/" + path, cancellationToken))) return null;
-        return new(query.Type.ToCode(), metadata.Id, metadata.Title,
+        return new(type.ToCode(), metadata.Id, metadata.Title,
             new(workspace.Id, tree.Topology.Paths[workspace.Id], workspace.Name));
     }
 

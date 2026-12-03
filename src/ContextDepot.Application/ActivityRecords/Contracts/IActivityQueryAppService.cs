@@ -11,7 +11,7 @@ public interface IActivityQueryAppService
     Task<ActivityAvailability> GetAvailabilityAsync(CancellationToken cancellationToken);
 
     /// <summary>Validates date and call filters, then returns matching calls and date coverage.</summary>
-    /// <param name="filters">The optional UTC day range, access key, agent source, tool name and outcome.</param>
+    /// <param name="filters">The optional UTC day range, access key, agent source, tool name, outcome and returned knowledge scope.</param>
     /// <param name="pagination">The one-based page and page size.</param>
     /// <param name="cancellationToken">Cancels the asynchronous operation.</param>
     /// <returns>The matching call page and date coverage.</returns>

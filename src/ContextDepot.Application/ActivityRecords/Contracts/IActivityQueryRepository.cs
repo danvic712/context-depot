@@ -8,6 +8,8 @@ namespace ContextDepot.Application.ActivityRecords.Contracts;
 public interface IActivityQueryRepository
 {
     /// <summary>Establishes a snapshot before resolving the UTC window and returns the call page and coverage evidence from it.</summary>
+    /// <remarks>The list and coverage use call start times. A knowledge scope must resolve to a visible resource;
+    /// otherwise the query raises the corresponding knowledge not-found error.</remarks>
     Task<(ActivityPage<AgentCallSummary> Page, ActivityWindow Window, ActivityCoverageEvidence Evidence)> ListCallsAsync(
         AgentCallQuery query, CancellationToken cancellationToken);
 

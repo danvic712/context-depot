@@ -72,6 +72,51 @@ public sealed class ActivityQueryAppServiceTests
         repository.VerifyNoOtherCalls();
     }
 
+    [Theory]
+    [InlineData(null, false, "all", "version")]
+    [InlineData("document", false, null, "knowledgeId")]
+    [InlineData(null, true, null, "knowledgeType")]
+    [InlineData("Document", true, null, "knowledgeType")]
+    [InlineData("context", true, "unknown", "version")]
+    [InlineData("document", true, "", "version")]
+    [InlineData("document", true, "invalid-hash", "version")]
+    public async Task ListCallsAsync_RejectsInvalidKnowledgeScopeBeforeAnyRead(string? type, bool withId, string? version, string field)
+    {
+        var repository = new Mock<IActivityQueryRepository>(MockBehavior.Strict);
+        var service = new ActivityQueryAppService(repository.Object, Mock.Of<IActivityCollectionSettingsService>(),
+            Mock.Of<IActivityToolCatalog>(), TimeProvider.System);
+
+        var error = await Assert.ThrowsAsync<ContextDepotApplicationException>(() => service.ListCallsAsync(new()
+        {
+            KnowledgeType = type, KnowledgeId = withId ? Guid.CreateVersion7() : null, Version = version
+        }, new(), CancellationToken.None));
+
+        Assert.Equal(ApplicationErrorCodes.InvalidResourceQuery, error.ErrorCode);
+        Assert.Contains(field, error.FieldErrorCodes!.Keys);
+        repository.VerifyNoOtherCalls();
+    }
+
+    [Theory]
+    [InlineData("context", null, "all")]
+    [InlineData("document", "unknown", "unknown")]
+    [InlineData("document", "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")]
+    public async Task ListCallsAsync_NormalizesKnowledgeScope(string type, string? version, string expectedVersion)
+    {
+        var id = Guid.CreateVersion7();
+        var repository = new Mock<IActivityQueryRepository>(MockBehavior.Strict);
+        var window = new ActivityDateRange(null, null).Resolve(TimeProvider.System.GetUtcNow());
+        var expected = new AgentCallKnowledgeScope(ActivityCodes.Parse<ActivityContentKind>(type)!.Value, id, expectedVersion);
+        repository.Setup(value => value.ListCallsAsync(It.Is<AgentCallQuery>(query => query.Knowledge == expected), CancellationToken.None))
+            .ReturnsAsync((new ActivityPage<AgentCallSummary>([], 0, 1, 12), window, new ActivityCoverageEvidence(null, [], null, null)));
+        var service = new ActivityQueryAppService(repository.Object, Mock.Of<IActivityCollectionSettingsService>(),
+            Mock.Of<IActivityToolCatalog>(), TimeProvider.System);
+
+        await service.ListCallsAsync(new() { KnowledgeType = type, KnowledgeId = id, Version = version }, new(), CancellationToken.None);
+
+        repository.VerifyAll();
+    }
+
     [Fact]
     public void ExplicitTomorrow_IsValidatedAgainstTheSnapshotClockAcrossUtcMidnight()
     {

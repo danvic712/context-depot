@@ -4,6 +4,7 @@ using ContextDepot.Application.Documents.Contracts;
 using ContextDepot.Application.Documents.Dtos;
 using ContextDepot.Application.Settings.Dtos;
 using ContextDepot.Application.Shared.Dtos;
+using ContextDepot.Application.Shared.Exceptions;
 using ContextDepot.Domain.ActivityRecords;
 using ContextDepot.Domain.Documents;
 using ContextDepot.Domain.Telemetry;
@@ -77,14 +78,14 @@ public sealed class ActivityTelemetryRepositoryTests
         Assert.Equal(3, await db.KnowledgeDaily.CountAsync());
 
         // A same-day observation at asOf itself must not leak out of the daily rollup.
-        Assert.True(await writer.WriteAsync(call with { Identity = SpanIdentity.Create(default), StartedAt = now },
+        Assert.True(await writer.WriteAsync(call with { Identity = SpanIdentity.Create(default), StartedAt = now.AddTicks(-2) },
             references, now, default));
         Assert.True(await writer.WriteAsync(call with { Identity = SpanIdentity.Create(default), StartedAt = now.AddTicks(-1) },
             [references[0]], now.AddTicks(-1), default));
         var query = new ActivityQueryRepository(db, new VisibleWorkspaceTopologyProvider(db), new ExistingMarkdown(), new FixedClock(now));
         var dates = new ActivityDateRange(day.AddDays(-3), day.AddDays(1));
         var list = await query.ListCallsAsync(new(dates, new PaginationQuery(), null, null, null, null), default);
-        Assert.Equal(2, list.Page.TotalCount);
+        Assert.Equal(3, list.Page.TotalCount);
         Assert.Null(await query.FindCallAsync(foreign, default));
         var detail = Assert.IsType<AgentCallDetail>(await query.FindCallAsync(identity, default));
         Assert.Equal(SpanIdentity.Format(identity.TraceId), detail.TraceId);
@@ -98,6 +99,21 @@ public sealed class ActivityTelemetryRepositoryTests
         Assert.Equal(2, documentRead.Deliveries.TotalCount);
         Assert.Equal(2, Assert.Single(documentRead.Totals).Count);
         Assert.Equal([hash, null], documentRead.AvailableVersions.Select(version => version.ContentHash));
+
+        var scope = new AgentCallKnowledgeScope(ActivityContentKind.Document, document.Id, hash);
+        var timeline = new AgentCallQuery(dates, new PaginationQuery { Page = 2, PageSize = 1 }, null, null, null, null, scope);
+        var secondPage = await query.ListCallsAsync(timeline, default);
+        Assert.Equal(2, secondPage.Page.TotalCount); // The event exactly at asOf was excluded before counting and paging.
+        Assert.Equal(detail.SpanId, Assert.Single(secondPage.Page.Items).SpanId); // Sorted by call start.
+        var startDay = DateOnly.FromDateTime(start);
+        var startDates = new ActivityDateRange(startDay, startDay.AddDays(1));
+        var crossMidnight = await query.ListCallsAsync(timeline with { Dates = startDates, Pagination = new() }, default);
+        Assert.Equal(detail.SpanId, Assert.Single(crossMidnight.Page.Items).SpanId);
+        Assert.Equal((detail.StartedAt, detail.StartedAt), (crossMidnight.Evidence.FirstObserved, crossMidnight.Evidence.LastObserved));
+        var startDayStatistics = Assert.IsType<ActivityKnowledgeRead>(await query.ReadKnowledgeAsync(
+            new(ActivityContentKind.Document, document.Id, startDates, hash, new PaginationQuery()), true, default));
+        Assert.Empty(startDayStatistics.Totals); // The return belongs to the following UTC day in statistics.
+        Assert.Equal(0, startDayStatistics.Deliveries.TotalCount);
     }
 
     [PostgreSqlFact]
@@ -140,6 +156,22 @@ public sealed class ActivityTelemetryRepositoryTests
         Assert.Empty(noHistory.Deliveries.Items);
         Assert.Null(noHistory.Evidence.FirstObserved);
         Assert.Null(noHistory.Evidence.LastObserved);
+
+        var scope = new AgentCallKnowledgeScope(ActivityContentKind.Document, document.Id, ActivityCodes.AllVersions);
+        var timeline = new AgentCallQuery(query.Dates, new PaginationQuery(), null, null, null, null, scope);
+        var allCalls = await repository.ListCallsAsync(timeline, default);
+        Assert.Equal(2, allCalls.Page.TotalCount);
+        Assert.Equal([last, first], allCalls.Page.Items.Select(call => call.StartedAt));
+        var unknownCalls = await repository.ListCallsAsync(timeline with { Knowledge = scope with { Version = ActivityCodes.UnknownVersion } }, default);
+        Assert.Equal(last, Assert.Single(unknownCalls.Page.Items).StartedAt);
+        var noMatchingTool = await repository.ListCallsAsync(timeline with { ToolName = "context_get", Knowledge = scope with { Version = hash } }, default);
+        Assert.Empty(noMatchingTool.Page.Items);
+        Assert.Equal((first, last), (noMatchingTool.Evidence.FirstObserved, noMatchingTool.Evidence.LastObserved));
+
+        await using var restrictedDb = fixture.CreateDb();
+        var restricted = new ActivityQueryRepository(restrictedDb, new VisibleWorkspaceTopologyProvider(restrictedDb), new ExistingMarkdown(), new FixedClock(now));
+        var denied = await Assert.ThrowsAsync<ContextDepotApplicationException>(() => restricted.ListCallsAsync(timeline, default));
+        Assert.Equal(ApplicationErrorCodes.DocumentNotFound, denied.ErrorCode);
 
         async Task RecordAsync(DateTimeOffset at, ActivityDeliveryReference reference)
         {

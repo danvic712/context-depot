@@ -32,7 +32,8 @@ public sealed class ActivityQueryAppService(IActivityQueryRepository repository,
             throw Invalid("toolName");
         var parsedOutcome = ActivityCodes.Parse<ActivityOutcome>(filters.Outcome);
         if (filters.Outcome is not null && parsedOutcome is null) throw Invalid("outcome");
-        var query = new AgentCallQuery(dates, CheckPagination(pagination), filters.AccessKeyId, NormalizeSource(filters.AgentSource), filters.ToolName, parsedOutcome);
+        var query = new AgentCallQuery(dates, CheckPagination(pagination), filters.AccessKeyId, NormalizeSource(filters.AgentSource), filters.ToolName,
+            parsedOutcome, ParseCallKnowledgeScope(filters));
         var (page, window, evidence) = await repository.ListCallsAsync(query, cancellationToken);
         return WithCoverage(page, window, evidence);
     }
@@ -86,11 +87,29 @@ public sealed class ActivityQueryAppService(IActivityQueryRepository repository,
         PaginationQuery pagination)
     {
         var kind = ActivityCodes.Parse<ActivityContentKind>(type) ?? throw Invalid(nameof(type));
-        var version = filters.Version;
+        var version = ParseVersion(kind, filters.Version);
+        return new(kind, id, ParseDates(filters.FromDay, filters.ToDay), version, CheckPagination(pagination));
+    }
+
+    private static AgentCallKnowledgeScope? ParseCallKnowledgeScope(AgentCallFilters filters)
+    {
+        if (filters.KnowledgeType is null && filters.KnowledgeId is null)
+        {
+            if (filters.Version is not null) throw Invalid("version");
+            return null;
+        }
+
+        var kind = ActivityCodes.Parse<ActivityContentKind>(filters.KnowledgeType) ?? throw Invalid("knowledgeType");
+        if (filters.KnowledgeId is not { } id || id == Guid.Empty) throw Invalid("knowledgeId");
+        return new(kind, id, ParseVersion(kind, filters.Version));
+    }
+
+    private static string ParseVersion(ActivityContentKind kind, string? version)
+    {
         if (version is not (null or ActivityCodes.AllVersions) && (kind != ActivityContentKind.Document ||
                 (version != ActivityCodes.UnknownVersion && !ActivityCodes.IsVersionHash(version))))
             throw Invalid("version");
-        return new(kind, id, ParseDates(filters.FromDay, filters.ToDay), version?.ToLowerInvariant() ?? ActivityCodes.AllVersions, CheckPagination(pagination));
+        return version?.ToLowerInvariant() ?? ActivityCodes.AllVersions;
     }
 
     private static ActivityDateRange ParseDates(string? fromDay, string? toDay)

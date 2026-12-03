@@ -24,4 +24,18 @@ public sealed record AgentCallFilters : ActivityDateFilters
     [Description("The exact outcome: succeeded, failed or canceled.")]
     [DisplayFormat(ConvertEmptyStringToNull = false)]
     public string? Outcome { get; init; }
+
+    /// <summary>The returned knowledge type: context or document. Requires knowledgeId.</summary>
+    [Description("The returned knowledge type: context or document. Requires knowledgeId.")]
+    [DisplayFormat(ConvertEmptyStringToNull = false)]
+    public string? KnowledgeType { get; init; }
+
+    /// <summary>The UUID of the returned knowledge. Requires knowledgeType.</summary>
+    [Description("The UUID of the returned knowledge. Requires knowledgeType.")]
+    public Guid? KnowledgeId { get; init; }
+
+    /// <summary>The returned version: all (default), or for documents, unknown or a 64-digit hexadecimal SHA-256 hash. Requires knowledgeType and knowledgeId.</summary>
+    [Description("The returned version: all (default), or for documents, unknown or a 64-digit hexadecimal SHA-256 hash. Requires knowledgeType and knowledgeId.")]
+    [DisplayFormat(ConvertEmptyStringToNull = false)]
+    public string? Version { get; init; }
 }
