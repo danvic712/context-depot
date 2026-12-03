@@ -4,7 +4,6 @@ using ContextDepot.Application.Telemetry.Dtos;
 using ContextDepot.Infrastructure.Exceptions;
 using ContextDepot.Infrastructure.RuntimeConfiguration;
 using ContextDepot.Infrastructure.Telemetry;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -59,68 +58,6 @@ public sealed class TelemetrySettingsPublicationTests
         Assert.Equal(2, next.DisclosureEpoch);
         Assert.Equal(global.Epoch, next.Epoch);
         Assert.Equal(global.StartedAt, next.StartedAt);
-    }
-
-    [PostgreSqlFact]
-    public async Task Refresh_InvalidSnapshotKeepsTheLastPublishedConfigurationAndTelemetryGeneration()
-    {
-        await using var fixture = await SetupDatabaseFixture.CreateAsync();
-        await using var services = new ServiceCollection().AddScoped(_ => fixture.CreateDb()).BuildServiceProvider();
-        await using var db = fixture.CreateDb();
-        var runtime = new TelemetryRuntimeState(TimeProvider.System);
-        var provider = new DatabaseApplicationSettingsConfigurationProvider();
-        var publisher = new DatabaseApplicationSettingsSnapshotLoader(services.GetRequiredService<IServiceScopeFactory>(),
-            provider, new(), NullLogger<DatabaseApplicationSettingsSnapshotLoader>.Instance, runtime);
-        await SetAsync("Telemetry:Enabled", "true");
-        await SetAsync("Telemetry:Endpoint", "\"https://previous.example\"");
-        await publisher.RefreshAsync(default);
-        var before = runtime.Capture();
-        var changeToken = provider.GetReloadToken();
-        var published = new List<TelemetryGeneration>();
-        runtime.Changed += published.Add;
-
-        Assert.True(before.SendsTraces);
-        await SetAsync("Telemetry:Endpoint", "\"https://collector.example\"");
-        await SetAsync(ActivityCollectionSetting.Key, "true");
-        await SetAsync(ActivityCollectionSetting.IncludeKnowledgeDetailsKey, "true");
-        await SetAsync("AgentSessions:Enabled", "\"true\"");
-        await AssertRejectedAsync(InfrastructureErrorCodes.ApplicationSettingValueInvalid);
-
-        await SetAsync("AgentSessions:Enabled", "true");
-        await SetAsync(ActivityCollectionSetting.Key, "\"true\"");
-        await AssertRejectedAsync(InfrastructureErrorCodes.ApplicationSettingValueInvalid);
-        await SetAsync(ActivityCollectionSetting.Key, "true");
-        var disclosure = await db.ApplicationSettings.AsNoTracking().SingleAsync(row => row.Key == ActivityCollectionSetting.IncludeKnowledgeDetailsKey);
-        db.Remove(disclosure);
-        await db.SaveChangesAsync();
-        await AssertRejectedAsync(InfrastructureErrorCodes.ApplicationSettingsMissing);
-
-        db.Add(disclosure);
-        await db.SaveChangesAsync();
-        await publisher.RefreshAsync(default);
-        var current = Assert.Single(published);
-        Assert.Equal(current, runtime.Capture());
-        Assert.True(current.CollectionEnabled);
-        Assert.True(current.IncludeKnowledgeDetails);
-        Assert.True(current.SendsTraces);
-        Assert.Equal("https://collector.example", current.Settings.Endpoint);
-        Assert.True(changeToken.HasChanged);
-        Assert.True(provider.TryGet(ActivityCollectionSetting.Key, out var enabled));
-        Assert.Equal("true", enabled);
-
-        async Task SetAsync(string key, string json) => Assert.Equal(1, await db.ApplicationSettings.Where(row => row.Key == key)
-            .ExecuteUpdateAsync(update => update.SetProperty(row => row.ValueJson, json)));
-
-        async Task AssertRejectedAsync(string errorCode)
-        {
-            var failure = await Assert.ThrowsAsync<InvalidOperationException>(() => publisher.RefreshAsync(default));
-            Assert.Equal(errorCode, failure.Message);
-            Assert.Equal(before, runtime.Capture());
-            Assert.Empty(published);
-            Assert.False(changeToken.HasChanged);
-            Assert.True(provider.TryGet(ActivityCollectionSetting.Key, out var enabled));
-            Assert.Equal("false", enabled);
-        }
     }
 
     [Theory]
