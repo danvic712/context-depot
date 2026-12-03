@@ -81,7 +81,7 @@ docker run -d \
 
 ### 可选：外发系统遥测
 
-可在**设置 → 系统遥测**将追踪与指标发送到部署方批准的 HTTPS Collector。本地 MCP 活动记录不依赖外发。
+可在**设置 → 系统遥测**将追踪与指标发送到部署方批准的 HTTPS Collector。启用前，请在服务端环境变量中设置 `ContextDepot__Telemetry__AllowedOrigins__0=https://collector.example.com`，将示例值替换为 Collector 的实际 HTTPS 源。本地 MCP 活动记录不依赖外发。
 
 ## 2. 完成首次使用向导
 
