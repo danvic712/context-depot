@@ -81,7 +81,7 @@ This command exposes port `8080` on the server's network interfaces. Apply the s
 
 ### Optional: export system telemetry
 
-**Settings → System telemetry** can send traces and metrics to a deployment-approved HTTPS Collector. Before enabling export, set `ContextDepot__Telemetry__AllowedOrigins__0=https://collector.example.com` in the server environment (use the Collector's actual HTTPS origin). Local MCP activity records are independent of export.
+**Settings → System telemetry** can send traces and metrics to an HTTPS Collector. Local MCP activity records are independent of export.
 
 ## 2. Complete the first-run guide
 

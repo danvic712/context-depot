@@ -135,7 +135,7 @@ internal sealed class OtlpTransport : IDisposable
             var send = runtime.WithCurrent(value =>
             {
                 if (!fence.Matches(value) || cancellationToken.IsCancellationRequested || value.Settings.Endpoint is not { } endpoint ||
-                    !TelemetryDestinationPolicy.TryGetBaseAddress(endpoint, out var address) || !destination.Allows(address)) return null;
+                    !TelemetryDestinationPolicy.TryGetBaseAddress(endpoint, out var address)) return null;
 
                 request = new HttpRequestMessage(HttpMethod.Post, address.AbsoluteUri.TrimEnd('/') + (fence.Metrics ? "/v1/metrics" : "/v1/traces"));
                 if (value.Settings.ProtectedCredential is { } ciphertext &&

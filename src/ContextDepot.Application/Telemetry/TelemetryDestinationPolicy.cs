@@ -2,29 +2,23 @@ using System.Diagnostics.CodeAnalysis;
 
 namespace ContextDepot.Application.Telemetry;
 
-/// <summary>Operator-approved OTLP destinations. Enforce egress policy separately at deployment.</summary>
+/// <summary>Validates telemetry endpoints and supported credential headers.</summary>
 public sealed class TelemetryDestinationPolicy
 {
-    private readonly HashSet<string> origins;
     private static readonly HashSet<string> AuthenticationHeaders = new(StringComparer.OrdinalIgnoreCase)
     {
         "Authorization", "api-key", "x-api-key", "x-honeycomb-team", "dd-api-key", "x-sf-token"
     };
 
-    /// <summary>Creates the policy from deployment-supplied HTTPS origins and authentication header.</summary>
-    public TelemetryDestinationPolicy(IEnumerable<string> allowedOrigins, string? credentialHeader = null)
+    /// <summary>Creates the policy with the configured authentication header.</summary>
+    public TelemetryDestinationPolicy(string? credentialHeader = null)
     {
-        origins = allowedOrigins.Select(origin => TryGetBaseAddress(origin, out var uri) && uri.AbsolutePath == "/"
-            ? uri.GetLeftPart(UriPartial.Authority) : null).OfType<string>().ToHashSet(StringComparer.OrdinalIgnoreCase);
         var header = credentialHeader ?? "Authorization";
         CredentialHeader = AuthenticationHeaders.Contains(header) ? header : null;
     }
 
-    /// <summary>The approved authentication header name, or null for an unsupported deployment setting.</summary>
+    /// <summary>The supported authentication header name, or null for an unsupported deployment setting.</summary>
     public string? CredentialHeader { get; }
-
-    /// <summary>Checks whether the address origin and configured credential header are approved.</summary>
-    public bool Allows(Uri uri) => CredentialHeader is not null && origins.Contains(uri.GetLeftPart(UriPartial.Authority));
 
     /// <summary>Parses a supported HTTPS OTLP base address, with no signal suffix, query, fragment or user information.</summary>
     public static bool TryGetBaseAddress(string value, [NotNullWhen(true)] out Uri? uri)

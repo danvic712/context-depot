@@ -1,10 +1,10 @@
 using ContextDepot.Application.DataProtection;
 using ContextDepot.Application.DataProtection.Enums;
 using ContextDepot.Application.Shared.Exceptions;
+using ContextDepot.Application.Telemetry;
 using ContextDepot.Application.Telemetry.Contracts;
 using ContextDepot.Application.Telemetry.Dtos;
 using ContextDepot.Application.Telemetry.Enums;
-using ContextDepot.Application.Telemetry;
 using Moq;
 
 namespace ContextDepot.Application.Tests.Telemetry;
@@ -13,8 +13,6 @@ public sealed class TelemetrySettingsAppServiceTests
 {
     [Theory]
     [InlineData("http://collector.example")]
-    [InlineData("https://collector.example.other.test")]
-    [InlineData("https://collector.example:4318")]
     [InlineData("https://user@collector.example")]
     [InlineData("https://collector.example/ingest?debug")]
     [InlineData("https://collector.example/ingest#")]
@@ -22,10 +20,10 @@ public sealed class TelemetrySettingsAppServiceTests
     [InlineData("https://collector.example/ingest/../escape")]
     [InlineData("https://collector.example/ingest/v1/TRACES/")]
     [InlineData("https://collector.example/ingest/v1/metrics")]
-    public async Task SaveAsync_RejectsUnsafeOrUnapprovedDestinationBeforePersistence(string endpoint)
+    public async Task SaveAsync_RejectsUnsafeDestinationBeforePersistence(string endpoint)
     {
         var repository = new Mock<ITelemetrySettingsRepository>(MockBehavior.Strict);
-        var service = new TelemetrySettingsAppService(repository.Object, new TelemetryDestinationPolicy(["https://collector.example"]), Mock.Of<ISecretProtector>(), new Publisher());
+        var service = new TelemetrySettingsAppService(repository.Object, Mock.Of<ISecretProtector>(), new Publisher());
         var error = await Assert.ThrowsAsync<ContextDepotApplicationException>(() =>
             service.SaveAsync(Request(endpoint), CancellationToken.None));
         Assert.Equal(ApplicationErrorCodes.InvalidRequest, error.ErrorCode);
@@ -33,12 +31,10 @@ public sealed class TelemetrySettingsAppServiceTests
     }
 
     [Fact]
-    public async Task SaveAsync_RejectsActivationWithoutAllowlistOrSelectedSignal()
+    public async Task SaveAsync_RejectsActivationWithoutSelectedSignal()
     {
         var repository = new Mock<ITelemetrySettingsRepository>(MockBehavior.Strict);
-        var service = new TelemetrySettingsAppService(repository.Object, new TelemetryDestinationPolicy([]), Mock.Of<ISecretProtector>(), new Publisher());
-        await Assert.ThrowsAsync<ContextDepotApplicationException>(() => service.SaveAsync(Request("https://collector.example"), CancellationToken.None));
-        service = new TelemetrySettingsAppService(repository.Object, new TelemetryDestinationPolicy(["https://collector.example"]), Mock.Of<ISecretProtector>(), new Publisher());
+        var service = new TelemetrySettingsAppService(repository.Object, Mock.Of<ISecretProtector>(), new Publisher());
         await Assert.ThrowsAsync<ContextDepotApplicationException>(() =>
             service.SaveAsync(Request("https://collector.example") with { TracesEnabled = false, MetricsEnabled = false }, CancellationToken.None));
         repository.VerifyNoOtherCalls();
@@ -80,7 +76,7 @@ public sealed class TelemetrySettingsAppServiceTests
     public async Task SaveAsync_RejectsCredentialHeaderInjectionBeforePersistence()
     {
         var repository = new Mock<ITelemetrySettingsRepository>(MockBehavior.Strict);
-        var service = new TelemetrySettingsAppService(repository.Object, new TelemetryDestinationPolicy(["https://collector.example"]), Mock.Of<ISecretProtector>(), new Publisher());
+        var service = new TelemetrySettingsAppService(repository.Object, Mock.Of<ISecretProtector>(), new Publisher());
         await Assert.ThrowsAsync<ContextDepotApplicationException>(() => service.SaveAsync(Request("https://collector.example") with
         {
             CredentialAction = TelemetryCredentialAction.Replace, Credential = "Bearer token\r\nHost: example.test"
@@ -89,11 +85,21 @@ public sealed class TelemetrySettingsAppServiceTests
     }
 
     [Fact]
-    public void Destination_DeploymentCannotConfigureTransportControlHeaders()
+    public async Task SaveAsync_AcceptsValidHttpsEndpointWithoutAllowlistConfiguration()
     {
-        var origin = new Uri("https://collector.example");
-        Assert.False(new TelemetryDestinationPolicy([origin.AbsoluteUri], "Host").Allows(origin));
-        Assert.True(new TelemetryDestinationPolicy([origin.AbsoluteUri], "x-api-key").Allows(origin));
+        var repository = new Repository();
+        var service = new TelemetrySettingsAppService(repository, Mock.Of<ISecretProtector>(), new Publisher());
+
+        var result = await service.SaveAsync(Request("https://collector.example/prefix"), CancellationToken.None);
+
+        Assert.Equal("https://collector.example/prefix", result.Endpoint);
+    }
+
+    [Fact]
+    public void Destination_OnlySupportsApprovedCredentialHeaders()
+    {
+        Assert.Null(new TelemetryDestinationPolicy("Host").CredentialHeader);
+        Assert.Equal("x-api-key", new TelemetryDestinationPolicy("x-api-key").CredentialHeader);
     }
 
     private static SaveTelemetrySettingsRequest Request(string endpoint) => new()
@@ -103,7 +109,7 @@ public sealed class TelemetrySettingsAppServiceTests
     {
         var repository = new Repository();
         var secrets = new Mock<ISecretProtector>(MockBehavior.Strict);
-        return (repository, secrets, new TelemetrySettingsAppService(repository, new TelemetryDestinationPolicy(["https://collector.example"]), secrets.Object, new Publisher()));
+        return (repository, secrets, new TelemetrySettingsAppService(repository, secrets.Object, new Publisher()));
     }
 
     private sealed class Repository : ITelemetrySettingsRepository
@@ -122,5 +128,4 @@ public sealed class TelemetrySettingsAppServiceTests
         public async Task<StoredTelemetrySettings> SaveAndPublishTelemetryAsync(Func<CancellationToken, Task<TelemetrySettingsCommit>> persist,
             CancellationToken cancellationToken) => (await persist(cancellationToken)).Settings;
     }
-
 }

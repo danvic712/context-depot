@@ -9,10 +9,9 @@ namespace ContextDepot.Application.Telemetry;
 
 /// <summary>Validates changes before persistence and never returns a credential.</summary>
 /// <param name="repository">Persists revisioned settings.</param>
-/// <param name="destination">Checks deployment-approved destinations.</param>
 /// <param name="secrets">Protects replacement credentials before writing them.</param>
 /// <param name="publisher">Serializes settings commits with runtime refresh.</param>
-public sealed class TelemetrySettingsAppService(ITelemetrySettingsRepository repository, TelemetryDestinationPolicy destination,
+public sealed class TelemetrySettingsAppService(ITelemetrySettingsRepository repository,
     ISecretProtector secrets, ITelemetrySettingsPublisher publisher) : ITelemetrySettingsService
 {
     /// <inheritdoc />
@@ -29,8 +28,7 @@ public sealed class TelemetrySettingsAppService(ITelemetrySettingsRepository rep
         string? endpoint = null;
         if (request.Endpoint is not null)
         {
-            if (!TelemetryDestinationPolicy.TryGetBaseAddress(request.Endpoint, out var uri) ||
-                (request.Enabled && !destination.Allows(uri)))
+            if (!TelemetryDestinationPolicy.TryGetBaseAddress(request.Endpoint, out var uri))
                 throw Invalid("endpoint");
             endpoint = uri.AbsoluteUri.TrimEnd('/');
         }

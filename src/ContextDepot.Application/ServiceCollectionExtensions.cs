@@ -82,10 +82,8 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<IValidateOptions<IndexRepairOptions>, IndexRepairOptionsValidator>();
         services.AddScoped<AgentSessionSettingsAppService>();
         services.AddScoped<IActivityCollectionSettingsService, ActivityCollectionSettingsAppService>();
-        // Deployment-only settings: the management API cannot expand the approved egress boundary.
         var deployment = configuration.GetSection("ContextDepot:Telemetry");
-        services.AddSingleton(new TelemetryDestinationPolicy(
-            deployment.GetSection("AllowedOrigins").GetChildren().Select(item => item.Value ?? ""), deployment["CredentialHeader"]));
+        services.AddSingleton(new TelemetryDestinationPolicy(deployment["CredentialHeader"]));
         services.AddScoped<ITelemetrySettingsService, TelemetrySettingsAppService>();
         services.AddScoped<IActivityQueryAppService, ActivityQueryAppService>();
         services.AddScoped<IActivityRecordWriter, ActivityRecordWriter>();
