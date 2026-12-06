@@ -191,13 +191,20 @@
 }
 
 .frame {
+  --content-frame-max: 1480px;
   --content-inset: max(
     var(--page-gutter),
-    calc((100% - 1480px) / 2 + var(--page-gutter))
+    calc((100% - var(--content-frame-max)) / 2 + var(--page-gutter))
   );
   min-width: 0;
   display: flex;
   flex-direction: column;
+}
+
+@media (min-width: 1920px) {
+  .frame {
+    --content-frame-max: min(2160px, calc(1720px + (100vw - 1920px) * 0.6875));
+  }
 }
 
 .page {
