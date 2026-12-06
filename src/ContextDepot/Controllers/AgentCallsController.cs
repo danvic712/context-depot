@@ -14,20 +14,22 @@ namespace ContextDepot.Controllers;
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
 public sealed class AgentCallsController(IActivityQueryAppService activity) : ControllerBase
 {
-    /// <summary>Gets the current collection state, UTC date and registered tool names for filters.</summary>
+    /// <summary>Gets the collection state, current calendar dates and registered tool names for filters.</summary>
+    /// <param name="timeZone">The IANA time zone for currentDay, for example Asia/Shanghai; defaults to UTC.</param>
     /// <param name="cancellationToken">Cancels request processing.</param>
-    /// <returns>The current activity collection state, UTC day and registered tool names.</returns>
-    /// <response code="200">The collection state and tool names were returned.</response>
+    /// <returns>The collection state, UTC and requested-zone dates, and tool names.</returns>
+    /// <response code="200">The availability metadata was returned.</response>
+    /// <response code="400">The requested time zone is invalid (InvalidResourceQuery).</response>
     /// <response code="503">The database is unavailable or installation is incomplete.</response>
-    /// <remarks>The toolNames values come from the MCP registry; currentDayUtc is suitable for UTC date filters.</remarks>
     [HttpGet("availability")]
     [ProducesResponseType<ActivityAvailability>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status503ServiceUnavailable)]
-    public async Task<ActionResult<ActivityAvailability>> GetAvailabilityAsync(CancellationToken cancellationToken) =>
-        Ok(await activity.GetAvailabilityAsync(cancellationToken));
+    public async Task<ActionResult<ActivityAvailability>> GetAvailabilityAsync([FromQuery] string? timeZone, CancellationToken cancellationToken) =>
+        Ok(await activity.GetAvailabilityAsync(timeZone, cancellationToken));
 
     /// <summary>Lists MCP calls in descending start time, trace ID and span ID order.</summary>
-    /// <param name="filters">The optional UTC day range, access key, agent source, tool name, outcome and returned knowledge scope.</param>
+    /// <param name="filters">The optional calendar day range and IANA time zone, access key, agent source, tool name, outcome and returned knowledge scope.</param>
     /// <param name="pagination">The one-based page (1–100000) and page size (1–60, default 12).</param>
     /// <param name="cancellationToken">Cancels request processing.</param>
     /// <returns>The matching call page and date coverage.</returns>
@@ -35,7 +37,7 @@ public sealed class AgentCallsController(IActivityQueryAppService activity) : Co
     /// <response code="400">A query parameter is invalid (InvalidResourceQuery; InvalidRequest for model binding).</response>
     /// <response code="404">The selected knowledge is missing or not visible (contextNotFound or documentNotFound).</response>
     /// <response code="503">The database is unavailable or installation is incomplete.</response>
-    /// <remarks>Use fromDay/toDay as a paired UTC interval (inclusive/exclusive). Omitting both selects the last seven UTC days. accessKeyId and toolName match exactly; agentSource=unknown selects calls with no source. outcome is succeeded, failed or canceled. Supply knowledgeType (context or document) and knowledgeId (UUID) together to select calls that returned that knowledge before asOf. Only with that pair may version be supplied: all is the default, and documents also accept unknown or a 64-digit hexadecimal SHA-256 hash. Dates and ordering always use the call start, even if the return was on another UTC day. The page includes asOf and collection coverage.</remarks>
+    /// <remarks>Use fromDay/toDay as a paired calendar interval (inclusive/exclusive) in timeZone (IANA; defaults to UTC). Omitting both days selects the last seven calendar days in that zone, including today. accessKeyId and toolName match exactly; agentSource=unknown selects calls with no source. outcome is succeeded, failed or canceled. Supply knowledgeType (context or document) and knowledgeId (UUID) together to select calls that returned that knowledge before asOf. Only with that pair may version be supplied: all is the default, and documents also accept unknown or a 64-digit hexadecimal SHA-256 hash. Dates and ordering always use the call start, even if the return was on another UTC day. The page includes asOf and collection coverage.</remarks>
     [HttpGet]
     [ProducesResponseType<DatedActivityPage<AgentCallSummary>>(StatusCodes.Status200OK)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]

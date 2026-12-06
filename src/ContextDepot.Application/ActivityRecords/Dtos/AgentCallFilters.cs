@@ -6,6 +6,11 @@ namespace ContextDepot.Application.ActivityRecords.Dtos;
 /// <summary>Optional filters for the call list.</summary>
 public sealed record AgentCallFilters : ActivityDateFilters
 {
+    /// <summary>The IANA time zone in which the day fields are interpreted; defaults to UTC.</summary>
+    [Description("IANA time zone for fromDay and toDay, for example Asia/Shanghai. Defaults to UTC.")]
+    [DisplayFormat(ConvertEmptyStringToNull = false)]
+    public string? TimeZone { get; init; }
+
     /// <summary>The exact historical access key identifier.</summary>
     [Description("The exact historical access key identifier.")]
     public Guid? AccessKeyId { get; init; }

@@ -11,7 +11,7 @@ import {
 } from "@/components/ui/popover";
 import type { ActivityDates } from "./activity-query";
 
-/** Choose both inclusive UTC endpoints in a single shadcn range calendar. */
+/** Choose inclusive local calendar days in a single range picker. */
 export function ActivityDateFilter({
   dates,
   today,
@@ -27,6 +27,7 @@ export function ActivityDateFilter({
   const language = i18n.resolvedLanguage ?? i18n.language;
   const [open, setOpen] = useState(false);
   const [pendingStart, setPendingStart] = useState<Date>();
+  // UTC is only the picker's representation of date-only values; these are not instants.
   const from = new Date(dates.fromDay);
   const to = new Date(dates.toDay);
   const todayDate = new Date(today);

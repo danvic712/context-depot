@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { activityDayLabel } from "./activity-time";
 
-/** Group the page's records under a compact UTC date. */
+/** Group the page's records under a compact local calendar date. */
 export function ActivityDayGroup({
   day,
   children,

@@ -8,7 +8,9 @@ namespace ContextDepot.Application.ActivityRecords.Contracts;
 public interface IActivityQueryAppService
 {
     /// <summary>Returns the current UTC day, collection setting and registered tool names.</summary>
-    Task<ActivityAvailability> GetAvailabilityAsync(CancellationToken cancellationToken);
+    /// <param name="timeZone">The requested IANA time zone, or null for UTC.</param>
+    /// <param name="cancellationToken">Cancels the availability lookup.</param>
+    Task<ActivityAvailability> GetAvailabilityAsync(string? timeZone, CancellationToken cancellationToken);
 
     /// <summary>Validates date and call filters, then returns matching calls and date coverage.</summary>
     /// <param name="filters">The optional UTC day range, access key, agent source, tool name, outcome and returned knowledge scope.</param>

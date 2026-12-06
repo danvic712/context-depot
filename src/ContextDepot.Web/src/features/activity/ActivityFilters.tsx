@@ -8,10 +8,10 @@ import { useRequestResource } from "@/hooks/use-request-resource";
 import { getAccessKeys } from "@/features/settings/settings-api";
 import { ActivityDateFilter } from "./ActivityDateFilter";
 import {
-  isUtcDay,
+  isCalendarDay,
   normalizeAgentSource,
   outcomes,
-  shiftUtcDay,
+  shiftCalendarDay,
   validActivityDates,
   type ActivityDates,
   type CallFilters,
@@ -26,7 +26,7 @@ async function loadKeyOptions(signal: AbortSignal) {
 
 function createDraft(dates: ActivityDates, filters: CallFilters) {
   return {
-    dates: { ...dates, toDay: shiftUtcDay(dates.toDay, -1) },
+    dates: { ...dates, toDay: shiftCalendarDay(dates.toDay, -1) },
     filters,
   };
 }
@@ -82,7 +82,9 @@ export function ActivityFilters({
 
   const nextDates = {
     fromDay: draft.dates.fromDay,
-    toDay: isUtcDay(draft.dates.toDay) ? shiftUtcDay(draft.dates.toDay, 1) : "",
+    toDay: isCalendarDay(draft.dates.toDay)
+      ? shiftCalendarDay(draft.dates.toDay, 1)
+      : "",
   };
   const datesValid = validActivityDates(nextDates, today);
   const source = normalizeAgentSource(agentSource ?? "");

@@ -67,7 +67,7 @@ export default function Activity() {
         ...state,
         ...activityLinkState({
           ...query,
-          dates: recentActivityDates(metadata.currentDayUtc),
+          dates: recentActivityDates(metadata.currentDay),
         }),
       },
       preventScrollReset: true,
@@ -181,7 +181,7 @@ export default function Activity() {
               dates={query.dates}
               filters={query.filters}
               tools={metadata.toolNames}
-              currentDayUtc={metadata.currentDayUtc}
+              currentDay={metadata.currentDay}
               onSearch={(dates, filters) =>
                 change({ ...query, dates, filters })
               }

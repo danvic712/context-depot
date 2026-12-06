@@ -29,12 +29,14 @@ const call = {
   agentSource: null,
 };
 const callPath = `/agent-calls/${identity.traceId}/${identity.spanId}`;
+const timeZone = new Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
 
 function response({ url, params }: Parameters<AxiosAdapter>[0]) {
   switch (url) {
     case "/agent-calls/availability":
       return {
         currentDayUtc: "2026-11-29",
+        currentDay: "2026-11-29",
         toolNames: [filters.toolName],
         collectionEnabled: true,
       };
@@ -202,6 +204,7 @@ test("shows no matches for filtered empty results with unknown coverage and clea
         requests.filter(({ url }) => url === "/agent-calls").at(-1)?.params,
       ).toEqual({
         ...dates,
+        timeZone,
         page: 1,
         pageSize: 12,
       });
@@ -332,6 +335,7 @@ test("ignores legacy knowledge scopes and keeps inline returns, pagination and f
     expect(requests.find(({ url }) => url === "/agent-calls")?.params).toEqual({
       ...dates,
       ...filters,
+      timeZone,
       page: 1,
       pageSize: 12,
     });
