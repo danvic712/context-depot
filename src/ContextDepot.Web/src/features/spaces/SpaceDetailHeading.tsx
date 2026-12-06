@@ -2,20 +2,38 @@ import {
   PageHeader,
   PageHeaderSkeleton,
 } from "@/components/content/PageHeader";
+import type { ReactNode } from "react";
+import { Skeleton } from "@/components/ui/skeleton";
 import type { WorkspaceSummary } from "./workspace-summary";
 
-export function SpaceDetailHeading({ space }: { space: WorkspaceSummary }) {
+/** Shows the selected space and its page-level actions below the breadcrumbs. */
+export function SpaceDetailHeading({
+  space,
+  actions,
+}: {
+  space: WorkspaceSummary;
+  actions: ReactNode;
+}) {
   return (
-    <div className="space-detail-heading">
-      <PageHeader title={space.name} description={space.description ?? ""} />
-    </div>
+    <PageHeader
+      title={space.name}
+      description={space.description ?? undefined}
+      actions={actions}
+      focusable
+    />
   );
 }
 
+/** Mirrors the page header while the selected space is loading. */
 export function SpaceDetailHeadingSkeleton() {
   return (
-    <div className="space-detail-heading" aria-hidden="true">
-      <PageHeaderSkeleton eyebrow={false} />
-    </div>
+    <PageHeaderSkeleton
+      actions={
+        <>
+          <Skeleton className="h-11 w-28" />
+          <Skeleton className="h-11 w-24" />
+        </>
+      }
+    />
   );
 }

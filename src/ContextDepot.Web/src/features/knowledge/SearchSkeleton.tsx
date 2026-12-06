@@ -1,3 +1,5 @@
+import { useTranslation } from "react-i18next";
+import { PageHeaderSkeleton } from "@/components/content/PageHeader";
 import { Field, FieldGroup } from "@/components/ui/field";
 import { Skeleton } from "@/components/ui/skeleton";
 import "@/styles/search-box.css";
@@ -52,8 +54,13 @@ export function SearchPreviewSkeleton() {
 }
 
 export function SearchPageSkeleton() {
+  const { t, ready } = useTranslation(undefined, { useSuspense: false });
   return (
     <div className="search-workbench search-page-skeleton" aria-hidden="true">
+      <PageHeaderSkeleton
+        title={ready ? t("searchTitle") : undefined}
+        description={ready ? t("searchSub") : undefined}
+      />
       <div className="search-panes">
         <div className="search-controls-pane">
           <div className="search-filter-heading">

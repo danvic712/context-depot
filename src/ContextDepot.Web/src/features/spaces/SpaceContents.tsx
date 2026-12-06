@@ -1,4 +1,4 @@
-import { useRef, type ReactNode } from "react";
+import { useRef } from "react";
 import { Separator } from "@/components/ui/separator";
 import { knowledgeReturnTarget } from "@/features/knowledge/knowledge-navigation";
 import { useDisplayPreference } from "@/lib/display-preferences";
@@ -27,12 +27,10 @@ export function SpaceContents({
   space,
   panel,
   onChildCreated,
-  actions,
 }: {
   space: Space;
   panel?: SpaceRouteData["panel"];
   onChildCreated: () => void;
-  actions?: ReactNode;
 }) {
   const { t, i18n } = useTranslation();
   const { id: spaceId, subspaceCount } = space;
@@ -124,49 +122,41 @@ export function SpaceContents({
               </ToggleGroupItem>
             </ToggleGroup>
           )}
-          {(actions || showingChildren) && (
-            <>
-              {view === "current" && (
-                <Separator
-                  orientation="vertical"
-                  className="space-toolbar-divider"
-                />
-              )}
-              <div className="space-toolbar-commands">
-                {view === "current" && (
-                  <Button asChild variant="outline" size="sm">
-                    <Link
-                      preventScrollReset
-                      to={spaceContentsPath(spaceId, true) + location.search}
-                    >
-                      <ArchiveIcon
-                        data-icon="inline-start"
-                        aria-hidden="true"
-                      />
-                      {t("spacesArchiveView")}
-                    </Link>
-                  </Button>
-                )}
-                {view === "archived" && (
-                  <Button asChild variant="outline" size="sm">
-                    <Link
-                      preventScrollReset
-                      to={spaceContentsPath(spaceId) + location.search}
-                    >
-                      {t("spacesBackToKnowledge")}
-                    </Link>
-                  </Button>
-                )}
-                {actions}
-                {showingChildren && (
-                  <CreateWorkspaceDialog
-                    parent={space}
-                    onCreated={onChildCreated}
-                  />
-                )}
-              </div>
-            </>
+          {view === "current" && (
+            <Separator
+              orientation="vertical"
+              className="space-toolbar-divider"
+            />
           )}
+          <div className="space-toolbar-commands">
+            {view === "current" && (
+              <Button asChild variant="outline" size="sm">
+                <Link
+                  preventScrollReset
+                  to={spaceContentsPath(spaceId, true) + location.search}
+                >
+                  <ArchiveIcon data-icon="inline-start" aria-hidden="true" />
+                  {t("spacesArchiveView")}
+                </Link>
+              </Button>
+            )}
+            {view === "archived" && (
+              <Button asChild variant="outline" size="sm">
+                <Link
+                  preventScrollReset
+                  to={spaceContentsPath(spaceId) + location.search}
+                >
+                  {t("spacesBackToKnowledge")}
+                </Link>
+              </Button>
+            )}
+            {showingChildren && (
+              <CreateWorkspaceDialog
+                parent={space}
+                onCreated={onChildCreated}
+              />
+            )}
+          </div>
         </div>
       </div>
       <div className="space-content-region" key={view} ref={region}>

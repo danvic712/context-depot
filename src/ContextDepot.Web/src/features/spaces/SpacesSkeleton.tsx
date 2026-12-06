@@ -1,3 +1,4 @@
+import { useTranslation } from "react-i18next";
 import { useDisplayPreference } from "@/lib/display-preferences";
 import { PageHeaderSkeleton } from "@/components/content/PageHeader";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -22,6 +23,7 @@ export function SpacesSkeleton({
   archived?: boolean;
   search?: string;
 }) {
+  const { t, ready } = useTranslation(undefined, { useSuspense: false });
   const [pageSize] = useDisplayPreference("directoryPageSize");
   if (!detail) {
     const params = new URLSearchParams(search);
@@ -33,7 +35,8 @@ export function SpacesSkeleton({
         inert
       >
         <PageHeaderSkeleton
-          eyebrow={false}
+          title={ready ? t("spacesTitle") : undefined}
+          description={ready ? t("spacesSub") : undefined}
           actions={<Skeleton className="spaces-create-skeleton" />}
         />
         <SpaceDirectoryFiltersSkeleton filters={filters} />
@@ -52,18 +55,17 @@ export function SpacesSkeleton({
     <div className="spaces-workbench spaces-page-skeleton" aria-hidden="true">
       <div className="space-browser">
         <div className="space-browser-main">
-          <div className="space-detail-navigation">
-            <Skeleton className="h-11 w-24" />
+          <div className="space-detail-header">
+            <div className="space-detail-navigation">
+              <Skeleton className="h-11 w-24" />
+            </div>
+            <SpaceDetailHeadingSkeleton />
           </div>
-          <SpaceDetailHeadingSkeleton />
           <div className="space-content-toolbar" aria-hidden="true">
             <Skeleton className="h-12 w-44" />
             <div className="space-content-actions">
               <Skeleton className="space-layout-switch h-11 w-24" />
-              <div className="space-toolbar-commands">
-                <Skeleton className="h-11 w-28" />
-                <Skeleton className="h-11 w-24" />
-              </div>
+              <Skeleton className="h-11 w-28" />
             </div>
           </div>
           {archived ? (

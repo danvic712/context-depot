@@ -1,34 +1,26 @@
 import type { ReactNode } from "react";
 import { Skeleton } from "@/components/ui/skeleton";
-import { cn } from "@/lib/utils";
 import "@/styles/page-elements.css";
 
+/** Renders a route title, supporting copy or metadata, and optional page actions. */
 export function PageHeader({
-  eyebrow,
   title,
   description,
   actions,
-  variant = "standard",
   children,
+  focusable = false,
 }: {
-  eyebrow?: ReactNode;
   title: string;
-  description: string;
+  description?: string;
   actions?: ReactNode;
-  variant?: "standard" | "welcome";
   children?: ReactNode;
+  focusable?: boolean;
 }) {
   return (
-    <header
-      className={cn(
-        "page-heading",
-        variant === "welcome" && "page-heading-welcome",
-      )}
-    >
+    <header className="page-heading">
       <div className="page-heading-copy">
-        {eyebrow && <div className="page-eyebrow">{eyebrow}</div>}
-        <h1>{title}</h1>
-        <p>{description}</p>
+        <h1 tabIndex={focusable ? -1 : undefined}>{title}</h1>
+        {description && <p>{description}</p>}
         {children}
       </div>
       {actions && <div className="page-heading-actions">{actions}</div>}
@@ -36,24 +28,27 @@ export function PageHeader({
   );
 }
 
+/** Reserves the shared heading geometry while a route loads. */
 export function PageHeaderSkeleton({
-  welcome = false,
+  title,
+  description,
   actions,
-  eyebrow = true,
 }: {
-  welcome?: boolean;
+  title?: string;
+  description?: string;
   actions?: ReactNode;
-  eyebrow?: boolean;
 }) {
   return (
-    <div
-      className={cn("page-heading", welcome && "page-heading-welcome")}
-      aria-hidden="true"
-    >
+    <div className="page-heading" aria-hidden="true">
       <div className="page-heading-copy">
-        {eyebrow && <Skeleton className="h-4 w-28" />}
-        <Skeleton className="page-title-skeleton" />
-        <Skeleton className="h-4 w-3/4" />
+        <div className="page-title-placeholder">
+          <span className="invisible">{title || "\u00a0"}</span>
+          <Skeleton as="span" className="page-title-skeleton" />
+        </div>
+        <p className="page-description-placeholder">
+          <span className="invisible">{description || "\u00a0"}</span>
+          <Skeleton as="span" className="page-description-skeleton" />
+        </p>
       </div>
       {actions && <div className="page-heading-actions">{actions}</div>}
     </div>

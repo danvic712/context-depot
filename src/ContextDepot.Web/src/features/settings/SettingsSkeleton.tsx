@@ -1,3 +1,4 @@
+import { useTranslation } from "react-i18next";
 import { PageHeaderSkeleton } from "@/components/content/PageHeader";
 import { Skeleton } from "@/components/ui/skeleton";
 import "@/styles/settings.css";
@@ -13,13 +14,19 @@ export function SettingsResourceSkeleton() {
 }
 
 export function SettingsSkeleton() {
+  const { t, ready } = useTranslation(undefined, { useSuspense: false });
   return (
     <div className="settings settings-page-skeleton" aria-hidden="true">
-      <PageHeaderSkeleton />
+      <PageHeaderSkeleton
+        title={ready ? t("settingsTitle") : undefined}
+        description={ready ? t("settingsSub") : undefined}
+      />
       <div className="settings-layout">
         <div className="section-nav">
           {Array.from({ length: 7 }, (_, i) => (
-            <Skeleton key={i} className="my-3 h-6 w-20 shrink-0" />
+            <span key={i} className="grid h-11 shrink-0 content-center">
+              <Skeleton as="span" className="h-6 w-20" />
+            </span>
           ))}
         </div>
         <div className="settings-stack">

@@ -139,7 +139,6 @@ export function SpaceDirectory({
           <ul
             key={initial ? "loading" : `${scopeKey}:${page}`}
             className="workspace-list"
-            data-loading={initial || undefined}
             onKeyDown={(event) => {
               if (event.altKey || event.ctrlKey || event.metaKey) return;
               const link = (

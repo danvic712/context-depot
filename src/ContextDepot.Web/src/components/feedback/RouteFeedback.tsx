@@ -5,6 +5,8 @@ import { SettingsSkeleton } from "@/features/settings/SettingsSkeleton";
 import { useTranslation } from "react-i18next";
 import { SidebarSkeleton } from "@/components/layout/Sidebar";
 import { Skeleton } from "@/components/ui/skeleton";
+import { PageHeaderSkeleton } from "@/components/content/PageHeader";
+import { routeLoadingLayout } from "@/lib/route-loading-layout";
 import { HomeSkeleton } from "@/features/home/HomeSkeleton";
 import { SearchPageSkeleton } from "@/features/knowledge/SearchSkeleton";
 import { KnowledgeReaderSkeleton } from "@/features/knowledge/KnowledgeReaderSkeleton";
@@ -47,14 +49,21 @@ function RouteSkeleton({
 
 /** Route-level placeholder for the activity workbench, mirroring its loaded geometry. */
 function ActivityRouteSkeleton() {
+  const { t, ready } = useTranslation("activity", {
+    keyPrefix: "page",
+    useSuspense: false,
+  });
   return (
     <section className="activity-route-skeleton">
-      <header className="page-heading" aria-hidden="true">
-        <hgroup className="page-heading-copy">
-          <Skeleton className="page-title-skeleton" />
-          <Skeleton className="h-3.5 w-64 max-w-full" />
-        </hgroup>
-      </header>
+      <PageHeaderSkeleton
+        title={ready ? t("title") : undefined}
+        description={ready ? t("description") : undefined}
+        actions={
+          <span className="grid h-11 content-center">
+            <Skeleton as="span" className="h-4 w-36" />
+          </span>
+        }
+      />
       <ActivityLedgerSkeleton label="" />
     </section>
   );
@@ -89,13 +98,11 @@ export function AppLoading({
   search?: string;
 }) {
   if (pathname === "/setup") return <SetupSkeleton />;
-  const home = pathname === "/";
-  const searchPage = pathname === "/search";
-  const spaces = pathname === "/spaces";
+  const layout = routeLoadingLayout(pathname);
   return (
     <div className="shell startup-loading" aria-busy="true">
       <SidebarSkeleton />
-      <div className={`frame${home ? " frame-home" : ""}`}>
+      <div className={`frame${layout === "home" ? " frame-home" : ""}`}>
         <div className="topbar" aria-hidden="true">
           <div className="brand-lockup">
             <Skeleton className="h-5 w-28" />
@@ -109,7 +116,7 @@ export function AppLoading({
           </div>
         </div>
         <main
-          className={`page${home ? " home" : searchPage ? " search" : spaces ? " spaces" : ""}`}
+          className={`page ${layout}`}
           role="status"
           aria-label="Loading / 加载中"
         >

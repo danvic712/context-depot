@@ -19,8 +19,8 @@
 }
 .setup-sidebar {
   position: sticky;
-  top: calc(var(--header-height) + 32px);
-  padding: 8px 0;
+  top: calc(var(--header-height) + var(--page-top-gap));
+  padding-block-end: 8px;
   min-width: 0;
 }
 .setup-eyebrow {
@@ -629,9 +629,6 @@
   }
 }
 @media (max-width: 800px) {
-  .setup-main {
-    padding-top: 24px;
-  }
   .setup-layout {
     grid-template-columns: minmax(0, 1fr);
     gap: 24px;
@@ -680,7 +677,7 @@
 }
 @media (max-width: 480px) {
   .setup-main {
-    padding: 20px var(--page-gutter) 40px;
+    padding-block-end: 40px;
   }
   .setup-content {
     padding: 24px 20px;

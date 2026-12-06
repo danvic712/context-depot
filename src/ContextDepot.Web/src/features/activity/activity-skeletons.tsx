@@ -39,11 +39,13 @@ export function ActivityLedgerSkeleton({ label }: { label: string }) {
       aria-hidden={label ? undefined : true}
       className="grid min-w-0 gap-3"
     >
-      <section aria-hidden="true" className="flex flex-wrap gap-2">
-        <Skeleton className="h-9 w-32 max-w-full" />
-        <Skeleton className="h-9 w-32 max-w-full" />
-        <Skeleton className="h-9 w-14" />
-        <Skeleton className="h-9 w-64 max-w-full" />
+      <section aria-hidden="true" className="activity-filter-row">
+        <Skeleton className="w-40 max-w-full" />
+        <Skeleton className="w-24" />
+        <Skeleton className="w-24" />
+        <Skeleton className="w-40 max-w-full" />
+        <Skeleton className="w-24" />
+        <Skeleton className="w-16" />
       </section>
       <RowsSkeleton />
     </section>

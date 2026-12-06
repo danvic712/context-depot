@@ -1,3 +1,4 @@
+import { PageHeaderSkeleton } from "@/components/content/PageHeader";
 import { Skeleton } from "@/components/ui/skeleton";
 import "@/styles/knowledge-reader.css";
 
@@ -68,10 +69,10 @@ export function KnowledgeReaderSkeleton({
     <section className="knowledge-reader" role="status" aria-label={label}>
       <div className="knowledge-reader-toolbar" aria-hidden="true">
         <Skeleton className="h-9 w-32" />
-        <Skeleton className="h-9 w-28" />
       </div>
+      <PageHeaderSkeleton actions={<Skeleton className="h-9 w-20" />} />
       <div className="knowledge-reader-document">
-        <KnowledgeContentSkeleton />
+        <KnowledgeContentSkeleton showHeading={false} />
       </div>
     </section>
   );

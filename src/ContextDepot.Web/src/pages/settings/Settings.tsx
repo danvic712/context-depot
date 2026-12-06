@@ -160,8 +160,8 @@ export function Settings() {
   }, [active]);
   return (
     <div className="settings-layout">
+      <PageHeader title={t("settingsTitle")} description={t("settingsSub")} />
       <div className="settings-sidebar">
-        <PageHeader title={t("settingsTitle")} description={t("settingsSub")} />
         <nav ref={navRef} className="section-nav" aria-label={t("settings")}>
           <span className="settings-nav-indicator" aria-hidden="true" />
           {sections.map(([id, label, Icon]) => (

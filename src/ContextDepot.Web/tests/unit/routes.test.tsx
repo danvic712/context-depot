@@ -180,7 +180,12 @@ describe("Home collection states", () => {
         expect(html.match(/space-card-skeleton/g)).toHaveLength(4);
         expect(html).not.toContain("Create your first space");
         expect(html).not.toContain("Start with your first piece of knowledge.");
-        expect(html).not.toContain("Continue with the knowledge you’ve saved.");
+        expect(html).not.toContain(
+          "<h1>Continue with the knowledge you’ve saved.</h1>",
+        );
+        expect(html).toContain(
+          '<span class="invisible">Continue with the knowledge you’ve saved.</span>',
+        );
         expect(html).not.toContain("home-create-tile");
         expect(html).toContain('role="search"');
       } finally {
@@ -381,7 +386,7 @@ describe("Sidebar navigation", () => {
     }
   });
 
-  test("pending navigation shows feedback without rendering old page content", async () => {
+  test("pending navigation keeps the current page and exposes busy feedback immediately", async () => {
     await english();
     let release!: () => void;
     const deferred = new Promise<void>((resolve) => {
@@ -410,8 +415,8 @@ describe("Sidebar navigation", () => {
       expect(selected(html, "/settings")).toBe(false);
       expect(menu(html)).toContain('role="status"');
       expect(html).toContain('aria-busy="true"');
-      expect(html).toContain('data-slot="skeleton"');
-      expect(html).not.toContain('class="search-workbench"');
+      expect(html).toContain('class="search-workbench"');
+      expect(html).not.toContain("settings-page-skeleton");
       release();
       await navigation;
       const loaded = renderToStaticMarkup(<RouterProvider router={router} />);
@@ -503,7 +508,7 @@ describe("Sidebar navigation", () => {
     expect(html).not.toContain("<button");
   });
 
-  test("navigation to Search uses its layout while the destination loads", async () => {
+  test("navigation to Search does not replace the home layout immediately", async () => {
     await english();
     let release!: () => void;
     const deferred = new Promise<null>((resolve) => {
@@ -522,10 +527,9 @@ describe("Sidebar navigation", () => {
       await ready(router);
       const navigation = router.navigate("/search?q=notes");
       const html = renderToStaticMarkup(<RouterProvider router={router} />);
-      expect(html).toContain('class="page search"');
-      expect(html).toContain("search-page-skeleton");
-      expect(html).toContain('aria-label="Loading"');
-      expect(html).not.toContain("home-dashboard");
+      expect(html).toContain('class="page home"');
+      expect(html).toContain("home-dashboard");
+      expect(html).not.toContain("search-page-skeleton");
       release();
       await navigation;
       const loaded = renderToStaticMarkup(<RouterProvider router={router} />);
@@ -537,7 +541,7 @@ describe("Sidebar navigation", () => {
     }
   });
 
-  test("navigation to home uses the home skeleton before the destination loads", async () => {
+  test("navigation to home keeps the Search layout until the initial delay elapses", async () => {
     await english();
     let release!: () => void;
     const deferred = new Promise<null>((resolve) => {
@@ -556,10 +560,9 @@ describe("Sidebar navigation", () => {
       await ready(router);
       const navigation = router.navigate("/");
       const html = renderToStaticMarkup(<RouterProvider router={router} />);
-      expect(html).toContain('class="page home"');
-      expect(html).toContain('class="home-skeleton"');
-      expect(html).toContain('aria-label="Loading"');
-      expect(html).not.toContain("Working notes.md");
+      expect(html).toContain('class="page search"');
+      expect(html).toContain('class="search-workbench"');
+      expect(html).not.toContain('class="home-skeleton"');
       release();
       await navigation;
       const loaded = renderToStaticMarkup(<RouterProvider router={router} />);

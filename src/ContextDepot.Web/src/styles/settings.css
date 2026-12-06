@@ -1,30 +1,21 @@
 .page.settings {
-  padding-top: 1.5rem;
   --settings-gap: 1.25rem;
 }
 .settings-sidebar {
   position: sticky;
-  top: calc(var(--header-height) + 1.5rem);
-  max-height: calc(100dvh - var(--header-height) - 3rem);
+  top: calc(var(--header-height) + var(--page-top-gap));
+  max-height: calc(100dvh - var(--header-height) - var(--page-top-gap) - 1.5rem);
   overflow-y: auto;
   scrollbar-width: thin;
-}
-.settings-sidebar .page-heading {
-  padding: 0 0 1.25rem;
-}
-.settings-sidebar .page-heading h1 {
-  margin: 0 0 0.5rem;
-  font-size: 1.75rem;
-}
-.settings-sidebar .page-heading p {
-  font-size: 0.8125rem;
-  line-height: 1.7;
 }
 .settings-layout {
   display: grid;
   grid-template-columns: 11.5rem minmax(0, 1fr);
   align-items: start;
-  gap: var(--space-8);
+  column-gap: var(--space-8);
+}
+.settings-layout > .page-heading {
+  grid-column: 1 / -1;
 }
 .settings .section-nav {
   position: relative;
@@ -104,7 +95,7 @@
   gap: var(--settings-gap);
 }
 .settings .settings-section {
-  scroll-margin-top: calc(var(--header-height) + 24px);
+  scroll-margin-top: calc(var(--header-height) + var(--page-top-gap));
   padding: 1.5rem;
   min-width: 0;
   border: 1px solid var(--border);
@@ -998,7 +989,7 @@
 @media (max-width: 1100px) {
   .settings-layout {
     grid-template-columns: 10.5rem minmax(0, 1fr);
-    gap: var(--space-6);
+    column-gap: var(--space-6);
   }
   .settings-storage-grid {
     grid-template-columns: 1fr;
@@ -1045,9 +1036,6 @@
   }
 }
 @media (max-width: 740px) {
-  .settings-sidebar .page-heading {
-    padding-block: 0.25rem 1rem;
-  }
   .settings .settings-section {
     padding: 1.25rem;
   }

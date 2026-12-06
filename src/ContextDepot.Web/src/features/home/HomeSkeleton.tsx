@@ -1,3 +1,4 @@
+import { useTranslation } from "react-i18next";
 import { PageHeaderSkeleton } from "@/components/content/PageHeader";
 import { WorkspaceCardSkeleton } from "@/features/spaces/WorkspaceCard";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -57,7 +58,13 @@ function GuideSkeleton() {
 }
 
 export function HomeHeroSkeleton() {
-  return <PageHeaderSkeleton welcome />;
+  const { t, ready } = useTranslation(undefined, { useSuspense: false });
+  return (
+    <PageHeaderSkeleton
+      title={ready ? t("hero") : undefined}
+      description={ready ? t("heroSub") : undefined}
+    />
+  );
 }
 
 export function HomeSkeleton() {
