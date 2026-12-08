@@ -18,6 +18,10 @@ pi install npm:@danvic712/pi-context-depot@latest
 
 如需固定版本，将 `@latest` 换成已发布的版本号。如果之前使用的是本地扩展，先移除 Pi 的文件入口或 ThinkRail 的目录入口，再安装 npm 包。若曾单独安装 ContextDepot Skill，宿主中保留一份即可。
 
+### 活动来源
+
+支持来源头的新版本会为扩展独立发送的后台 `session_capture` 自动标注 `pi` 或 `thinkrail`；已声明的 `X-ContextDepot-Agent` 优先。此头与 `session_capture.agent` 无关。扩展不接管普通 MCP 工具调用；要标注普通调用，请使用[宿主连接配置指引](../../README.zh-CN.md#复制提示词让-pi-或-thinkrail-配置)。两个宿主共用一个连接条目时，不要写死其中一个宿主的标签来区分它们。
+
 ### 自动启用
 
 如果 Pi 或 ThinkRail 已配置 ContextDepot MCP，宿主加载扩展后即可自动捕获。扩展从宿主用户级 `mcp.json` 中识别唯一启用了 `X-ContextDepot-Key` 请求头的连接，并复用它的地址和请求头。连接别名可自定义，无需另建配置文件或维护项目列表。ContextDepot 服务端需启用会话记忆，访问密钥需获得目标 Workspace 授权。
@@ -50,6 +54,10 @@ pi install npm:@danvic712/pi-context-depot@latest
 In ThinkRail, open **Settings → Extensions & skills → Install package…**, enter `npm:@danvic712/pi-context-depot@latest`, then enable **ContextDepot Session Memory**.
 
 To pin either installation, replace `@latest` with a published version. If you previously used a local build, remove its Pi file entry or ThinkRail directory entry before installing. The package already includes the ContextDepot Skill. If you installed that Skill separately, keep one copy in the host.
+
+### Activity source
+
+In a release that includes source-header support, the extension labels its own background `session_capture` requests `pi` or `thinkrail`. An existing `X-ContextDepot-Agent` header takes precedence; this header is independent of `session_capture.agent`. The extension does not control ordinary MCP tool calls. Follow the [host connection instructions](../../README.md#copy-the-pi-or-thinkrail-setup-prompt) to label those calls. A single connection entry shared by both hosts cannot use one fixed label to distinguish them.
 
 ### Automatic activation
 

@@ -94,7 +94,9 @@ docker run -d \
 
 ## 3. 连接你的助手
 
-如需自动捕获，请[按宿主选择会话记忆配置](#可选启用会话记忆)。Codex 用户也可以[复制配置提示词](#复制提示词让-codex-配置)，配置 MCP 和 Hook。
+如需自动捕获，请[按宿主选择会话记忆配置](#可选启用会话记忆)。也可以让本机助手配置连接：使用 [Codex 提示词](#复制提示词让-codex-配置)或 [Pi 与 ThinkRail 提示词](#复制提示词让-pi-或-thinkrail-配置)。
+
+活动追踪通过 `X-ContextDepot-Agent` 显示 MCP 请求的实际发送方，例如 `codex`、`pi` 或 `thinkrail`。它不识别模型，也不授予权限；缺失或无效时显示「未知」。Pi 与 ThinkRail 扩展的后台捕获和普通 MCP 调用分开发送。
 
 在客户端的 MCP 设置中选择 **Streamable HTTP**，填写：
 
@@ -186,7 +188,10 @@ MCP 地址：自动识别（首次连接请替换为实际的 https://你的服�
    context-depot。缺少密钥来源时，添加以下单行 TOML 配置：
    env_http_headers = { "X-ContextDepot-Key" = "CONTEXTDEPOT_MCP_TOKEN" }
    如需补密钥，告诉我如何让 Codex 进程读取该环境变量，或在私有的用户 config.toml
-   用 http_headers 设置该请求头。保留其他 MCP 设置。
+   用 http_headers 设置该请求头。在同一连接的 http_headers 和 env_http_headers
+   中忽略大小写检查 X-ContextDepot-Agent；仅在两处都未声明时，把
+   "X-ContextDepot-Agent" = "codex" 合并到 http_headers。保留已有值（包括空值）、
+   密钥来源和其他设置。不要重复定义 http_headers，也不要将活动来源头写入 Hook 参数。
 3. 选择“仅连接 MCP”时跳过 Hook 安装。否则直接从 GitHub 读取 JSON 模板：
    https://raw.githubusercontent.com/danvic712/context-depot/main/scripts/codex/hooks.example.json
    将 UserPromptSubmit 和 Stop 合并到所选范围的 hooks.json。当前项目使用
@@ -195,7 +200,8 @@ MCP 地址：自动识别（首次连接请替换为实际的 https://你的服�
    跳过已有的相同规则。发现旧 Hook 会重复抓取、连接或 Hook 被禁用，或配置无法解析时，
    告诉我具体冲突，由我决定如何处理。
 4. 校验 TOML 和 JSON、适用的 Hook 及其服务器名和范围。报告实际改动路径、
-   密钥配置状态和 MCP 连接是否已验证。提示我重启 Codex 以加载配置。若安装了 Hook，
+   密钥配置状态和 MCP 连接是否已验证。说明活动来源已补写还是沿用，不输出配置值。
+   提示我重启 Codex 以加载配置。若安装了 Hook，
    让我到桌面端“设置 → Hooks”或 CLI 的 /hooks 审查并信任规则。
    按实际验证结果报告 Hook 信任和抓取状态。
 ```
@@ -210,9 +216,12 @@ MCP 地址：自动识别（首次连接请替换为实际的 https://你的服�
 [mcp_servers.context-depot]
 url = "https://context-depot.example.com/mcp"
 env_http_headers = { "X-ContextDepot-Key" = "CONTEXTDEPOT_MCP_TOKEN" }
+
+[mcp_servers.context-depot.http_headers]
+"X-ContextDepot-Agent" = "codex"
 ```
 
-也可在私有的用户 `config.toml` 中用 `http_headers = { "X-ContextDepot-Key" = "<YOUR_ACCESS_KEY>" }` 替换 `env_http_headers` 这一行。在本机编辑密钥，避免把它放进聊天、项目配置或 Hook 文件。
+如需在私有的用户 `config.toml` 保存密钥，删除 `env_http_headers`，并在现有 `http_headers` 表内加入 `"X-ContextDepot-Key" = "<YOUR_ACCESS_KEY>"`。在本机编辑密钥，不放进聊天、项目配置或 Hook 文件。有现成连接时请合并，勿重复建表。普通调用和复用该连接的原生 Hook 共用活动来源头；它与 Hook 的 `agent` 参数无关。
 
 将 [GitHub 上的 Hook 模板](https://github.com/danvic712/context-depot/blob/main/scripts/codex/hooks.example.json) 中的两条规则合并到选定的 `hooks.json`。两处 `server` 要与实际连接名一致，例如有的配置使用 `context_depot`。
 
@@ -246,6 +255,35 @@ env_http_headers = { "X-ContextDepot-Key" = "CONTEXTDEPOT_MCP_TOKEN" }
 需要固定版本时，将 `@latest` 换成已发布的具体版本。
 
 宿主加载扩展后，只要已有唯一启用且提供 `session_capture` 的 ContextDepot MCP 连接，就会自动捕获合格回合。ContextDepot 自动为每个回合路由 Workspace。[查看连接要求和停用方式](extensions/pi/README.md#自动启用)。
+
+支持自动来源头的版本会给后台捕获请求默认标注 `pi` 或 `thinkrail`，已有显式来源优先。普通工具调用需单独标注宿主连接：
+
+#### 复制提示词让 Pi 或 ThinkRail 配置
+
+在需要配置的宿主所在机器打开本地聊天，替换两处占位项后粘贴。此步骤配置普通 MCP 调用，不会安装扩展或开启会话记忆。
+
+```text
+请在这台机器配置 ContextDepot MCP 连接。
+实际发送请求的宿主：<Pi 或 ThinkRail>
+ContextDepot 地址：<已有连接或实际的 https://你的服务地址/mcp>
+
+1. 确认所选宿主的生效 MCP 配置（包括可信项目的覆盖项）和 ContextDepot 地址。
+   不要只按连接别名判断。宿主、地址、生效条目或是否共享不明确时，先询问我。
+   不要输出密钥。
+2. 复用匹配的连接和密钥来源。首次连接时，在该宿主的用户级 mcp.json 添加
+   Streamable HTTP 条目，使用我提供的地址，并让 X-ContextDepot-Key 请求头引用
+   ${CONTEXTDEPOT_MCP_TOKEN}。告诉我如何让宿主进程读取该变量，不要在聊天中索要
+   密钥。不要更改审批、启用状态、工具公开范围或其他服务器。
+3. 仅在连接条目由所选宿主独用，而且 headers 未声明 X-ContextDepot-Agent
+   （忽略大小写）时，补写该头：独立 Pi 用 pi，ThinkRail 用 thinkrail。即使模型
+   是 Codex，只要 MCP 请求由 ThinkRail 发送，就用 thinkrail。保留已有显式值，
+   包括空值。若两个宿主共用同一条目，不要写固定来源；告诉我区分普通调用需要
+   隔离的配置。
+4. 校验 JSON，只报告改动范围和仍需审批或验证的事项。告诉我如何重载连接、
+   发起一次只读调用，并在启用活动采集时通过 ContextDepot 的活动追踪确认来源。
+```
+
+#### 验证捕获
 
 要验证捕获，可完成一轮包含明确项目决策的对话，等待后台处理后检查对应 Workspace。若有收据 ID，可通过同一连接调用 `session_capture_status`。`accepted` 表示已入队。
 

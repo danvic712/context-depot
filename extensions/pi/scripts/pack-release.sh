@@ -21,7 +21,10 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 
 const [packPath, manifestPath] = process.argv.slice(2);
-const [archive] = JSON.parse(readFileSync(packPath, 'utf8'));
+const packed = JSON.parse(readFileSync(packPath, 'utf8'));
+const archives = Array.isArray(packed) ? packed : Object.values(packed);
+if (archives.length !== 1) throw new Error('Expected one npm pack archive');
+const [archive] = archives;
 const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
 const files = new Set(archive.files.map(({ path }) => path));
 const entries = [
