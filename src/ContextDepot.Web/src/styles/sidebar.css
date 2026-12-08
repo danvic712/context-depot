@@ -213,7 +213,7 @@
     top: auto;
     bottom: 0;
     width: 100%;
-    height: calc(64px + env(safe-area-inset-bottom, 0px));
+    height: calc(var(--mobile-nav-height) + env(safe-area-inset-bottom, 0px));
     padding: 5px 7px calc(5px + env(safe-area-inset-bottom, 0px));
     overflow: visible;
     flex-direction: row;

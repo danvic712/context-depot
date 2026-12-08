@@ -354,12 +354,13 @@ kbd {
     --header-height: 56px;
     --page-top-gap: var(--space-5);
     --page-gutter: 20px;
+    --mobile-nav-height: 64px;
     --control-height: var(--target-min);
     --control-height-sm: var(--target-min);
   }
   .shell {
     display: block;
-    padding-bottom: calc(67px + env(safe-area-inset-bottom, 0px));
+    padding-bottom: calc(var(--mobile-nav-height) + 3px + env(safe-area-inset-bottom, 0px));
   }
   .page {
     padding-inline: var(--page-gutter);
