@@ -50,7 +50,10 @@ export function CallDeliveries({
         onRetry={retry}
       />
     ) : (
-      <ActivityDeliveriesSkeleton label={t("detail.loadingDeliveries")} />
+      <ActivityDeliveriesSkeleton
+        label={t("detail.loadingDeliveries")}
+        inline={inline}
+      />
     );
   }
 
@@ -76,10 +79,7 @@ export function CallDeliveries({
           {shown.items.map((delivery) => {
             const { title, workspace } = delivery.knowledge;
             return (
-              <li
-                key={activityEventKey(delivery)}
-                className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 py-2 [overflow-wrap:anywhere]"
-              >
+              <li key={activityEventKey(delivery)}>
                 <section className="grid min-w-0 gap-0.5">
                   <p className="font-medium">
                     {title || t("detail.missingKnowledge")}

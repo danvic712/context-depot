@@ -19,6 +19,7 @@ import { Switch } from "@/components/ui/switch";
 import { requestFailure, type RequestFailure } from "@/lib/request-failure";
 import { SettingsSection } from "@/pages/settings/SettingsSection";
 import { SettingsConflictRecovery } from "./SettingsConflictRecovery";
+import { SettingsBodySkeleton } from "./SettingsBodySkeleton";
 import { SettingsResourceState } from "./SettingsResourceState";
 import {
   getTelemetrySettings,
@@ -41,7 +42,11 @@ export function TelemetrySettings() {
       detail={t("settingsTelemetryWhy")}
       icon={RadioTowerIcon}
     >
-      <SettingsResourceState resource={resource} onRetry={resource.refresh} />
+      <SettingsResourceState
+        resource={resource}
+        onRetry={resource.refresh}
+        placeholder={<SettingsBodySkeleton section="telemetry" />}
+      />
       {!resource.pending && !resource.error && resource.data && (
         <TelemetryForm initial={resource.data} onReload={resource.refresh} />
       )}

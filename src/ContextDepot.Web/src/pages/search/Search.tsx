@@ -13,7 +13,14 @@ export function Search() {
   return (
     <div
       className="search-workbench"
-      data-reading={page.reading || undefined}
+      data-reading={
+        page.reading ||
+        (page.params.get("read") === "1" &&
+          page.resource.pending &&
+          !page.resource.data &&
+          !page.resource.error) ||
+        undefined
+      }
       data-list-only={
         (!page.hits.length && !page.resource.pending) || undefined
       }

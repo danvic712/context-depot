@@ -11,7 +11,7 @@ import {
   EmptyDescription,
 } from "@/components/ui/empty";
 import { WorkspaceRow } from "./WorkspaceRow";
-import { SpaceListSkeleton } from "./SpaceDirectory";
+import { SpaceChildrenSkeleton } from "./SpaceChildrenSkeleton";
 import {
   SpaceDirectoryFooter,
   WorkspaceListPanel,
@@ -22,9 +22,11 @@ import type { SpaceDirectory } from "./spaces-api";
 
 export function SpaceChildren({
   spaceId,
+  totalCount,
   seed,
 }: {
   spaceId: string;
+  totalCount?: number;
   seed?: SpacePageSeed<SpaceDirectory>;
 }) {
   const { t } = useTranslation();
@@ -59,22 +61,27 @@ export function SpaceChildren({
         />
       )}
       {!data && pending && (
-        <span className="sr-only" role="status">
-          {t("loading")}
-        </span>
+        <>
+          <span className="sr-only" role="status">
+            {t("loading")}
+          </span>
+          <SpaceChildrenSkeleton
+            page={page}
+            totalCount={error ? undefined : totalCount}
+          />
+        </>
       )}
-      {data?.items.length || (!data && pending) ? (
+      {!!data?.items.length && (
         <WorkspaceListPanel>
           <ul className="workspace-list">
-            {!data && <SpaceListSkeleton count={3} />}
-            {data?.items.map((space) => (
+            {data.items.map((space) => (
               <li key={space.id}>
                 <WorkspaceRow space={space} />
               </li>
             ))}
           </ul>
         </WorkspaceListPanel>
-      ) : null}
+      )}
       {data?.totalCount === 0 && !pending && !error && (
         <Empty className="spaces-empty space-children-empty">
           <EmptyHeader>

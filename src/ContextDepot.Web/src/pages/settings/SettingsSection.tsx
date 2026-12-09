@@ -8,6 +8,7 @@ export function SettingsSection({
   detail,
   icon: Icon,
   visual,
+  placeholder,
   action,
   children,
 }: {
@@ -16,6 +17,7 @@ export function SettingsSection({
   detail: string;
   icon?: LucideIcon;
   visual?: ReactNode;
+  placeholder?: boolean;
   action?: ReactNode;
   children: ReactNode;
 }) {
@@ -33,8 +35,20 @@ export function SettingsSection({
           </span>
         )}
         <div className="settings-section-heading">
-          <h2 id={`${id}-title`}>{title}</h2>
-          <p id={`${id}-description`}>{detail}</p>
+          <h2 id={`${id}-title`}>
+            {placeholder ? (
+              <span className="settings-placeholder-text">{title}</span>
+            ) : (
+              title
+            )}
+          </h2>
+          <p id={`${id}-description`}>
+            {placeholder ? (
+              <span className="settings-placeholder-text">{detail}</span>
+            ) : (
+              detail
+            )}
+          </p>
         </div>
         {action && <div className="settings-section-action">{action}</div>}
       </div>

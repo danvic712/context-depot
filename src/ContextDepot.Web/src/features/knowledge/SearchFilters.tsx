@@ -26,7 +26,7 @@ import { RequestFeedback } from "@/components/feedback/RequestFeedback";
 import { Badge } from "@/components/ui/badge";
 import { Separator } from "@/components/ui/separator";
 import { useDisclosureMotion } from "@/hooks/use-disclosure-motion";
-import { Skeleton } from "@/components/ui/skeleton";
+import { SearchWorkspaceSkeleton } from "./SearchSkeleton";
 import {
   InputGroup,
   InputGroupAddon,
@@ -346,14 +346,7 @@ export function SearchFilters({
                   </p>
                 )}
                 {pending && !spaces && (
-                  <div
-                    className="search-workspace-loading"
-                    role="status"
-                    aria-label={t("loading")}
-                  >
-                    <Skeleton className="h-8 w-full" />
-                    <Skeleton className="h-8 w-4/5" />
-                  </div>
+                  <SearchWorkspaceSkeleton label={t("loading")} />
                 )}
               </Field>
             </FieldGroup>

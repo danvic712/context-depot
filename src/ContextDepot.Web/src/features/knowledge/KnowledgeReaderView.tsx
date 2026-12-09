@@ -82,8 +82,13 @@ export function KnowledgeReaderView({
           onRefresh={onRetry}
           iconOnly={!panel}
         />
-      ) : panel && onDeleted ? (
-        <span className="reader-delete-placeholder" aria-hidden="true" />
+      ) : loading && onDeleted ? (
+        <span
+          className={
+            panel ? "reader-delete-placeholder" : "reader-icon-skeleton"
+          }
+          aria-hidden="true"
+        />
       ) : null}
     </>
   );
@@ -105,7 +110,7 @@ export function KnowledgeReaderView({
     />
   ) : (
     <div role="status" aria-label={t("loading")}>
-      <KnowledgeContentSkeleton showHeading={false} />
+      <KnowledgeContentSkeleton showHeading={false} document={!panel} />
     </div>
   );
   if (panel)
@@ -201,9 +206,11 @@ export function KnowledgeReaderView({
         {navigation}
       </div>
       <PageHeader title={panelTitle ?? readerLabel} actions={actions} focusable>
-        {!resource.error && resource.data && (
+        {!resource.error && resource.data ? (
           <KnowledgeMetadata detail={resource.data} showType />
-        )}
+        ) : loading ? (
+          <KnowledgeReaderMetadataSkeleton />
+        ) : null}
       </PageHeader>
       <article className="knowledge-reader-document">
         <div

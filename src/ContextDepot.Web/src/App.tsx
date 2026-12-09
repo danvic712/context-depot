@@ -26,7 +26,7 @@ import type { Lang } from "@/lib/i18n";
 import { useAppearanceSettings } from "./hooks/use-appearance-settings";
 import { RequestFeedback } from "./components/feedback/RequestFeedback";
 import { AppShell } from "./components/layout/AppShell";
-import { RouteLoading } from "./components/feedback/RouteFeedback";
+import { AppLoading, RouteLoading } from "./components/feedback/RouteFeedback";
 import { routeLoadingLayout } from "@/lib/route-loading-layout";
 import type { AppContext, PageHandle } from "./hooks/use-app-context";
 import { normalizeKnowledgeParams } from "./features/knowledge/query-params";
@@ -218,11 +218,21 @@ export default function App() {
         compact
       />
     );
+  if (loadingDestination?.pathname === "/setup")
+    return <AppLoading pathname="/setup" />;
   if (gate?.error || page === "setup") {
     return (
       <>
         <ScrollRestoration />
-        <SetupFrame preferences={context} feedback={appearanceFeedback}>
+        <SetupFrame
+          preferences={context}
+          feedback={appearanceFeedback}
+          skipEnter={
+            page === "setup" &&
+            (location.key === "default" ||
+              visibleDestination?.key === location.key)
+          }
+        >
           {gate?.error ? (
             <StartupError
               title={t("setupCheckError")}

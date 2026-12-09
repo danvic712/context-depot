@@ -129,6 +129,10 @@ export function SidebarSkeleton() {
           </div>
         ))}
       </div>
+      <div className="rail-status">
+        <Skeleton className="size-1.5 rounded-full" />
+        <Skeleton className="h-3 w-10" />
+      </div>
     </aside>
   );
 }

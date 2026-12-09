@@ -3,7 +3,10 @@ import { Link, useLocation, useNavigate } from "react-router";
 import { useTranslation } from "react-i18next";
 import { PageHeader } from "@/components/content/PageHeader";
 import { RequestFeedback } from "@/components/feedback/RequestFeedback";
-import { ActivityLedgerSkeleton } from "@/features/activity/activity-skeletons";
+import {
+  ActivityAvailabilityStatusSkeleton,
+  ActivityLedgerSkeleton,
+} from "@/features/activity/activity-skeletons";
 import { useRequestResource } from "@/hooks/use-request-resource";
 import { getActivityAvailability } from "@/features/activity/activity-api";
 import {
@@ -21,7 +24,6 @@ import {
   recentActivityDates,
   type ActivityQuery,
 } from "@/features/activity/activity-query";
-import "@/styles/activity.css";
 
 type ActivityNavigationState = {
   activityQuery?: unknown;
@@ -137,14 +139,16 @@ export default function Activity() {
             className="activity-collect"
             data-active={metadata?.collectionEnabled}
           >
-            {metadata && (
+            {metadata ? (
               <>
                 <span className="activity-collect-dot" aria-hidden="true" />
                 <span>
                   {t(metadata.collectionEnabled ? "enabled" : "disabled")}
                 </span>
               </>
-            )}
+            ) : availability.pending && !availability.error ? (
+              <ActivityAvailabilityStatusSkeleton />
+            ) : null}
             <span ref={setCoverageTarget} className="activity-coverage-slot" />
             <Link to="/settings#activity-records">{t("settings")}</Link>
           </p>

@@ -1,10 +1,12 @@
-.page.settings {
+.settings-layout {
   --settings-gap: 1.25rem;
 }
 .settings-sidebar {
   position: sticky;
   top: calc(var(--header-height) + var(--page-top-gap));
-  max-height: calc(100dvh - var(--header-height) - var(--page-top-gap) - 1.5rem);
+  max-height: calc(
+    100dvh - var(--header-height) - var(--page-top-gap) - 1.5rem
+  );
   overflow-y: auto;
   scrollbar-width: thin;
 }
@@ -25,7 +27,7 @@
   margin: 0;
   padding: 0;
 }
-.settings .section-nav a {
+.settings .section-nav .settings-nav-item {
   position: relative;
   display: flex;
   align-items: center;
@@ -296,7 +298,7 @@
   white-space: nowrap;
   text-decoration: none;
 }
-.settings-loading {
+.settings-generic-loading {
   display: grid;
   gap: var(--space-3);
   padding: 8px 0 20px;
@@ -1026,7 +1028,7 @@
   .settings .section-nav .settings-nav-chevron {
     display: none;
   }
-  .settings .section-nav a {
+  .settings .section-nav .settings-nav-item {
     padding: 10px 12px;
     gap: var(--space-2);
     flex: none;
@@ -1628,4 +1630,46 @@
     margin: 0 0 0 44px;
     width: calc(100% - 44px);
   }
+}
+
+/* Keep translated text in flow so the loading labels wrap as the real labels do. */
+.settings-placeholder-text {
+  color: transparent;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+  border-radius: var(--radius-compact);
+}
+.settings .settings-nav-item[data-placeholder]:first-child {
+  font-weight: 600;
+}
+.settings .settings-nav-item[data-placeholder] > svg,
+[data-settings-placeholder] .settings-save-status > svg {
+  visibility: hidden;
+}
+[data-settings-placeholder] .settings-theme-options .theme-preview {
+  background: color-mix(in oklab, var(--border) 64%, var(--surface));
+  border-color: transparent;
+}
+[data-settings-placeholder] .theme-preview > span {
+  visibility: hidden;
+}
+[data-settings-placeholder] .theme-option-label > span,
+[data-settings-placeholder] .settings-language-options button {
+  color: transparent;
+}
+[data-settings-placeholder] .theme-option-label > span {
+  border-radius: var(--radius-compact);
+  background: color-mix(in oklab, var(--border) 64%, var(--surface));
+}
+[data-settings-placeholder] .theme-option-label > svg {
+  visibility: hidden;
+}
+[data-settings-placeholder] .settings-language-options button {
+  background: var(--subtle);
+}
+.settings-overview-status {
+  display: inline-flex;
+  align-items: center;
+  min-height: 1.75rem;
+  flex: none;
 }

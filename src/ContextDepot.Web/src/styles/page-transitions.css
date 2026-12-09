@@ -1,5 +1,5 @@
 @media (prefers-reduced-motion: no-preference) {
-  .setup-ready .setup-layout,
+  .setup-ready:not([data-skip-enter]) .setup-layout,
   .frame > .page > .route-content:not([data-skip-enter]),
   .page > .page-state {
     animation: page-enter 140ms ease-out;

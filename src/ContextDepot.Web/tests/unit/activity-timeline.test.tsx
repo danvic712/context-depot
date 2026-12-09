@@ -90,7 +90,14 @@ test("ActivityCallsSkeleton mirrors call rows and announces loading", () => {
     <ActivityCallsSkeleton label="Loading calls" />,
   );
   expect(markup).toContain('role="status" aria-label="Loading calls"');
-  expect(markup.match(/class="activity-skeleton-operation"/g)).toHaveLength(3);
+  const document = new Window().document;
+  document.body.innerHTML = markup;
+  const surface = document.querySelector(".activity-record-surface");
+  expect(
+    surface?.querySelectorAll(".activity-day-items > .activity-trace-entry"),
+  ).toHaveLength(3);
+  expect(surface?.querySelector(".activity-day-tile")).not.toBeNull();
+  expect(surface?.querySelector(".activity-list-pagination")).not.toBeNull();
 });
 
 async function withActivity(

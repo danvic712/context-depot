@@ -110,6 +110,16 @@
     color var(--motion-fast) ease;
 }
 
+.top-controls .header-search-skeleton {
+  width: 8.5rem;
+}
+
+@media (max-width: 800px) {
+  .top-controls .header-search-skeleton {
+    width: 6rem;
+  }
+}
+
 @media (max-width: 900px) {
   .brand-lockup small,
   .brand-lockup .brand-divider {

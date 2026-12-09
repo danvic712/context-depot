@@ -1,5 +1,8 @@
 import { PageHeaderSkeleton } from "@/components/content/PageHeader";
 import { Skeleton } from "@/components/ui/skeleton";
+import { SheetFooter, SheetHeader } from "@/components/ui/sheet";
+import { Separator } from "@/components/ui/separator";
+import "@/styles/markdown-body.css";
 import "@/styles/knowledge-reader.css";
 
 export function KnowledgeReaderTitleSkeleton() {
@@ -22,8 +25,10 @@ export function KnowledgeReaderMetadataSkeleton() {
 
 export function KnowledgeContentSkeleton({
   showHeading = true,
+  document = false,
 }: {
   showHeading?: boolean;
+  document?: boolean;
 }) {
   return (
     <div className="knowledge-content-skeleton" aria-hidden="true">
@@ -36,7 +41,11 @@ export function KnowledgeContentSkeleton({
       )}
       <div
         className={
-          showHeading ? "reader-body-skeleton" : "reader-body-placeholder"
+          showHeading
+            ? "reader-body-skeleton"
+            : document
+              ? "reader-body-placeholder markdown-body"
+              : "reader-body-placeholder"
         }
       >
         <Skeleton className="reader-section-skeleton" />
@@ -68,12 +77,59 @@ export function KnowledgeReaderSkeleton({
   return (
     <section className="knowledge-reader" role="status" aria-label={label}>
       <div className="knowledge-reader-toolbar" aria-hidden="true">
-        <Skeleton className="h-9 w-32" />
+        <Skeleton className="reader-back-skeleton" />
       </div>
-      <PageHeaderSkeleton actions={<Skeleton className="h-9 w-20" />} />
-      <div className="knowledge-reader-document">
-        <KnowledgeContentSkeleton showHeading={false} />
-      </div>
+      <PageHeaderSkeleton actions={<KnowledgeReaderActionSkeletons />}>
+        <KnowledgeReaderMetadataSkeleton />
+      </PageHeaderSkeleton>
+      <article className="knowledge-reader-document">
+        <KnowledgeContentSkeleton showHeading={false} document />
+      </article>
     </section>
+  );
+}
+
+/** Reserves the icon-only copy and delete slots of the standalone reader. */
+export function KnowledgeReaderActionSkeletons() {
+  return (
+    <>
+      <Skeleton as="span" className="reader-icon-skeleton" />
+      <Skeleton as="span" className="reader-icon-skeleton" />
+    </>
+  );
+}
+
+/** Mirrors the visible drawer and its backdrop without creating an interactive modal. */
+export function KnowledgeReaderPanelSkeleton() {
+  return (
+    <>
+      <span className="knowledge-reader-loading-overlay" aria-hidden="true" />
+      <aside
+        className="knowledge-reader-sheet knowledge-reader-loading-sheet"
+        aria-hidden="true"
+      >
+        <section className="knowledge-reader" data-panel>
+          <SheetHeader className="knowledge-reader-header">
+            <div className="knowledge-reader-header-navigation">
+              <Skeleton
+                as="span"
+                className="reader-icon-skeleton knowledge-reader-close"
+              />
+            </div>
+            <KnowledgeReaderTitleSkeleton />
+            <KnowledgeReaderMetadataSkeleton />
+          </SheetHeader>
+          <Separator />
+          <article className="knowledge-reader-body">
+            <KnowledgeContentSkeleton showHeading={false} />
+          </article>
+          <Separator />
+          <SheetFooter className="knowledge-reader-footer">
+            <Skeleton className="reader-delete-placeholder" />
+            <Skeleton className="reader-delete-placeholder" />
+          </SheetFooter>
+        </section>
+      </aside>
+    </>
   );
 }

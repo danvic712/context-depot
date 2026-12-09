@@ -241,8 +241,43 @@
   color: var(--muted);
   margin: 0;
 }
-.setup-workspace-actions > button {
+.setup-workspace-actions > :is(button, .setup-action-placeholder) {
   margin-left: auto;
+}
+.setup-input-placeholder,
+.setup-action-placeholder {
+  min-height: var(--control-height);
+}
+.setup-action-placeholder {
+  width: 7rem;
+}
+.startup-loading .setup-content .setup-text-placeholder {
+  position: relative;
+  color: transparent;
+}
+.setup-text-placeholder::after {
+  position: absolute;
+  inset: 0.2em 0 0.2em 0;
+  border-radius: var(--radius-compact);
+  background: var(--subtle);
+  content: "";
+}
+@media (width <= 480px) {
+  .setup-text-placeholder[data-cold-copy="description"] {
+    min-block-size: 3lh;
+  }
+  .setup-text-placeholder[data-cold-copy="hint"],
+  .setup-text-placeholder[data-cold-copy="footer"] {
+    min-block-size: 2lh;
+  }
+  .setup-text-placeholder[data-cold-copy]::after {
+    inset-block: 0;
+    background: repeating-linear-gradient(
+      to bottom,
+      var(--subtle) 0 0.65lh,
+      transparent 0.65lh 1lh
+    );
+  }
 }
 .setup-workspace-form [data-slot="input"],
 .setup-workspace-form [data-slot="textarea"] {
@@ -742,7 +777,7 @@
   .setup-actions {
     gap: 8px;
   }
-  .setup-workspace-form .setup-actions > button,
+  .setup-workspace-form .setup-actions > :is(button, .setup-action-placeholder),
   .setup-review .setup-actions > button {
     width: 100%;
   }

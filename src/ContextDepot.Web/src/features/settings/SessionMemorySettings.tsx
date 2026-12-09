@@ -11,6 +11,7 @@ import {
   saveAgentSessionSettings,
   type AgentSessionSettings,
 } from "./settings-api";
+import { SettingsSwitchSkeleton } from "./SettingsBodySkeleton";
 import { SettingsResourceState } from "./SettingsResourceState";
 import { useSettingsResource } from "./use-settings-resource";
 
@@ -74,7 +75,11 @@ export function SessionMemorySettings() {
         </span>
       }
     >
-      <SettingsResourceState resource={resource} onRetry={reload} />
+      <SettingsResourceState
+        resource={resource}
+        onRetry={reload}
+        placeholder={null}
+      />
       {saveError && (
         <RequestFeedback
           title={t("settingsSessionMemorySaveError")}
@@ -112,7 +117,7 @@ export function SessionMemorySettings() {
             {t("settingsSessionMemoryScope")}
           </p>
         </div>
-        {data && (
+        {data ? (
           <Switch
             id="session-memory-enabled"
             checked={data.enabled}
@@ -120,7 +125,9 @@ export function SessionMemorySettings() {
             aria-describedby="session-memory-state session-memory-scope"
             onCheckedChange={(enabled) => void toggle(enabled)}
           />
-        )}
+        ) : resource.pending && !resource.error ? (
+          <SettingsSwitchSkeleton />
+        ) : null}
       </div>
       <div className="settings-session-memory-guidance">
         <section aria-labelledby="session-memory-disabled-title">

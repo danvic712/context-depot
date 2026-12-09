@@ -33,10 +33,12 @@ export function PageHeaderSkeleton({
   title,
   description,
   actions,
+  children,
 }: {
   title?: string;
   description?: string;
   actions?: ReactNode;
+  children?: ReactNode;
 }) {
   return (
     <div className="page-heading" aria-hidden="true">
@@ -45,10 +47,12 @@ export function PageHeaderSkeleton({
           <span className="invisible">{title || "\u00a0"}</span>
           <Skeleton as="span" className="page-title-skeleton" />
         </div>
-        <p className="page-description-placeholder">
-          <span className="invisible">{description || "\u00a0"}</span>
-          <Skeleton as="span" className="page-description-skeleton" />
-        </p>
+        {children ?? (
+          <p className="page-description-placeholder">
+            <span className="invisible">{description || "\u00a0"}</span>
+            <Skeleton as="span" className="page-description-skeleton" />
+          </p>
+        )}
       </div>
       {actions && <div className="page-heading-actions">{actions}</div>}
     </div>

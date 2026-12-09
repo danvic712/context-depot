@@ -11,6 +11,7 @@ import {
   EmptyDescription,
 } from "@/components/ui/empty";
 import { SettingsSection } from "@/pages/settings/SettingsSection";
+import { SettingsBodySkeleton } from "./SettingsBodySkeleton";
 import { SettingsResourceState } from "./SettingsResourceState";
 import { AccessKeyCard } from "./AccessKeyCard";
 import { getAccessKeys, type AccessKey } from "./settings-api";
@@ -55,7 +56,11 @@ export function AccessKeySettings() {
         </div>
       }
     >
-      <SettingsResourceState resource={resource} onRetry={resource.refresh} />
+      <SettingsResourceState
+        resource={resource}
+        onRetry={resource.refresh}
+        placeholder={<SettingsBodySkeleton section="access-keys" />}
+      />
       {resource.data && (
         <>
           {!workspaces.length && (

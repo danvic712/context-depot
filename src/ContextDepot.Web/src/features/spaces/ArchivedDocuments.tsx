@@ -6,7 +6,10 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useLocation, useSearchParams } from "react-router";
 import { useTranslation } from "react-i18next";
 import { ArchiveIcon, FileTextIcon } from "lucide-react";
-import { ArchivedDocumentsSkeleton } from "./ArchivedDocumentsSkeleton";
+import {
+  ArchivedDocumentsSkeleton,
+  SpaceArchiveNote,
+} from "./ArchivedDocumentsSkeleton";
 import { Button } from "@/components/ui/button";
 import {
   Empty,
@@ -125,10 +128,7 @@ export function ArchivedDocuments({
           <h2 className="sr-only" tabIndex={-1}>
             {t("spacesArchivedDocuments")}
           </h2>
-          <p className="space-archive-note">
-            <ArchiveIcon aria-hidden="true" />
-            {t("spacesArchiveHint")}
-          </p>
+          <SpaceArchiveNote />
           {!data && resource.pending && !resource.error && (
             <>
               <span className="sr-only" role="status">

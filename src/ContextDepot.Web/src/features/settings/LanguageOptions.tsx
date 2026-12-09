@@ -8,11 +8,11 @@ export function LanguageOptions({
   pending,
   onChange,
 }: {
-  value: Lang;
+  value?: Lang;
   pending: boolean;
-  onChange: (language: Lang) => void;
+  onChange?: (language: Lang) => void;
 }) {
-  const { t } = useTranslation();
+  const { t } = useTranslation(undefined, { useSuspense: false });
   const group = useRef<HTMLDivElement>(null);
   const focusAfterSave = useRef<HTMLButtonElement | null>(null);
   useEffect(() => {
@@ -28,8 +28,8 @@ export function LanguageOptions({
       variant="outline"
       spacing={0}
       className="settings-language-options"
-      value={value}
-      disabled={pending}
+      value={value ?? ""}
+      disabled={pending || value === undefined}
       aria-label={t("language")}
       aria-busy={pending}
       onValueChange={(next) => {
@@ -40,7 +40,7 @@ export function LanguageOptions({
           group.current?.contains(focused)
         )
           focusAfterSave.current = focused;
-        onChange(next);
+        onChange?.(next);
       }}
     >
       <ToggleGroupItem value="zh">中文</ToggleGroupItem>

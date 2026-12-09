@@ -8,14 +8,19 @@ export function SetupFrame({
   preferences,
   feedback,
   children,
+  skipEnter = false,
 }: {
   preferences: AppContext;
   feedback?: ReactNode;
   children: ReactNode;
+  skipEnter?: boolean;
 }) {
   const { t } = useTranslation();
   return (
-    <div className="setup-frame frame setup-ready">
+    <div
+      className="setup-frame frame setup-ready"
+      data-skip-enter={skipEnter || undefined}
+    >
       <a className="skip-link" href="#main-content">
         {t("skipToContent")}
       </a>

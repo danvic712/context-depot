@@ -1,4 +1,6 @@
 import { useTranslation } from "react-i18next";
+import { ArrowRightIcon, PlugIcon } from "lucide-react";
+import { SearchShortcut } from "@/components/content/SearchShortcut";
 import { PageHeaderSkeleton } from "@/components/content/PageHeader";
 import { WorkspaceCardSkeleton } from "@/features/spaces/WorkspaceCard";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -11,27 +13,38 @@ import {
 export function WorkspaceSkeleton() {
   return (
     <div className="workspace-grid" aria-hidden="true">
-      {Array.from({ length: 4 }, (_, index) => (
+      {Array.from({ length: 3 }, (_, index) => (
         <WorkspaceCardSkeleton key={index} />
       ))}
+      <WorkspaceCardSkeleton create />
     </div>
   );
 }
 
 export function KnowledgeSkeleton() {
   return (
-    <div className="home-knowledge-list" aria-hidden="true">
+    <ul className="home-knowledge-list" aria-hidden="true">
       {Array.from({ length: 3 }, (_, index) => (
-        <div className="home-knowledge-row" key={index}>
-          <Skeleton className="home-knowledge-icon" />
-          <div className="home-knowledge-copy">
-            <Skeleton className="mb-3 h-4 w-2/3" />
-            <Skeleton className="h-3 w-1/2" />
-          </div>
-          <Skeleton className="home-knowledge-time-skeleton h-3 w-12" />
-        </div>
+        <li key={index}>
+          <section className="home-knowledge-row">
+            <Skeleton as="span" className="home-knowledge-icon" />
+            <span className="home-knowledge-copy">
+              <strong>
+                <Skeleton as="span" className="block h-4 w-2/3" />
+              </strong>
+              <span className="home-knowledge-meta">
+                <Skeleton as="span" className="h-3 w-1/2" />
+              </span>
+            </span>
+            <Skeleton
+              as="span"
+              className="home-knowledge-time-skeleton h-3 w-12"
+            />
+            <ArrowRightIcon className="home-row-arrow" aria-hidden="true" />
+          </section>
+        </li>
       ))}
-    </div>
+    </ul>
   );
 }
 
@@ -50,9 +63,32 @@ function GuideSkeleton() {
           </li>
         ))}
       </ol>
-      <div className="home-mcp-guide home-skeleton-lines">
-        <Skeleton className="my-3 h-5 w-4/5" />
-      </div>
+      <section className="home-mcp-guide">
+        <h3 className="home-mcp-title">
+          <PlugIcon aria-hidden="true" />
+          <Skeleton as="span" className="h-5 w-32" />
+        </h3>
+        <section className="home-mcp-content">
+          <p>
+            <Skeleton as="span" className="block h-4 w-4/5" />
+          </p>
+          <dl>
+            {[0, 1].map((row) => (
+              <div key={row}>
+                <dt>
+                  <Skeleton as="span" className="block h-3 w-20" />
+                </dt>
+                <dd>
+                  <Skeleton as="span" className="block h-5 w-28" />
+                </dd>
+              </div>
+            ))}
+          </dl>
+          <p className="home-mcp-access">
+            <Skeleton as="span" className="block h-4 w-4/5" />
+          </p>
+        </section>
+      </section>
     </HomeGuideLayout>
   );
 }
@@ -76,6 +112,7 @@ export function HomeSkeleton() {
             <div className="search-input-group home-search-skeleton">
               <Skeleton className="size-5 shrink-0" />
               <Skeleton className="h-4 w-1/3" />
+              <SearchShortcut className="home-search-shortcut invisible" />
               <Skeleton className="home-search-button-skeleton" />
             </div>
           </div>

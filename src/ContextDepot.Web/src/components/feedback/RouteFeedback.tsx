@@ -4,15 +4,26 @@ import { SpacesSkeleton } from "@/features/spaces/SpacesSkeleton";
 import { SettingsSkeleton } from "@/features/settings/SettingsSkeleton";
 import { useTranslation } from "react-i18next";
 import { SidebarSkeleton } from "@/components/layout/Sidebar";
+import { HeaderSkeleton } from "@/components/layout/Header";
 import { Skeleton } from "@/components/ui/skeleton";
 import { PageHeaderSkeleton } from "@/components/content/PageHeader";
 import { routeLoadingLayout } from "@/lib/route-loading-layout";
 import { HomeSkeleton } from "@/features/home/HomeSkeleton";
 import { SearchPageSkeleton } from "@/features/knowledge/SearchSkeleton";
-import { KnowledgeReaderSkeleton } from "@/features/knowledge/KnowledgeReaderSkeleton";
-import "@/styles/header.css";
+import {
+  KnowledgeReaderPanelSkeleton,
+  KnowledgeReaderSkeleton,
+} from "@/features/knowledge/KnowledgeReaderSkeleton";
 import { SetupSkeleton } from "@/features/setup/SetupSkeleton";
-import { ActivityLedgerSkeleton } from "@/features/activity/activity-skeletons";
+import {
+  ActivityAvailabilitySkeleton,
+  ActivityLedgerSkeleton,
+} from "@/features/activity/activity-skeletons";
+
+const standaloneReader =
+  /^\/knowledge\/(?:contexts\/[^/]+|documents\/[^/]+(?:\/link)?)$/;
+const scopedReader =
+  /^\/spaces\/[^/]+\/(?:contexts\/[^/]+|documents\/[^/]+(?:\/link)?)$/;
 
 function RouteSkeleton({
   pathname,
@@ -21,21 +32,30 @@ function RouteSkeleton({
   pathname: string;
   search?: string;
 }) {
-  if (
-    /^\/(?:knowledge|spaces\/[^/]+)\/(contexts|documents)\/[^/]+$/.test(
-      pathname,
-    )
-  )
-    return <KnowledgeReaderSkeleton />;
+  if (standaloneReader.test(pathname)) return <KnowledgeReaderSkeleton />;
+  if (scopedReader.test(pathname))
+    return (
+      <>
+        <SpacesSkeleton view="knowledge" search={search} />
+        <KnowledgeReaderPanelSkeleton />
+      </>
+    );
   if (pathname === "/") return <HomeSkeleton />;
   if (pathname === "/activity") return <ActivityRouteSkeleton />;
-  if (pathname === "/search") return <SearchPageSkeleton />;
+  if (pathname === "/search") return <SearchPageSkeleton search={search} />;
   if (pathname === "/settings") return <SettingsSkeleton />;
-  if (/^\/spaces(?:\/[^/]+(?:\/archived)?)?$/.test(pathname))
+  if (/^\/spaces(?:\/[^/]+(?:\/(?:children|archived))?)?$/.test(pathname))
     return (
       <SpacesSkeleton
-        detail={pathname !== "/spaces"}
-        archived={pathname.endsWith("/archived")}
+        view={
+          pathname === "/spaces"
+            ? "directory"
+            : pathname.endsWith("/archived")
+              ? "archived"
+              : pathname.endsWith("/children")
+                ? "children"
+                : "knowledge"
+        }
         search={search}
       />
     );
@@ -58,11 +78,7 @@ function ActivityRouteSkeleton() {
       <PageHeaderSkeleton
         title={ready ? t("title") : undefined}
         description={ready ? t("description") : undefined}
-        actions={
-          <span className="grid h-11 content-center">
-            <Skeleton as="span" className="h-4 w-36" />
-          </span>
-        }
+        actions={<ActivityAvailabilitySkeleton />}
       />
       <ActivityLedgerSkeleton label="" />
     </section>
@@ -77,11 +93,7 @@ export function RouteLoading({
   search?: string;
 }) {
   const { t } = useTranslation();
-  if (
-    /^\/(?:knowledge|spaces\/[^/]+)\/(contexts|documents)\/[^/]+$/.test(
-      pathname,
-    )
-  )
+  if (standaloneReader.test(pathname))
     return <KnowledgeReaderSkeleton label={t("loading")} />;
   return (
     <div role="status" aria-label={t("loading")}>
@@ -103,18 +115,7 @@ export function AppLoading({
     <div className="shell startup-loading" aria-busy="true">
       <SidebarSkeleton />
       <div className={`frame${layout === "home" ? " frame-home" : ""}`}>
-        <div className="topbar" aria-hidden="true">
-          <div className="brand-lockup">
-            <Skeleton className="h-5 w-28" />
-            <div className="loading-tagline">
-              <Skeleton className="h-3 w-48" />
-            </div>
-          </div>
-          <div className="top-controls">
-            <Skeleton className="loading-preference" />
-            <Skeleton className="loading-preference" />
-          </div>
-        </div>
+        <HeaderSkeleton />
         <main
           className={`page ${layout}`}
           role="status"

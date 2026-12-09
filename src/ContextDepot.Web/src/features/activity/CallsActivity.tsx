@@ -17,7 +17,10 @@ import {
 import { ActivityCallsSkeleton } from "./activity-skeletons";
 import { getAgentCalls, type AgentCallSummary } from "./activity-api";
 import { type ActivityDates, type CallFilters } from "./activity-query";
-import { ActivityListPagination } from "./ActivityListPagination";
+import {
+  ActivityListPagination,
+  ActivityRecordPagination,
+} from "./ActivityListPagination";
 import { useActivityPager } from "./use-activity-pager";
 import { ActivitySessionContext } from "./activity-session";
 import { activityLocalDay } from "./activity-time";
@@ -167,7 +170,7 @@ function CallsResults({
               </ActivityDayGroup>
             ))}
           </ol>
-          <section className="border-t px-3 py-2">{pagination}</section>
+          <ActivityRecordPagination>{pagination}</ActivityRecordPagination>
         </Card>
       ) : (
         <ActivityEmpty

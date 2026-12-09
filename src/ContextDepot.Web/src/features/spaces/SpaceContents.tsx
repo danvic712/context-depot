@@ -175,6 +175,7 @@ export function SpaceContents({
         {view === "children" && (
           <SpaceChildren
             spaceId={spaceId}
+            totalCount={subspaceCount}
             seed={panel?.view === "children" ? panel.seed : undefined}
           />
         )}

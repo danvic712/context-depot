@@ -430,11 +430,13 @@
   color: var(--muted);
   margin: 0;
 }
-.knowledge-search-dialog .search-skeleton {
+.search-result-item.search-result-skeleton {
   display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-  padding: 20px 12px;
+  font-size: 0.875rem;
+  pointer-events: none;
+}
+.search-dialog-result-icon-skeleton {
+  margin-top: 3px;
 }
 .search-back {
   display: none;

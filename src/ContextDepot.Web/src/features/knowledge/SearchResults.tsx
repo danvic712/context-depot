@@ -19,7 +19,7 @@ import {
 } from "./search-api";
 import { knowledgeKey } from "@/features/knowledge/knowledge-models";
 import { SearchEmpty, SearchResultText } from "./SearchContent";
-import { SearchResultsSkeleton } from "./SearchSkeleton";
+import { SearchResultsSkeleton } from "./SearchResultSkeletons";
 
 export function SearchResults({
   resource,
@@ -147,7 +147,7 @@ export function SearchResults({
             description={t("dialogStartWhy")}
           />
         ) : resource.pending && !resource.data && !resource.error ? (
-          <SearchResultsSkeleton />
+          <SearchResultsSkeleton recent={recent} />
         ) : (
           (!resource.error || resource.data) &&
           (hits.length ? (

@@ -416,7 +416,7 @@ describe("Sidebar navigation", () => {
       expect(menu(html)).toContain('role="status"');
       expect(html).toContain('aria-busy="true"');
       expect(html).toContain('class="search-workbench"');
-      expect(html).not.toContain("settings-page-skeleton");
+      expect(html).not.toContain("data-settings-placeholder");
       release();
       await navigation;
       const loaded = renderToStaticMarkup(<RouterProvider router={router} />);
@@ -471,6 +471,8 @@ describe("Sidebar navigation", () => {
     expect(html).toContain('class="home-hero"');
     expect(html).toContain('class="home-dashboard"');
     expect(html).toContain('class="home-guide-content"');
+    expect(html).toContain("header-search-skeleton");
+    expect(html).toContain('class="rail-status"');
     expect(html.match(/space-card-skeleton/g)).toHaveLength(4);
     expect(html).not.toContain("<button");
   });
@@ -485,6 +487,7 @@ describe("Sidebar navigation", () => {
     for (const pathname of [
       "/knowledge/contexts/record",
       "/knowledge/documents/record",
+      "/knowledge/documents/record/link",
     ]) {
       const html = renderToStaticMarkup(<AppLoading pathname={pathname} />);
       expect(html).toContain('class="knowledge-reader"');
@@ -492,6 +495,48 @@ describe("Sidebar navigation", () => {
       expect(html).not.toContain("home-dashboard");
       expect(html).not.toContain("<button");
     }
+  });
+
+  test("scoped reader startup preserves the space and drawer mode", () => {
+    for (const pathname of [
+      "/spaces/project/contexts/record",
+      "/spaces/project/documents/record",
+      "/spaces/project/documents/record/link",
+    ]) {
+      const html = renderToStaticMarkup(<AppLoading pathname={pathname} />);
+      expect(html).toContain('class="page space"');
+      expect(html).toContain("knowledge-reader-loading-overlay");
+      expect(html).toContain("knowledge-reader-loading-sheet");
+      expect(html).toContain("knowledge-reader-body");
+      expect(html).not.toContain("knowledge-reader-toolbar");
+      expect(html).not.toContain("<button");
+    }
+  });
+
+  test("settings startup shares all ten section shells and the first three content layouts", () => {
+    const html = renderToStaticMarkup(<AppLoading pathname="/settings" />);
+    expect(html.match(/class="settings-section"/g)).toHaveLength(10);
+    expect(
+      html.match(/class="settings-nav-item" data-placeholder/g),
+    ).toHaveLength(10);
+    for (const layout of [
+      "settings-sidebar",
+      "settings-appearance-grid",
+      "settings-storage-grid",
+      "settings-retrieval-grid",
+    ]) {
+      expect(html).toContain(layout);
+    }
+  });
+
+  test("children startup contains the space toolbar and workspace rows", () => {
+    const html = renderToStaticMarkup(
+      <AppLoading pathname="/spaces/project/children" />,
+    );
+    expect(html).toContain('class="page space"');
+    expect(html).toContain("space-content-region");
+    expect(html).toContain("workspace-list");
+    expect(html).toContain("space-breadcrumb");
   });
 
   test("startup on Search preserves the filter, result and reader columns", () => {
@@ -801,10 +846,17 @@ describe("Recoverable route states", () => {
       const html = renderToStaticMarkup(<AppLoading pathname={pathname} />);
       expect(html).toContain(
         pathname === "/settings"
-          ? "settings-page-skeleton"
+          ? "data-settings-placeholder"
           : "spaces-page-skeleton",
       );
-      expect(html).not.toContain("<button");
+      if (pathname === "/settings") {
+        expect(html).toContain('inert="" data-settings-placeholder');
+        for (const button of html.match(/<button\b[^>]*>/g) ?? []) {
+          expect(button).toContain('disabled=""');
+        }
+      } else {
+        expect(html).not.toContain("<button");
+      }
       expect(html).not.toContain("home-dashboard");
     },
   );
