@@ -1,6 +1,5 @@
 import { useState, type Ref } from "react";
 import { CalendarDaysIcon } from "lucide-react";
-import { enUS, zhCN } from "react-day-picker/locale";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { Calendar } from "@/components/ui/calendar";
@@ -9,10 +8,12 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "@/components/ui/popover";
-
-function calendarDate(day?: string) {
-  return day ? new Date(`${day}T00:00:00Z`) : undefined;
-}
+import {
+  calendarDay,
+  calendarDayValue,
+  calendarLocale,
+  localCalendarDay,
+} from "@/lib/calendar-day";
 
 /** Selects a date-only value with the shared calendar, without changing local query boundaries. */
 export function SpaceDatePicker({
@@ -39,9 +40,9 @@ export function SpaceDatePicker({
   const { t, i18n } = useTranslation();
   const [open, setOpen] = useState(false);
   const language = i18n.resolvedLanguage ?? i18n.language;
-  const selected = calendarDate(value);
-  const earliest = calendarDate(min);
-  const latest = calendarDate(max);
+  const selected = value ? calendarDay(value) : undefined;
+  const earliest = min ? calendarDay(min) : undefined;
+  const latest = max ? calendarDay(max) : undefined;
   const [today, setToday] = useState<Date>();
   const labelText = selected
     ? new Intl.DateTimeFormat(language, {
@@ -51,7 +52,7 @@ export function SpaceDatePicker({
     : t("spacesFilterChooseDate");
 
   function select(day?: Date) {
-    onChange(day ? day.toISOString().slice(0, 10) : "");
+    onChange(day ? calendarDayValue(day) : "");
     setOpen(false);
   }
 
@@ -59,14 +60,7 @@ export function SpaceDatePicker({
     <Popover
       open={open && !disabled}
       onOpenChange={(next) => {
-        if (next) {
-          const now = new Date();
-          setToday(
-            new Date(
-              Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()),
-            ),
-          );
-        }
+        if (next) setToday(localCalendarDay());
         setOpen(next);
       }}
     >
@@ -97,7 +91,7 @@ export function SpaceDatePicker({
           mode="single"
           autoFocus
           timeZone="UTC"
-          locale={language.toLowerCase().startsWith("zh") ? zhCN : enUS}
+          locale={calendarLocale(language)}
           today={today}
           selected={selected}
           defaultMonth={

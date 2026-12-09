@@ -1,7 +1,6 @@
 import { useState } from "react";
 import { CalendarDaysIcon, ChevronDownIcon } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { enUS, zhCN } from "react-day-picker/locale";
 import { Button } from "@/components/ui/button";
 import { Calendar } from "@/components/ui/calendar";
 import {
@@ -9,6 +8,11 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "@/components/ui/popover";
+import {
+  calendarDay,
+  calendarDayValue,
+  calendarLocale,
+} from "@/lib/calendar-day";
 import type { ActivityDates } from "./activity-query";
 
 /** Choose inclusive local calendar days in a single range picker. */
@@ -28,8 +32,8 @@ export function ActivityDateFilter({
   const [open, setOpen] = useState(false);
   const [pendingStart, setPendingStart] = useState<Date>();
   // UTC is only the picker's representation of date-only values; these are not instants.
-  const from = new Date(dates.fromDay);
-  const to = new Date(dates.toDay);
+  const from = calendarDay(dates.fromDay);
+  const to = calendarDay(dates.toDay);
   const todayDate = new Date(today);
   const thisYear = todayDate.getUTCFullYear();
   const formatter = new Intl.DateTimeFormat(language, {
@@ -79,7 +83,7 @@ export function ActivityDateFilter({
           resetOnSelect
           autoFocus
           timeZone="UTC"
-          locale={language.toLowerCase().startsWith("zh") ? zhCN : enUS}
+          locale={calendarLocale(language)}
           today={todayDate}
           selected={
             pendingStart ? { from: pendingStart, to: undefined } : { from, to }
@@ -95,8 +99,8 @@ export function ActivityDateFilter({
               return;
             }
             onChange({
-              fromDay: range.from.toISOString().slice(0, 10),
-              toDay: range.to.toISOString().slice(0, 10),
+              fromDay: calendarDayValue(range.from),
+              toDay: calendarDayValue(range.to),
             });
             changeOpen(false);
           }}
