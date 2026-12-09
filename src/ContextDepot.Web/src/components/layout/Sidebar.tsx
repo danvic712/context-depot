@@ -87,7 +87,9 @@ export function Sidebar() {
               )}
             >
               <Icon size={20} aria-hidden="true" />
-              <span>{t(item === "activity" ? "activityNavigation" : item)}</span>
+              <span>
+                {t(item === "activity" ? "activityNavigation" : item)}
+              </span>
               {pending && (
                 <span className="sr-only" role="status">
                   {t("loading")}

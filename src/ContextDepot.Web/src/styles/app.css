@@ -360,7 +360,9 @@ kbd {
   }
   .shell {
     display: block;
-    padding-bottom: calc(var(--mobile-nav-height) + 3px + env(safe-area-inset-bottom, 0px));
+    padding-bottom: calc(
+      var(--mobile-nav-height) + 3px + env(safe-area-inset-bottom, 0px)
+    );
   }
   .page {
     padding-inline: var(--page-gutter);

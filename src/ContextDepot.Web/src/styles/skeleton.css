@@ -15,7 +15,11 @@
 }
 @keyframes skeleton-breathe {
   50% {
-    background-color: color-mix(in oklab, var(--skeleton-base) 87%, var(--primary));
+    background-color: color-mix(
+      in oklab,
+      var(--skeleton-base) 87%,
+      var(--primary)
+    );
   }
 }
 @media (prefers-contrast: more) {

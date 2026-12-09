@@ -9,7 +9,8 @@ const paginationGap = 12;
 /** Raises the fixed control only when its resting area would overlap pagination. */
 function clearPagination(button: HTMLButtonElement, main: HTMLElement) {
   const { left, right } = button.getBoundingClientRect();
-  const bottom = window.innerHeight - (parseFloat(getComputedStyle(button).bottom) || 0);
+  const bottom =
+    window.innerHeight - (parseFloat(getComputedStyle(button).bottom) || 0);
   const top = bottom - button.offsetHeight;
   let lift = 0;
   for (const bar of main.querySelectorAll(".pagination-bar")) {
@@ -41,11 +42,15 @@ export function BackToTop() {
       frame = requestAnimationFrame(() => {
         frame = 0;
         const shouldShow = window.scrollY > 400;
-        if (shouldShow && button.current && main) clearPagination(button.current, main);
+        if (shouldShow && button.current && main)
+          clearPagination(button.current, main);
         setVisible(shouldShow);
       });
     };
-    const observer = typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(schedule);
+    const observer =
+      typeof ResizeObserver === "undefined"
+        ? undefined
+        : new ResizeObserver(schedule);
     if (main) observer?.observe(main);
     schedule();
     window.addEventListener("scroll", schedule, { passive: true });
@@ -81,7 +86,9 @@ export function BackToTop() {
       }}
     >
       <ArrowUpIcon aria-hidden="true" />
-      <span className="back-to-top-label" aria-hidden="true">{t("backToTop")}</span>
+      <span className="back-to-top-label" aria-hidden="true">
+        {t("backToTop")}
+      </span>
     </Button>
   );
 }

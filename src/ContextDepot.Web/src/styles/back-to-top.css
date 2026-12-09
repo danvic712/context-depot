@@ -1,6 +1,8 @@
 .back-to-top[data-slot="button"] {
   position: fixed;
-  inset-inline-end: calc(clamp(var(--space-8), 3vw, 40px) + env(safe-area-inset-right, 0px));
+  inset-inline-end: calc(
+    clamp(var(--space-8), 3vw, 40px) + env(safe-area-inset-right, 0px)
+  );
   inset-block-end: calc(var(--space-6) + env(safe-area-inset-bottom, 0px));
   z-index: 10;
   min-inline-size: var(--target-min);
@@ -41,7 +43,8 @@
 .back-to-top[data-slot="button"][data-visible="true"]:active:not(:disabled) {
   transform: none;
 }
-.back-to-top[data-slot="button"][data-visible="true"]:active:not(:disabled) svg {
+.back-to-top[data-slot="button"][data-visible="true"]:active:not(:disabled)
+  svg {
   transform: translateY(-2px);
 }
 .back-to-top[data-slot="button"]:not(:focus-visible) {
@@ -58,7 +61,8 @@
     padding: 0;
     inset-inline-end: calc(var(--space-6) + env(safe-area-inset-right, 0px));
     inset-block-end: calc(
-      var(--mobile-nav-height) + var(--space-4) + env(safe-area-inset-bottom, 0px)
+      var(--mobile-nav-height) + var(--space-4) +
+        env(safe-area-inset-bottom, 0px)
     );
   }
   .back-to-top-label {
@@ -72,7 +76,8 @@
     transition: none;
   }
   .back-to-top[data-slot="button"],
-  .back-to-top[data-slot="button"][data-visible="true"]:active:not(:disabled) svg {
+  .back-to-top[data-slot="button"][data-visible="true"]:active:not(:disabled)
+    svg {
     transform: none;
   }
 }
