@@ -15,7 +15,6 @@ tests/
 docs/
 README.md
 README.zh-CN.md
-AGENTS.md
 CONTEXT.md
 docker-compose*.yml
 docker-compose*.yaml
