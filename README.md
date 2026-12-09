@@ -1,10 +1,6 @@
 # ContextDepot
 
-[![Release](https://img.shields.io/github/v/release/danvic712/context-depot?include_prereleases&sort=semver)](https://github.com/danvic712/context-depot/releases)
-[![Build and test](https://github.com/danvic712/context-depot/actions/workflows/build-and-test.yml/badge.svg?branch=main)](https://github.com/danvic712/context-depot/actions/workflows/build-and-test.yml?query=branch%3Amain)
-[![Docker image build and publish](https://github.com/danvic712/context-depot/actions/workflows/release-container.yml/badge.svg?event=release)](https://github.com/danvic712/context-depot/actions/workflows/release-container.yml)
-[![Docker Hub pulls](https://img.shields.io/docker/pulls/danvic712/context-depot)](https://hub.docker.com/r/danvic712/context-depot/tags)
-[![License](https://img.shields.io/github/license/danvic712/context-depot)](https://github.com/danvic712/context-depot/blob/main/LICENSE)
+[![Release](https://img.shields.io/github/v/release/danvic712/context-depot?include_prereleases&sort=semver&style=flat)](https://github.com/danvic712/context-depot/releases) [![npm pi-context-depot](https://img.shields.io/npm/v/@danvic712/pi-context-depot?label=pi-context-depot&style=flat)](https://www.npmjs.com/package/@danvic712/pi-context-depot) [![Build and test](https://img.shields.io/github/actions/workflow/status/danvic712/context-depot/build-and-test.yml?branch=main&label=build%20and%20test&style=flat)](https://github.com/danvic712/context-depot/actions/workflows/build-and-test.yml?query=branch%3Amain) [![Docker image build and publish](https://img.shields.io/github/actions/workflow/status/danvic712/context-depot/release-container.yml?event=release&label=docker%20image%20build%20and%20publish&style=flat)](https://github.com/danvic712/context-depot/actions/workflows/release-container.yml) [![Docker Hub pulls](https://img.shields.io/docker/pulls/danvic712/context-depot?style=flat)](https://hub.docker.com/r/danvic712/context-depot/tags) [![License](https://img.shields.io/github/license/danvic712/context-depot?style=flat)](https://github.com/danvic712/context-depot/blob/main/LICENSE)
 
 [English](README.md) · [简体中文](README.zh-CN.md)
 
@@ -87,8 +83,8 @@ This command exposes port `8080` on the server's network interfaces. Apply the s
 
 1. **Create a space.** Choose a recognizable name and identifier, such as `my-project`. Describe what you plan to keep there.
 2. **Set up search, or skip it.** A search model enables semantic search. You can add one later under **Settings → Model services**; keyword search is available without it.
-3. **Create an access key.** Name it after the app you want to connect. You can also create keys later under **Settings → Access keys**.
-4. **Review and save.** Copy the full access key and connection details when they appear. The full key is shown only once.
+3. **Connect apps.** Create an access key and name it after the app you want to connect. Save the full key when it appears; it is shown only once. You can also create keys later under **Settings → Access keys**.
+4. **Review and start.** Check your choices, then select **Save and get started**.
 
 The guide saves all settings at the last step. Keep the page open without refreshing until you finish.
 
@@ -96,7 +92,7 @@ The guide saves all settings at the last step. Keep the page open without refres
 
 For automatic Session Memory, [choose the setup for your host](#optional-enable-session-memory). To set up the connection with a local assistant, use the [Codex prompt](#copy-the-codex-setup-prompt) or the [Pi and ThinkRail prompt](#copy-the-pi-or-thinkrail-setup-prompt).
 
-Activity Tracking shows the MCP sender declared by `X-ContextDepot-Agent`: `codex`, `pi`, or `thinkrail` in the examples below. It does not identify a model or grant access. Missing or invalid values appear as Unknown. The Pi and ThinkRail extension sends background capture separately from ordinary MCP calls.
+The **Activity** page shows the MCP sender declared by `X-ContextDepot-Agent`: `codex`, `pi`, or `thinkrail` in the examples below. It does not identify a model or grant access. Missing or invalid values appear as Unknown. Turn off **Collect activity records** in **Settings** to stop local recording; existing records remain available. The Pi and ThinkRail extension sends background capture separately from ordinary MCP calls.
 
 In your client's MCP settings, select **Streamable HTTP** and enter:
 
@@ -241,7 +237,7 @@ When upgrading, update the server and database. Existing `session_capture` rules
 
 Restart Codex to load the configuration, then open a new chat. For project hooks, open the chat in that trusted project. Use `/mcp` to confirm that ContextDepot is connected and exposes `session_capture`. Review and trust both rules in **Settings → Hooks** in the desktop app or `/hooks` in the CLI.
 
-State a clear decision you want to keep and include the project name. To test child space creation, also name its existing category. After the turn ends, search for the decision in the destination space in ContextDepot. Processing runs once per minute and can take several cycles.
+State a clear decision you want to keep and include the project name. To test child space creation, also name an existing parent space. After the turn ends, search for the decision in the destination space in ContextDepot. Processing runs once per minute and can take several cycles.
 
 If you have a `receiptId` or `turnReceiptId` from the MCP result's structured content, query `session_capture_status` with one of them. `accepted` means queued. `saved` means the memory was saved. Use `context_get` with the returned Context ID to inspect the space, summary, and supporting user quote.
 
@@ -264,7 +260,7 @@ Install `@danvic712/pi-context-depot` in your client after an npm release with a
 
 To pin an installation, replace `@latest` with a published version.
 
-Once loaded, the extension automatically captures eligible turns when the host has a single enabled ContextDepot MCP connection exposing `session_capture`. ContextDepot routes each turn to a Workspace. [See connection requirements and how to stop capture](extensions/pi/README.md#automatic-activation).
+Automatic capture requires a single enabled ContextDepot MCP entry with a resolvable `X-ContextDepot-Key` header and an exposed `session_capture` tool. The extension reuses the configuration, not the host's authenticated connection. Use an environment variable available to the host process; `!command` headers and OAuth or host sign-in credentials are not supported for capture, even if ordinary MCP tools work. [See connection requirements and how to stop capture](extensions/pi/README.md#automatic-activation).
 
 In a release with automatic source headers, background capture requests default to `pi` or `thinkrail` unless a source is already configured. For ordinary tools, label the host connection separately:
 
@@ -296,12 +292,12 @@ ContextDepot address: <existing connection or actual https://your-server/mcp>
    that I need distinct configurations to distinguish ordinary calls.
 4. Validate the JSON and report only what changed and what still needs
    approval or verification. Tell me how to reload and make a read-only call
-   to check its source in ContextDepot Activity Tracking, if enabled.
+   to check its source on the ContextDepot **Activity** page, if activity records are enabled.
 ```
 
 #### Verify capture
 
-To verify capture, finish a turn with a clear project decision and check its Workspace after background processing. If you have a receipt ID, call `session_capture_status` on the same connection. `accepted` means the turn was queued.
+To verify capture, finish a turn with a clear project decision. If you have a `turnReceiptId`, call `session_capture_status` on the same connection. `accepted` means the turn was queued, not that knowledge was saved. `workspace_no_match` means the server did not find a Workspace for the turn.
 
 If you previously installed a local copy of the extension, remove that entry before switching to npm. Keep one copy of the Skill in the host.
 
@@ -317,7 +313,7 @@ Before rolling back to a version that requires the old database setting, stop th
 
 ## Back up and update
 
-Workspace is the top level for organizing knowledge. Create independent root workspaces or group related work in child workspaces. Each access key has its own workspace grants.
+A space is the top level for organizing knowledge; MCP tools call it a Workspace. Create independent root spaces or group related work in subspaces. Each access key has its own space grants.
 
 When upgrading a database that still contains the former Depot tables, back up PostgreSQL and the Markdown directory first. The upgrade removes the Depot tables and preserves existing keys, workspace IDs, grants and Markdown files in place. The migration stops if the database contains multiple legacy Depots. Restore the pre-upgrade backup to return to a version that uses those tables.
 
