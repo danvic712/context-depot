@@ -5,11 +5,7 @@ import { withActivitySourceHeader } from "../src/agent-source-headers.ts";
 const agentHeader = "X-ContextDepot-Agent";
 const keyHeader = "X-ContextDepot-Key";
 const endpoint = "https://example.test/mcp";
-const request = {
-  eligible: true,
-  transport: "streamable-http",
-  endpoint,
-} as const;
+const request = { endpoint } as const;
 
 test("defaults to the product sender on a copy of the same configured connection", () => {
   const original = new Headers({ [keyHeader]: "test-key", Accept: "application/json" });
@@ -43,11 +39,9 @@ test("does not overwrite even empty or repeated explicit source headers", () => 
   assert.equal(absentWire.headers.has(agentHeader), false);
 });
 
-test("does not label disabled, non-HTTP, unknown-sender or unrecognized targets", () => {
+test("does not label unknown-sender or unrecognized targets", () => {
   const initial = { ...request, sender: "pi", headers: { [keyHeader]: "test-key" } };
   for (const override of [
-    { eligible: false },
-    { transport: "stdio" as const },
     { sender: undefined },
     { sender: "UNKNOWN" },
     { sender: "invalid label" },

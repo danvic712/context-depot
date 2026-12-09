@@ -2,13 +2,11 @@ const agentHeader = "X-ContextDepot-Agent";
 const keyHeader = "X-ContextDepot-Key";
 
 /**
- * Builds a request-header copy with at most one automatically supplied activity label.
- * Eligibility comes from the caller's effective-configuration and trust checks. A bound
+ * Builds a request-header copy for the capture transport with at most one automatically
+ * supplied activity label. The caller decides that the connection is eligible. A bound
  * endpoint must describe the connection already verified by the caller, not the current request.
  */
 export function withActivitySourceHeader(options: {
-  eligible: boolean;
-  transport: "streamable-http" | "stdio";
   endpoint: string | URL;
   boundEndpoint?: string | URL;
   sender?: string;
@@ -22,9 +20,7 @@ export function withActivitySourceHeader(options: {
   const matches = target && (options.boundEndpoint === undefined
     ? (target.pathname === "/mcp" || target.pathname === "/mcp/") && has(keyHeader)
     : httpEndpoint(options.boundEndpoint)?.href === target.href);
-  if (!options.eligible || options.transport !== "streamable-http" || !matches) {
-    return { headers, outcome: "skipped" };
-  }
+  if (!matches) return { headers, outcome: "skipped" };
   if (has(agentHeader)) return { headers, outcome: "preserved" };
 
   const label = options.sender?.replace(/^[ \t]+|[ \t]+$/g, "");

@@ -48,8 +48,6 @@ export async function deliverTurn(
           fetch: (input, init) => {
             const request = input instanceof Request ? input : undefined;
             const { headers } = withActivitySourceHeader({
-              eligible: true,
-              transport: "streamable-http",
               endpoint: request?.url ?? String(input),
               boundEndpoint: endpoint,
               sender: agent,

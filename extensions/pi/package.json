@@ -12,7 +12,6 @@
     "skills/"
   ],
   "exports": {
-    "./agent-source-headers": "./src/agent-source-headers.ts",
     "./capture": "./src/capture.ts",
     "./thinkrail": "./src/thinkrail.ts"
   },
