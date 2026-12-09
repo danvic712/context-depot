@@ -1,6 +1,7 @@
 import { useRef } from "react";
 import { Separator } from "@/components/ui/separator";
 import { knowledgeReturnTarget } from "@/features/knowledge/knowledge-navigation";
+import { isKnowledgeItemPath } from "@/lib/route-shape";
 import { useDisplayPreference } from "@/lib/display-preferences";
 import { changeDisplay } from "@/lib/display-transition";
 import { Link, useLocation, useMatch } from "react-router";
@@ -38,7 +39,7 @@ export function SpaceContents({
   const number = new Intl.NumberFormat(i18n.resolvedLanguage);
   const formattedCount = number.format(contentCount);
   const location = useLocation();
-  const reading = /\/(contexts|documents)\/[^/]+$/.test(location.pathname);
+  const reading = isKnowledgeItemPath(location.pathname);
   const basePath = reading
     ? knowledgeReturnTarget(location.state, spaceId).to.split("?")[0]
     : location.pathname;

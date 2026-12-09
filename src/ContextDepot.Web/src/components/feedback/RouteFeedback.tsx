@@ -8,6 +8,11 @@ import { HeaderSkeleton } from "@/components/layout/Header";
 import { Skeleton } from "@/components/ui/skeleton";
 import { PageHeaderSkeleton } from "@/components/content/PageHeader";
 import { routeLoadingLayout } from "@/lib/route-loading-layout";
+import {
+  scopedReaderPath,
+  spacesPath,
+  standaloneReaderPath,
+} from "@/lib/route-shape";
 import { HomeSkeleton } from "@/features/home/HomeSkeleton";
 import { SearchPageSkeleton } from "@/features/knowledge/SearchSkeleton";
 import {
@@ -20,11 +25,6 @@ import {
   ActivityLedgerSkeleton,
 } from "@/features/activity/activity-skeletons";
 
-const standaloneReader =
-  /^\/knowledge\/(?:contexts\/[^/]+|documents\/[^/]+(?:\/link)?)$/;
-const scopedReader =
-  /^\/spaces\/[^/]+\/(?:contexts\/[^/]+|documents\/[^/]+(?:\/link)?)$/;
-
 function RouteSkeleton({
   pathname,
   search = "",
@@ -32,8 +32,8 @@ function RouteSkeleton({
   pathname: string;
   search?: string;
 }) {
-  if (standaloneReader.test(pathname)) return <KnowledgeReaderSkeleton />;
-  if (scopedReader.test(pathname))
+  if (standaloneReaderPath.test(pathname)) return <KnowledgeReaderSkeleton />;
+  if (scopedReaderPath.test(pathname))
     return (
       <>
         <SpacesSkeleton view="knowledge" search={search} />
@@ -44,7 +44,7 @@ function RouteSkeleton({
   if (pathname === "/activity") return <ActivityRouteSkeleton />;
   if (pathname === "/search") return <SearchPageSkeleton search={search} />;
   if (pathname === "/settings") return <SettingsSkeleton />;
-  if (/^\/spaces(?:\/[^/]+(?:\/(?:children|archived))?)?$/.test(pathname))
+  if (spacesPath.test(pathname))
     return (
       <SpacesSkeleton
         view={
@@ -93,7 +93,7 @@ export function RouteLoading({
   search?: string;
 }) {
   const { t } = useTranslation();
-  if (standaloneReader.test(pathname))
+  if (standaloneReaderPath.test(pathname))
     return <KnowledgeReaderSkeleton label={t("loading")} />;
   return (
     <div role="status" aria-label={t("loading")}>

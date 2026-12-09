@@ -28,6 +28,7 @@ import {
 } from "@/features/knowledge/document-archive-api";
 import { usePaginationSnapshot } from "./use-pagination-snapshot";
 import { knowledgePath } from "@/features/knowledge/knowledge-routes";
+import { isKnowledgeItemPath } from "@/lib/route-shape";
 import { DeleteKnowledgeDialog } from "@/features/knowledge/DeleteKnowledgeDialog";
 
 export function ArchivedDocuments({
@@ -68,7 +69,7 @@ export function ArchivedDocuments({
     if (
       !data ||
       typeof key !== "string" ||
-      /\/(contexts|documents)\/[^/]+$/.test(location.pathname)
+      isKnowledgeItemPath(location.pathname)
     )
       return;
     Array.from(
