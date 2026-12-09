@@ -24,6 +24,7 @@ import {
 import { useTranslation } from "react-i18next";
 import type { Lang } from "@/lib/i18n";
 import { useAppearanceSettings } from "./hooks/use-appearance-settings";
+import { useDelayedDestination } from "./hooks/use-delayed-destination";
 import { RequestFeedback } from "./components/feedback/RequestFeedback";
 import { AppShell } from "./components/layout/AppShell";
 import { AppLoading, RouteLoading } from "./components/feedback/RouteFeedback";
@@ -142,16 +143,10 @@ export default function App() {
     inSpaces(location.pathname) && inSpaces(navigation.location?.pathname);
   const pendingDestination =
     changingPage && !staysInSpaces ? navigation.location : undefined;
-  const [visibleDestination, setVisibleDestination] =
-    useState<typeof pendingDestination>();
-  useEffect(() => {
-    if (visibleDestination === pendingDestination) return;
-    const timer = window.setTimeout(
-      () => setVisibleDestination(pendingDestination),
-      pendingDestination ? routeLoadingDelayMs : 0,
-    );
-    return () => window.clearTimeout(timer);
-  }, [pendingDestination, visibleDestination]);
+  const visibleDestination = useDelayedDestination(
+    pendingDestination,
+    routeLoadingDelayMs,
+  );
   const loadingDestination =
     visibleDestination === pendingDestination ? pendingDestination : undefined;
   const layoutPage = loadingDestination
