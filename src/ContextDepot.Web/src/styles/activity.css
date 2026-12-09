@@ -426,6 +426,21 @@
   content: "";
 }
 
+@media (prefers-reduced-motion: no-preference) {
+  .activity-call-results {
+    animation: activity-enter var(--motion-normal) ease-out;
+  }
+
+  @keyframes activity-enter {
+    from {
+      opacity: 0;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+}
+
 @media (width < 641px) {
   .activity-entry-time,
   .activity-trace-marker,
