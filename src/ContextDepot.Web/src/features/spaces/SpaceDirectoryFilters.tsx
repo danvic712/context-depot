@@ -15,7 +15,6 @@ import {
   FieldDescription,
 } from "@/components/ui/field";
 import { AppSelect } from "@/components/ui/AppSelect";
-import { Input } from "@/components/ui/input";
 import {
   InputGroup,
   InputGroupInput,
@@ -33,6 +32,7 @@ import {
 import { Spinner } from "@/components/ui/spinner";
 import { SegmentIndicator } from "./SegmentIndicator";
 import { SpaceSortMenu } from "./SpaceSortMenu";
+import { SpaceDatePicker } from "./SpaceDatePicker";
 import {
   defaultDirectoryFilters,
   directoryParams,
@@ -88,8 +88,8 @@ export function SpaceDirectoryFilters({
 }) {
   const { t } = useTranslation();
   const queryInput = useRef<HTMLInputElement>(null);
-  const fromInput = useRef<HTMLInputElement>(null);
-  const toInput = useRef<HTMLInputElement>(null);
+  const fromInput = useRef<HTMLButtonElement>(null);
+  const toInput = useRef<HTMLButtonElement>(null);
   const appliedSignature = directoryParams({
     ...filters,
     sort: WorkspaceSortOrder.Activity,
@@ -425,24 +425,20 @@ export function SpaceDirectoryFilters({
                       <FieldLabel htmlFor="space-filter-from">
                         {t("spacesFilterFrom")}
                       </FieldLabel>
-                      <Input
+                      <SpaceDatePicker
                         ref={fromInput}
                         id="space-filter-from"
-                        type="date"
+                        label={t("spacesFilterFrom")}
                         disabled={pending}
-                        required
                         value={draft.from}
-                        max={draft.to || undefined}
-                        aria-invalid={dateError || undefined}
-                        aria-describedby={
+                        max={draft.to}
+                        errorId={
                           dateError ? "space-directory-date-error" : undefined
                         }
-                        onChange={(event) =>
-                          setDraft({
-                            ...draft,
-                            from: event.target.value,
-                          })
-                        }
+                        onChange={(from) => {
+                          setDateError(false);
+                          setDraft((current) => ({ ...current, from }));
+                        }}
                       />
                     </Field>
                     <Field
@@ -452,21 +448,20 @@ export function SpaceDirectoryFilters({
                       <FieldLabel htmlFor="space-filter-to">
                         {t("spacesFilterTo")}
                       </FieldLabel>
-                      <Input
+                      <SpaceDatePicker
                         ref={toInput}
                         id="space-filter-to"
-                        type="date"
+                        label={t("spacesFilterTo")}
                         disabled={pending}
-                        required
                         value={draft.to}
-                        min={draft.from || undefined}
-                        aria-invalid={dateError || undefined}
-                        aria-describedby={
+                        min={draft.from}
+                        errorId={
                           dateError ? "space-directory-date-error" : undefined
                         }
-                        onChange={(event) =>
-                          setDraft({ ...draft, to: event.target.value })
-                        }
+                        onChange={(to) => {
+                          setDateError(false);
+                          setDraft((current) => ({ ...current, to }));
+                        }}
                       />
                     </Field>
                     {dateError && (

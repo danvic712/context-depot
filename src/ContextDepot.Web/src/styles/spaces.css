@@ -229,7 +229,7 @@
   gap: 1rem;
 }
 .space-directory-conditions [data-slot="select-trigger"],
-.space-directory-date-fields input {
+.space-directory-date-trigger {
   min-width: 0;
   width: 100%;
   min-height: var(--target-min);
