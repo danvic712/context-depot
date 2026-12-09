@@ -97,6 +97,35 @@ public sealed class ActivityQueryAppServiceTests
         repository.VerifyAll();
     }
 
+    [Fact]
+    public async Task ListCallsAsync_KeepsEarlyBeijingMorningsOnTheirOwnLocalDay()
+    {
+        // 2026-12-09 00:00 in Asia/Shanghai is 2026-12-08 16:00 UTC: the first eight local hours of the day fall on the previous UTC date.
+        var expectedFrom = new DateTimeOffset(2026, 12, 8, 16, 0, 0, TimeSpan.Zero);
+        var expectedTo = new DateTimeOffset(2026, 12, 9, 16, 0, 0, TimeSpan.Zero);
+        var now = expectedTo.AddDays(1);
+        var repository = new Mock<IActivityQueryRepository>(MockBehavior.Strict);
+        repository.Setup(value => value.ListCallsAsync(It.IsAny<AgentCallQuery>(), CancellationToken.None))
+            .Returns((AgentCallQuery query, CancellationToken _) =>
+            {
+                var window = query.Dates.Resolve(now);
+                Assert.Equal(expectedFrom, window.From);
+                Assert.Equal(expectedTo, window.ObservedTo);
+                return Task.FromResult((new ActivityPage<AgentCallSummary>([], 0, 1, 12), window,
+                    new ActivityCoverageEvidence(null, [], null, null)));
+            });
+        var service = new ActivityQueryAppService(repository.Object, Mock.Of<IActivityCollectionSettingsService>(),
+            Mock.Of<IActivityToolCatalog>(), TimeProvider.System);
+
+        await service.ListCallsAsync(new()
+        {
+            FromDay = "2026-12-09",
+            ToDay = "2026-12-10",
+            TimeZone = "Asia/Shanghai"
+        }, new(), CancellationToken.None);
+        repository.VerifyAll();
+    }
+
     [Theory]
     [InlineData("Mars/Olympus")]
     [InlineData("../Asia/Shanghai")]
