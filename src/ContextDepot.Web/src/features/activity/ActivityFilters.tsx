@@ -7,6 +7,7 @@ import { Input } from "@/components/ui/input";
 import { useRequestResource } from "@/hooks/use-request-resource";
 import { getAccessKeys } from "@/features/settings/settings-api";
 import { ActivityDateFilter } from "./ActivityDateFilter";
+import { ActivityToolSelect } from "./ActivityToolSelect";
 import {
   isCalendarDay,
   normalizeAgentSource,
@@ -130,18 +131,10 @@ export function ActivityFilters({
             setDraft((current) => ({ ...current, dates: next }))
           }
         />
-        <AppSelect
-          contentPosition="popper"
-          label={t("calls.tool")}
-          value={toolName ?? allOption}
-          className="activity-filter-control sm:max-w-40"
-          options={[
-            { value: allOption, label: t("calls.allTools") },
-            ...tools.map((tool) => ({ value: tool, label: tool })),
-          ]}
-          onChange={(value) =>
-            changeFilters({ toolName: value === allOption ? undefined : value })
-          }
+        <ActivityToolSelect
+          tools={tools}
+          value={toolName}
+          onChange={(value) => changeFilters({ toolName: value })}
         />
         <AppSelect
           contentPosition="popper"

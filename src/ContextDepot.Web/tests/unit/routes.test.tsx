@@ -329,7 +329,8 @@ describe("Sidebar navigation", () => {
       expect(menu(html)).toMatch(
         /href="\/spaces".*href="\/activity".*href="\/settings"/,
       );
-      expect(menu(html)).toContain("Activity log");
+      expect(menu(html)).toContain(">Activity</span>");
+      expect(menu(html)).not.toContain("Activity log");
       expect(menu(html)).not.toContain("Timeline");
       expect(html).toContain('class="rail-brand-link"');
       expect(html).toContain(

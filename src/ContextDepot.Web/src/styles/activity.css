@@ -71,6 +71,21 @@
   max-inline-size: 100%;
 }
 
+.activity-tool-options[data-slot="popover-content"] {
+  inline-size: min(
+    26rem,
+    var(--radix-popover-content-available-width),
+    calc(100vw - 16px)
+  );
+}
+
+.activity-tool-options [data-slot="command-list"] {
+  max-block-size: min(
+    300px,
+    calc(var(--radix-popover-content-available-height) - 2.5rem)
+  );
+}
+
 .activity-source-filter {
   inline-size: min(100%, 10rem);
   min-inline-size: 0;

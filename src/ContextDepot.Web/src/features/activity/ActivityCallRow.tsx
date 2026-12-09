@@ -11,6 +11,7 @@ import {
   type ActivitySpanIdentity,
 } from "./activity-identity";
 import { activityClock, activityTime } from "./activity-time";
+import { activityToolCopy } from "./activity-tool-copy";
 import { CallDeliveries } from "./CallDeliveries";
 
 interface ActivityCallRowProps {
@@ -43,12 +44,10 @@ export function ActivityCallRow({ call, onOpenCall }: ActivityCallRowProps) {
   const expandable =
     outcome === "succeeded" && knowledgeReadTools.has(toolName);
   const tone = outcomeTone[outcome];
-  const operation = t(`calls.operations.${toolName}`, {
-    defaultValue: t("calls.unknownOperation"),
-  });
-  const description = t(`calls.operationDescriptions.${toolName}`, {
-    defaultValue: t("calls.unknownOperationDescription"),
-  });
+  const copy = activityToolCopy(t, toolName);
+  const operation = copy.title ?? t("calls.unknownOperation");
+  const description =
+    copy.description ?? t("calls.unknownOperationDescription");
   const time = activityTime(startedAt, locale);
 
   const metadata = (
