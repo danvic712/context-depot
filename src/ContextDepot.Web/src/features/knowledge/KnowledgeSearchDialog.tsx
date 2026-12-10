@@ -25,7 +25,8 @@ import { RequestFeedback } from "@/components/feedback/RequestFeedback";
 import { cn } from "@/lib/utils";
 import { useSearchDialogMotion } from "./use-search-dialog-motion";
 import { SearchDialogPreview } from "./SearchDialogPreview";
-import { SearchEmpty, SearchSkeleton, SearchResultText } from "./SearchContent";
+import { SearchEmpty, SearchResultText } from "./SearchContent";
+import { SearchDialogResultsSkeleton } from "./SearchResultSkeletons";
 import { knowledgeKey } from "@/features/knowledge/knowledge-models";
 import { type KnowledgeType } from "@/features/knowledge/knowledge-models";
 import {
@@ -292,11 +293,7 @@ export default function KnowledgeSearchDialog({
                   />
                 )}
                 {pending && !resource.data && !resource.error ? (
-                  <>
-                    <SearchSkeleton />
-                    <SearchSkeleton />
-                    <SearchSkeleton />
-                  </>
+                  <SearchDialogResultsSkeleton />
                 ) : (
                   (!resource.error || resource.data) &&
                   (!query.trim() ? (

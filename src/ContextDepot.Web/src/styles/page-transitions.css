@@ -1,49 +1,16 @@
-.shell-ready {
-  animation: app-reveal var(--motion-normal) ease-out;
-}
-.setup-ready .setup-layout {
-  animation: app-reveal var(--motion-normal) ease-out;
-}
-.startup-loading .frame,
-.startup-loading .rail,
-.startup-loading.setup-frame {
-  animation: loading-reveal var(--motion-fast) ease-out var(--motion-fast) both;
-}
-.frame > .page > .route-content {
-  animation: page-enter 160ms ease-out;
-}
-@keyframes app-reveal {
-  from {
-    opacity: 0.65;
-  }
-  to {
-    opacity: 1;
-  }
-}
-@keyframes loading-reveal {
-  from {
-    opacity: 0;
-  }
-  to {
-    opacity: 1;
+@media (prefers-reduced-motion: no-preference) {
+  .setup-ready:not([data-skip-enter]) .setup-layout,
+  .frame > .page > .route-content:not([data-skip-enter]),
+  .page > .page-state {
+    animation: page-enter 140ms ease-out;
   }
 }
 @keyframes page-enter {
   from {
-    opacity: 0.88;
+    opacity: 0.78;
   }
   to {
     opacity: 1;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .shell-ready,
-  .setup-ready .setup-layout,
-  .startup-loading .frame,
-  .startup-loading .rail,
-  .startup-loading.setup-frame,
-  .frame > .page > .route-content {
-    animation: none;
   }
 }
 
@@ -87,7 +54,4 @@
 /* Keep input responsive while native snapshots fade between display choices. */
 ::view-transition {
   pointer-events: none;
-}
-.frame > .page.space > .route-content {
-  animation: none;
 }

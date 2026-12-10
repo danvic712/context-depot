@@ -1,33 +1,38 @@
+.skeleton,
+.settings-placeholder-text {
+  --skeleton-base: color-mix(in oklab, var(--border) 64%, var(--surface));
+  background-color: var(--skeleton-base);
+}
 .skeleton {
   position: relative;
   overflow: hidden;
-  background: color-mix(in oklab, var(--border) 64%, var(--surface));
 }
-.skeleton::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  background: var(--surface);
-  opacity: 0;
-  animation: skeleton-breathe 1.6s ease-in-out 240ms infinite;
+@media (prefers-reduced-motion: no-preference) and (prefers-contrast: no-preference) and (forced-colors: none) {
+  .skeleton,
+  .settings-placeholder-text {
+    animation: skeleton-breathe 2s ease-in-out 360ms 2;
+  }
 }
 @keyframes skeleton-breathe {
   50% {
-    opacity: 0.45;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .skeleton::after {
-    animation: none;
-    display: none;
+    background-color: color-mix(
+      in oklab,
+      var(--skeleton-base) 87%,
+      var(--primary)
+    );
   }
 }
 @media (prefers-contrast: more) {
-  .skeleton {
-    outline: 1px solid var(--border);
+  .skeleton,
+  .settings-placeholder-text {
+    outline: 1px solid var(--muted);
   }
-  .skeleton::after {
-    display: none;
+}
+@media (forced-colors: active) {
+  .skeleton,
+  .settings-placeholder-text {
+    forced-color-adjust: none;
+    background-color: Canvas;
+    outline: 1px solid GrayText;
   }
 }

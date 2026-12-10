@@ -35,7 +35,12 @@ const setupMode = new Promise<boolean>((resolve) => {
 });
 
 const root = createRoot(document.getElementById("root")!);
-root.render(<AppLoading pathname={router.state.location.pathname} />);
+root.render(
+  <AppLoading
+    pathname={router.state.location.pathname}
+    search={router.state.location.search}
+  />,
+);
 let startupLanguage: Lang = document.documentElement.lang.startsWith("zh")
   ? "zh"
   : "en";

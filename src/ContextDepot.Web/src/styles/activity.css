@@ -1,16 +1,11 @@
 .page.activity {
-  padding-block: 0 1.5rem;
+  padding-block-end: 1.5rem;
 }
 
-.activity-page,
 .activity-call-results {
   display: grid;
   gap: var(--space-3);
   min-inline-size: 0;
-}
-
-.activity-page > .page-heading {
-  padding-block: 0 var(--space-3);
 }
 
 .activity-collect {
@@ -67,25 +62,28 @@
   --control-height-sm: 34px;
 }
 
-.activity-filter-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-1) var(--space-2);
-  min-inline-size: 0;
-}
-
 .activity-date-trigger {
   max-inline-size: 100%;
   font-variant-numeric: tabular-nums;
 }
 
-.activity-filter-row {
-  align-items: flex-start;
-}
-
 .activity-filter-control {
   max-inline-size: 100%;
+}
+
+.activity-tool-options[data-slot="popover-content"] {
+  inline-size: min(
+    26rem,
+    var(--radix-popover-content-available-width),
+    calc(100vw - 16px)
+  );
+}
+
+.activity-tool-options [data-slot="command-list"] {
+  max-block-size: min(
+    300px,
+    calc(var(--radix-popover-content-available-height) - 2.5rem)
+  );
 }
 
 .activity-source-filter {
@@ -408,6 +406,13 @@
 
 .activity-return-events > li {
   position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-1) var(--space-3);
+  padding-block: var(--space-2);
+  overflow-wrap: anywhere;
 }
 
 .activity-return-events > li::before {

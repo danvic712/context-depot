@@ -96,6 +96,7 @@
   "spacesFilterBoth": "Has notes and documents",
   "spacesFilterDays": "Last {{days}} days",
   "spacesFilterCustom": "Choose a date range",
+  "spacesFilterChooseDate": "Choose date",
   "spacesFilterFrom": "Start date",
   "spacesFilterTo": "End date",
   "spacesFilterDateError": "Choose both dates. The end date should be on or after the start date.",

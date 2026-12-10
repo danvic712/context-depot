@@ -1,6 +1,8 @@
 import { expect, test } from "bun:test";
 import type { AxiosAdapter } from "axios";
 import {
+  getActivityAvailability,
+  getAgentCalls,
   getCallDeliveries,
   getCallDetail,
 } from "../../src/features/activity/activity-api";
@@ -78,6 +80,59 @@ test("uses native detail paths and parses the event identity for returned knowle
     for (eventIndex of [-1, 0.5, "0", undefined, 2_147_483_648])
       await expect(getCallDeliveries(call, 1, 12, signal)).rejects.toThrow();
     expect(() => getCallDetail({ ...call, spanId: uuid }, signal)).toThrow();
+  } finally {
+    httpClient.defaults.adapter = original;
+  }
+});
+
+test("availability and call pagination submit the browser zone with unshifted calendar dates", async () => {
+  const original = httpClient.defaults.adapter;
+  const requests: Parameters<AxiosAdapter>[0][] = [];
+  httpClient.defaults.adapter = async (config) => {
+    requests.push(config);
+    return {
+      config,
+      status: 200,
+      statusText: "OK",
+      headers: {},
+      data:
+        config.url === "/agent-calls/availability"
+          ? {
+              collectionEnabled: true,
+              currentDayUtc: "2026-11-30",
+              currentDay: "2026-11-29",
+              toolNames: [],
+            }
+          : {
+              items: [],
+              totalCount: 0,
+              page: 1,
+              pageSize: 12,
+              asOf: timestamp,
+              coverage: {
+                status: "unknown",
+                effectiveFrom: null,
+                effectiveTo: null,
+                reasons: [],
+              },
+            },
+    };
+  };
+  try {
+    const signal = new AbortController().signal;
+    const availability = await getActivityAvailability(signal);
+    expect(availability.currentDay).toBe("2026-11-29");
+    const dates = { fromDay: availability.currentDay, toDay: "2026-11-30" };
+    await getAgentCalls(dates, {}, 1, 12, signal);
+    const timeZone =
+      new Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+    expect(requests.map(({ url, params }) => ({ url, params }))).toEqual([
+      { url: "/agent-calls/availability", params: { timeZone } },
+      {
+        url: "/agent-calls",
+        params: { ...dates, timeZone, page: 1, pageSize: 12 },
+      },
+    ]);
   } finally {
     httpClient.defaults.adapter = original;
   }

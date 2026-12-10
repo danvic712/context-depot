@@ -7,7 +7,6 @@
   border-radius: 20px;
   background: var(--surface);
   overflow: hidden;
-  animation: page-state-enter var(--motion-slow) ease-out both;
 }
 .page-state[data-kind="error"] {
   --state-accent: var(--warning);
@@ -191,16 +190,6 @@
 .page-state-footer a:hover svg {
   transform: translateX(3px);
 }
-@keyframes page-state-enter {
-  from {
-    opacity: 0;
-    transform: translateY(6px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
 @media (max-width: 760px) {
   .page-state {
     margin: 16px auto 32px;
@@ -304,9 +293,6 @@
 .shell:has(.page-state[data-layout="fullscreen"]) .page {
   padding: 0;
 }
-.shell:has(.page-state[data-layout="fullscreen"]) .route-content {
-  animation: none;
-}
 .page-state[data-layout="fullscreen"] {
   display: flex;
   flex-direction: column;
@@ -321,9 +307,10 @@
   width: 100%;
   margin-inline: auto;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
+  align-items: start;
   gap: clamp(32px, 5vw, 96px);
   min-height: 520px;
-  padding: 64px var(--content-inset);
+  padding: var(--page-top-gap) var(--content-inset) 64px;
 }
 .page-state[data-layout="fullscreen"] h1 {
   max-width: 12em;
@@ -404,7 +391,7 @@
     grid-template-columns: minmax(0, 1fr);
     gap: 32px;
     min-height: auto;
-    padding-block: 32px 40px;
+    padding-block-end: 40px;
   }
   .page-state[data-layout="fullscreen"] .page-state-art {
     width: min(100%, 360px);
@@ -444,6 +431,6 @@
   }
   .page-state[data-layout="fullscreen"] .page-state-body {
     gap: 24px;
-    padding-block: 24px 32px;
+    padding-block-end: 32px;
   }
 }

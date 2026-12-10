@@ -96,6 +96,7 @@
   "spacesFilterBoth": "同时有笔记和文档",
   "spacesFilterDays": "近 {{days}} 天",
   "spacesFilterCustom": "选择一段时间",
+  "spacesFilterChooseDate": "选择日期",
   "spacesFilterFrom": "开始日期",
   "spacesFilterTo": "结束日期",
   "spacesFilterDateError": "请选择开始和结束日期。结束日期应与开始日期相同或更晚。",

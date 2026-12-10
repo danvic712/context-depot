@@ -3,7 +3,6 @@ import { useTranslation } from "react-i18next";
 import { SearchIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { Skeleton } from "@/components/ui/skeleton";
 import {
   Empty,
   EmptyHeader,
@@ -43,16 +42,6 @@ export function SearchEmpty({
         </EmptyContent>
       )}
     </Empty>
-  );
-}
-
-export function SearchSkeleton() {
-  return (
-    <div className="search-skeleton" aria-hidden="true">
-      <Skeleton className="h-5 w-2/3" />
-      <Skeleton className="h-3 w-1/3" />
-      <Skeleton className="h-14 w-full" />
-    </div>
   );
 }
 

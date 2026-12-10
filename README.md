@@ -1,10 +1,6 @@
 # ContextDepot
 
-[![Release](https://img.shields.io/github/v/release/danvic712/context-depot?include_prereleases&sort=semver)](https://github.com/danvic712/context-depot/releases)
-[![Build and test](https://github.com/danvic712/context-depot/actions/workflows/build-and-test.yml/badge.svg?branch=main)](https://github.com/danvic712/context-depot/actions/workflows/build-and-test.yml?query=branch%3Amain)
-[![Docker image build and publish](https://github.com/danvic712/context-depot/actions/workflows/release-container.yml/badge.svg?event=release)](https://github.com/danvic712/context-depot/actions/workflows/release-container.yml)
-[![Docker Hub pulls](https://img.shields.io/docker/pulls/danvic712/context-depot)](https://hub.docker.com/r/danvic712/context-depot/tags)
-[![License](https://img.shields.io/github/license/danvic712/context-depot)](https://github.com/danvic712/context-depot/blob/main/LICENSE)
+[![Release](https://img.shields.io/github/v/release/danvic712/context-depot?include_prereleases&sort=semver&style=flat)](https://github.com/danvic712/context-depot/releases) [![npm pi-context-depot](https://img.shields.io/npm/v/@danvic712/pi-context-depot?label=pi-context-depot&style=flat)](https://www.npmjs.com/package/@danvic712/pi-context-depot) [![Build and test](https://img.shields.io/github/actions/workflow/status/danvic712/context-depot/build-and-test.yml?branch=main&label=build%20and%20test&style=flat)](https://github.com/danvic712/context-depot/actions/workflows/build-and-test.yml?query=branch%3Amain) [![Docker image build and publish](https://img.shields.io/github/actions/workflow/status/danvic712/context-depot/release-container.yml?event=release&label=docker%20image%20build%20and%20publish&style=flat)](https://github.com/danvic712/context-depot/actions/workflows/release-container.yml) [![Docker Hub pulls](https://img.shields.io/docker/pulls/danvic712/context-depot?style=flat)](https://hub.docker.com/r/danvic712/context-depot/tags) [![License](https://img.shields.io/github/license/danvic712/context-depot?style=flat)](https://github.com/danvic712/context-depot/blob/main/LICENSE)
 
 [English](README.md) · [简体中文](README.zh-CN.md)
 
@@ -87,14 +83,16 @@ This command exposes port `8080` on the server's network interfaces. Apply the s
 
 1. **Create a space.** Choose a recognizable name and identifier, such as `my-project`. Describe what you plan to keep there.
 2. **Set up search, or skip it.** A search model enables semantic search. You can add one later under **Settings → Model services**; keyword search is available without it.
-3. **Create an access key.** Name it after the app you want to connect. You can also create keys later under **Settings → Access keys**.
-4. **Review and save.** Copy the full access key and connection details when they appear. The full key is shown only once.
+3. **Connect apps.** Create an access key and name it after the app you want to connect. Save the full key when it appears; it is shown only once. You can also create keys later under **Settings → Access keys**.
+4. **Review and start.** Check your choices, then select **Save and get started**.
 
 The guide saves all settings at the last step. Keep the page open without refreshing until you finish.
 
 ## 3. Connect your assistant
 
-For automatic Session Memory, [choose the setup for your host](#optional-enable-session-memory). Codex users can also [copy a prompt to configure MCP and Hooks](#copy-the-codex-setup-prompt).
+For automatic Session Memory, [choose the setup for your host](#optional-enable-session-memory). To set up the connection with a local assistant, use the [Codex prompt](#copy-the-codex-setup-prompt) or the [Pi and ThinkRail prompt](#copy-the-pi-or-thinkrail-setup-prompt).
+
+The **Activity** page shows the MCP sender declared by `X-ContextDepot-Agent`: `codex`, `pi`, or `thinkrail` in the examples below. It does not identify a model or grant access. Missing or invalid values appear as Unknown. Turn off **Collect activity records** in **Settings** to stop local recording; existing records remain available. The Pi and ThinkRail extension sends background capture separately from ordinary MCP calls.
 
 In your client's MCP settings, select **Streamable HTTP** and enter:
 
@@ -190,7 +188,11 @@ Automatic capture scope: current project (can also be global or MCP only)
    env_http_headers = { "X-ContextDepot-Key" = "CONTEXTDEPOT_MCP_TOKEN" }
    If needed, explain how to make the variable available to the Codex
    process or set this header with http_headers in the private user
-   config.toml. Preserve other MCP settings.
+   config.toml. On that same connection, look for X-ContextDepot-Agent in
+   http_headers and env_http_headers, ignoring case. If absent in both, merge
+   "X-ContextDepot-Agent" = "codex" into http_headers. Preserve existing
+   values (including empty ones), credentials, and other settings. Do not
+   add a second http_headers table or add the activity label to hook inputs.
 3. For MCP only, skip hook installation. Otherwise fetch the JSON template
    directly from GitHub:
    https://raw.githubusercontent.com/danvic712/context-depot/main/scripts/codex/hooks.example.json
@@ -203,8 +205,9 @@ Automatic capture scope: current project (can also be global or MCP only)
    identify the conflict so I can decide how to handle it.
 4. Validate TOML and JSON, any installed hook targets, and the selected scope.
    Report the files changed, whether the key still needs setup, and whether
-   the MCP connection is verified. Tell me to restart Codex to load the
-   configuration. For capture, direct me to Settings → Hooks in the desktop
+   the MCP connection is verified. Report whether the activity header was
+   added or preserved, without printing its configured value. Tell me to
+   restart Codex to load the configuration. For capture, direct me to Settings → Hooks in the desktop
    app or /hooks in the CLI to review and trust the rules.
    Report trust and capture as verified only when they have been checked.
 ```
@@ -219,9 +222,12 @@ Configure or reuse the MCP connection in the Codex user `config.toml`. Use the r
 [mcp_servers.context-depot]
 url = "https://context-depot.example.com/mcp"
 env_http_headers = { "X-ContextDepot-Key" = "CONTEXTDEPOT_MCP_TOKEN" }
+
+[mcp_servers.context-depot.http_headers]
+"X-ContextDepot-Agent" = "codex"
 ```
 
-For a key stored in the private user `config.toml`, replace the `env_http_headers` line with `http_headers = { "X-ContextDepot-Key" = "<YOUR_ACCESS_KEY>" }`. Enter the key locally and keep it out of chats, project configuration, and hook files.
+For a key stored in the private user `config.toml`, remove `env_http_headers` and add `"X-ContextDepot-Key" = "<YOUR_ACCESS_KEY>"` to the existing `http_headers` table. Enter the key locally and keep it out of chats, project configuration, and hook files. Merge into your existing connection instead of duplicating the table. Ordinary calls and native hooks using it share the activity header; the hook's `agent` input is separate.
 
 Merge both entries from the [hook template on GitHub](https://github.com/danvic712/context-depot/blob/main/scripts/codex/hooks.example.json) into the chosen `hooks.json`. Both `server` fields must match the actual connection name, such as `context_depot` in an existing configuration.
 
@@ -231,7 +237,7 @@ When upgrading, update the server and database. Existing `session_capture` rules
 
 Restart Codex to load the configuration, then open a new chat. For project hooks, open the chat in that trusted project. Use `/mcp` to confirm that ContextDepot is connected and exposes `session_capture`. Review and trust both rules in **Settings → Hooks** in the desktop app or `/hooks` in the CLI.
 
-State a clear decision you want to keep and include the project name. To test child space creation, also name its existing category. After the turn ends, search for the decision in the destination space in ContextDepot. Processing runs once per minute and can take several cycles.
+State a clear decision you want to keep and include the project name. To test child space creation, also name an existing parent space. After the turn ends, search for the decision in the destination space in ContextDepot. Processing runs once per minute and can take several cycles.
 
 If you have a `receiptId` or `turnReceiptId` from the MCP result's structured content, query `session_capture_status` with one of them. `accepted` means queued. `saved` means the memory was saved. Use `context_get` with the returned Context ID to inspect the space, summary, and supporting user quote.
 
@@ -254,9 +260,44 @@ Install `@danvic712/pi-context-depot` in your client after an npm release with a
 
 To pin an installation, replace `@latest` with a published version.
 
-Once loaded, the extension automatically captures eligible turns when the host has a single enabled ContextDepot MCP connection exposing `session_capture`. ContextDepot routes each turn to a Workspace. [See connection requirements and how to stop capture](extensions/pi/README.md#automatic-activation).
+Automatic capture requires a single enabled ContextDepot MCP entry with a resolvable `X-ContextDepot-Key` header and an exposed `session_capture` tool. The extension reuses the configuration, not the host's authenticated connection. Use an environment variable available to the host process; `!command` headers and OAuth or host sign-in credentials are not supported for capture, even if ordinary MCP tools work. [See connection requirements and how to stop capture](extensions/pi/README.md#automatic-activation).
 
-To verify capture, finish a turn with a clear project decision and check its Workspace after background processing. If you have a receipt ID, call `session_capture_status` on the same connection. `accepted` means the turn was queued.
+In a release with automatic source headers, background capture requests default to `pi` or `thinkrail` unless a source is already configured. For ordinary tools, label the host connection separately:
+
+#### Copy the Pi or ThinkRail setup prompt
+
+Paste this into a local chat in the host you want to configure. Replace the two placeholders. If the host runs on another machine, run it there. This configures ordinary MCP calls; it does not install the extension or enable Session Memory.
+
+```text
+Configure the ContextDepot MCP connection on this machine.
+Sending host: <Pi or ThinkRail>
+ContextDepot address: <existing connection or actual https://your-server/mcp>
+
+1. Identify the selected host's effective MCP configuration, including any
+   trusted project override, and confirm its ContextDepot endpoint. Do not
+   identify it by server alias alone. Ask if the host, endpoint, active entry,
+   or whether the entry is shared is unclear. Do not print credentials.
+2. Reuse the matching entry and its key source. For a new connection, add a
+   Streamable HTTP entry to the selected host's user-level mcp.json with the
+   supplied URL and a header named X-ContextDepot-Key referencing
+   ${CONTEXTDEPOT_MCP_TOKEN}. Tell me how to make that variable available to
+   the host process; do not request the key in chat. Do not change trust,
+   enabled state, tool exposure, or other servers.
+3. If the connection entry is exclusive to the selected host and its headers
+   do not already declare X-ContextDepot-Agent (ignoring case), add that
+   header with value pi for standalone Pi or thinkrail for ThinkRail. When
+   a Codex model runs inside ThinkRail, use thinkrail if ThinkRail sends the
+   requests. Preserve any explicit value, including an empty value. If the
+   same entry is shared by both hosts, do not write a fixed source; explain
+   that I need distinct configurations to distinguish ordinary calls.
+4. Validate the JSON and report only what changed and what still needs
+   approval or verification. Tell me how to reload and make a read-only call
+   to check its source on the ContextDepot **Activity** page, if activity records are enabled.
+```
+
+#### Verify capture
+
+To verify capture, finish a turn with a clear project decision. If you have a `turnReceiptId`, call `session_capture_status` on the same connection. `accepted` means the turn was queued, not that knowledge was saved. `workspace_no_match` means the server did not find a Workspace for the turn.
 
 If you previously installed a local copy of the extension, remove that entry before switching to npm. Keep one copy of the Skill in the host.
 
@@ -272,7 +313,7 @@ Before rolling back to a version that requires the old database setting, stop th
 
 ## Back up and update
 
-Workspace is the top level for organizing knowledge. Create independent root workspaces or group related work in child workspaces. Each access key has its own workspace grants.
+A space is the top level for organizing knowledge; MCP tools call it a Workspace. Create independent root spaces or group related work in subspaces. Each access key has its own space grants.
 
 When upgrading a database that still contains the former Depot tables, back up PostgreSQL and the Markdown directory first. The upgrade removes the Depot tables and preserves existing keys, workspace IDs, grants and Markdown files in place. The migration stops if the database contains multiple legacy Depots. Restore the pre-upgrade backup to return to a version that uses those tables.
 

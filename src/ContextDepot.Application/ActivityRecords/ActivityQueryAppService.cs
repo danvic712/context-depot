@@ -14,19 +14,21 @@ public sealed class ActivityQueryAppService(IActivityQueryRepository repository,
     IActivityToolCatalog tools, TimeProvider timeProvider) : IActivityQueryAppService
 {
     /// <inheritdoc />
-    public async Task<ActivityAvailability> GetAvailabilityAsync(CancellationToken cancellationToken)
+    public async Task<ActivityAvailability> GetAvailabilityAsync(string? timeZone, CancellationToken cancellationToken)
     {
+        var zone = ActivityCalendar.ResolveZone(timeZone);
         var setting = await settings.GetAsync(cancellationToken);
         var asOf = timeProvider.GetUtcNow();
         return new(setting.CollectionEnabled, DateOnly.FromDateTime(asOf.UtcDateTime),
-            tools.GetToolNames().Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray());
+            tools.GetToolNames().Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray(),
+            ActivityCalendar.DayAt(asOf, zone));
     }
 
     /// <inheritdoc />
     public async Task<DatedActivityPage<AgentCallSummary>> ListCallsAsync(AgentCallFilters filters, PaginationQuery pagination,
         CancellationToken cancellationToken)
     {
-        var dates = ParseDates(filters.FromDay, filters.ToDay);
+        var dates = ParseDates(filters.FromDay, filters.ToDay) with { TimeZone = ActivityCalendar.ResolveZone(filters.TimeZone) };
         if (filters.AccessKeyId == Guid.Empty) throw Invalid("accessKeyId");
         if (filters.ToolName is not null && (string.IsNullOrWhiteSpace(filters.ToolName) || filters.ToolName.Any(char.IsControl)))
             throw Invalid("toolName");

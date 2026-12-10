@@ -17,27 +17,31 @@ import {
 import { ActivityCallsSkeleton } from "./activity-skeletons";
 import { getAgentCalls, type AgentCallSummary } from "./activity-api";
 import { type ActivityDates, type CallFilters } from "./activity-query";
-import { ActivityListPagination } from "./ActivityListPagination";
+import {
+  ActivityListPagination,
+  ActivityRecordPagination,
+} from "./ActivityListPagination";
 import { useActivityPager } from "./use-activity-pager";
 import { ActivitySessionContext } from "./activity-session";
+import { activityLocalDay } from "./activity-time";
 
 interface CallsActivityProps {
   dates: ActivityDates;
   filters: CallFilters;
   coverageTarget: HTMLElement | null;
   tools: string[];
-  currentDayUtc: string;
+  currentDay: string;
   /** Background query key, excluding the opened call ID. */
   selectionKey: string;
   onSearch(dates: ActivityDates, filters: CallFilters): void;
   onOpenCall(call: ActivitySpanIdentity, anchor: string): void;
 }
 
-/** Group the page's calls by their UTC day, keeping the API's ordering. */
+/** Group the page's calls by local date, keeping the API's instant ordering. */
 function groupCallsByDay(items: AgentCallSummary[]) {
   const groups: { day: string; items: AgentCallSummary[] }[] = [];
   for (const call of items) {
-    const day = call.startedAt.slice(0, 10);
+    const day = activityLocalDay(call.startedAt);
     const last = groups[groups.length - 1];
     if (last && last.day === day) last.items.push(call);
     else groups.push({ day, items: [call] });
@@ -51,7 +55,7 @@ export function CallsActivity({
   filters,
   tools,
   coverageTarget,
-  currentDayUtc,
+  currentDay,
   selectionKey,
   onSearch,
   onOpenCall,
@@ -63,7 +67,7 @@ export function CallsActivity({
         dates={dates}
         filters={filters}
         tools={tools}
-        today={currentDayUtc}
+        today={currentDay}
         queryKey={selectionKey}
         onSearch={onSearch}
       />
@@ -94,7 +98,7 @@ function CallsResults({
   selectionKey,
   onSearch,
   onOpenCall,
-}: Omit<CallsActivityProps, "tools" | "currentDayUtc">) {
+}: Omit<CallsActivityProps, "tools" | "currentDay">) {
   const { t } = useTranslation("activity");
   const { fromDay, toDay } = dates;
   const { accessKeyId, agentSource, toolName, outcome } = filters;
@@ -166,7 +170,7 @@ function CallsResults({
               </ActivityDayGroup>
             ))}
           </ol>
-          <section className="border-t px-3 py-2">{pagination}</section>
+          <ActivityRecordPagination>{pagination}</ActivityRecordPagination>
         </Card>
       ) : (
         <ActivityEmpty

@@ -9,11 +9,10 @@ export function HomeHeroLayout({
   search: ReactNode;
 }) {
   return (
-    <div className="home-hero">
-      <div className="home-hero-copy">{children}</div>
+    <section className="home-hero">
+      {children}
       {search}
-      <div className="home-hero-art" aria-hidden="true" />
-    </div>
+    </section>
   );
 }
 

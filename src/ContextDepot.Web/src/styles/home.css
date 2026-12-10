@@ -1,37 +1,10 @@
 .page.home {
-  padding-top: 0;
-  padding-bottom: 40px;
+  padding-block-end: 40px;
 }
 .home-hero {
-  container-type: inline-size;
-  position: relative;
-  isolation: isolate;
-  padding: 28px 0;
+  padding-block-end: 28px;
   margin-bottom: 24px;
   border-bottom: 1px solid var(--border);
-}
-.home-hero-copy {
-  position: relative;
-  max-width: 960px;
-}
-.home-hero-art {
-  display: none;
-  position: absolute;
-  top: 32px;
-  right: 24px;
-  width: 160px;
-  height: 160px;
-  pointer-events: none;
-  user-select: none;
-}
-@container (min-width: 1180px) {
-  .home-hero-art {
-    display: block;
-    background: url("../assets/knowledge-keeper.png") center / contain no-repeat;
-  }
-  .home-hero-copy {
-    max-width: min(960px, calc(100% - 208px));
-  }
 }
 .home .space-card {
   box-shadow: 0 2px 6px color-mix(in srgb, var(--primary) 6%, transparent);
@@ -165,32 +138,6 @@
   flex-direction: column;
   flex: 1;
   min-width: 0;
-}
-.home-section-content[data-loading="true"] > .workspace-grid,
-.home-section-content[data-loading="true"] > .home-knowledge-list {
-  animation: app-reveal var(--motion-normal) ease-out;
-}
-.home-hero .page-heading,
-.home-section-content[data-loading="false"] {
-  animation: home-content-reveal var(--motion-normal) ease-out;
-}
-@keyframes home-content-reveal {
-  from {
-    opacity: 0.4;
-    transform: translateY(4px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .home-hero .page-heading,
-  .home-section-content[data-loading="true"] > .workspace-grid,
-  .home-section-content[data-loading="true"] > .home-knowledge-list,
-  .home-section-content[data-loading="false"] {
-    animation: none;
-  }
 }
 .home-about {
   display: flex;
@@ -544,9 +491,6 @@
     grid-template-columns: minmax(0, 1fr) 224px;
     gap: var(--space-6);
   }
-  .home-hero-copy {
-    max-width: 100%;
-  }
   .home .search-box {
     width: 100%;
   }
@@ -570,17 +514,8 @@
   .home-guide-tips {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
-  .home-hero-copy {
-    max-width: 100%;
-  }
-  .home .search-box {
-    width: 100%;
-  }
 }
 @media (max-width: 640px) {
-  .home-hero .page-heading h1 {
-    word-break: keep-all;
-  }
   .home .space-card {
     display: grid;
     grid-template-columns: 36px minmax(0, 1fr);
@@ -610,7 +545,7 @@
     padding-top: 8px;
   }
   .home-hero {
-    padding: 24px 0;
+    padding-block-end: 24px;
   }
   .home-guide-tips {
     grid-template-columns: 1fr;

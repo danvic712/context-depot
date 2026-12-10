@@ -12,6 +12,7 @@ import {
   knowledgeKindLabels,
 } from "@/features/knowledge/knowledge-types";
 import { knowledgeKey } from "@/features/knowledge/knowledge-models";
+import { paginationDefaults } from "@/lib/pagination";
 import configuredI18n from "@/lib/i18n";
 
 export function SpaceKnowledgeColumns({
@@ -19,13 +20,13 @@ export function SpaceKnowledgeColumns({
 }: {
   loading?: boolean;
 }) {
-  const { t } = useTranslation(undefined, {
+  const { t, ready } = useTranslation(undefined, {
     i18n: configuredI18n,
     useSuspense: false,
   });
   return (
     <div className="space-knowledge-columns" aria-hidden="true">
-      {loading ? (
+      {loading && !ready ? (
         <>
           <Skeleton className="h-3 w-12" />
           <Skeleton className="h-3 w-10" />
@@ -133,7 +134,7 @@ export function SpaceKnowledgeList({
 
 export function SpaceKnowledgeSkeleton({
   layout = "list",
-  count = 6,
+  count = paginationDefaults.pageSize,
 }: {
   layout?: "list" | "cards";
   count?: number;
@@ -145,17 +146,21 @@ export function SpaceKnowledgeSkeleton({
       aria-hidden="true"
     >
       <SpaceKnowledgeColumns loading />
-      <div className="space-knowledge-list" data-layout={layout}>
+      <ul className="space-knowledge-list" data-layout={layout}>
         {Array.from({ length: count }, (_, index) => (
-          <div className="space-knowledge-row" key={index}>
-            <Skeleton className="space-knowledge-icon" />
-            <Skeleton className="space-knowledge-title h-4 w-3/4" />
-            <Skeleton className="space-knowledge-type h-3 w-16" />
-            <Skeleton className="space-knowledge-date h-3 w-20" />
-            <Skeleton className="space-knowledge-arrow h-3" />
-          </div>
+          <li key={index}>
+            <div className="space-knowledge-row space-knowledge-row-skeleton">
+              <Skeleton className="space-knowledge-icon" />
+              <span className="space-knowledge-title">
+                <Skeleton as="span" className="block h-4 w-3/4" />
+              </span>
+              <Skeleton className="space-knowledge-type h-3 w-16" />
+              <Skeleton className="space-knowledge-date h-3 w-20" />
+              <Skeleton className="space-knowledge-arrow" />
+            </div>
+          </li>
         ))}
-      </div>
+      </ul>
     </div>
   );
 }

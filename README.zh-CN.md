@@ -1,10 +1,6 @@
 # ContextDepot
 
-[![发布版本](https://img.shields.io/github/v/release/danvic712/context-depot?include_prereleases&sort=semver)](https://github.com/danvic712/context-depot/releases)
-[![构建与测试](https://github.com/danvic712/context-depot/actions/workflows/build-and-test.yml/badge.svg?branch=main)](https://github.com/danvic712/context-depot/actions/workflows/build-and-test.yml?query=branch%3Amain)
-[![Docker 镜像构建与发布](https://github.com/danvic712/context-depot/actions/workflows/release-container.yml/badge.svg?event=release)](https://github.com/danvic712/context-depot/actions/workflows/release-container.yml)
-[![Docker Hub 拉取量](https://img.shields.io/docker/pulls/danvic712/context-depot)](https://hub.docker.com/r/danvic712/context-depot/tags)
-[![许可证](https://img.shields.io/github/license/danvic712/context-depot)](https://github.com/danvic712/context-depot/blob/main/LICENSE)
+[![发布版本](https://img.shields.io/github/v/release/danvic712/context-depot?include_prereleases&sort=semver&style=flat)](https://github.com/danvic712/context-depot/releases) [![npm 包版本](https://img.shields.io/npm/v/@danvic712/pi-context-depot?label=pi-context-depot&style=flat)](https://www.npmjs.com/package/@danvic712/pi-context-depot) [![构建与测试](https://img.shields.io/github/actions/workflow/status/danvic712/context-depot/build-and-test.yml?branch=main&label=build%20and%20test&style=flat)](https://github.com/danvic712/context-depot/actions/workflows/build-and-test.yml?query=branch%3Amain) [![Docker 镜像构建与发布](https://img.shields.io/github/actions/workflow/status/danvic712/context-depot/release-container.yml?event=release&label=docker%20image%20build%20and%20publish&style=flat)](https://github.com/danvic712/context-depot/actions/workflows/release-container.yml) [![Docker Hub 拉取量](https://img.shields.io/docker/pulls/danvic712/context-depot?style=flat)](https://hub.docker.com/r/danvic712/context-depot/tags) [![许可证](https://img.shields.io/github/license/danvic712/context-depot?style=flat)](https://github.com/danvic712/context-depot/blob/main/LICENSE)
 
 [English](README.md) · [简体中文](README.zh-CN.md)
 
@@ -87,14 +83,16 @@ docker run -d \
 
 1. **创建空间。** 填写容易识别的名称和标识，例如 `my-project`，并描述这里准备保存什么。
 2. **设置搜索，或先跳过。** 搜索模型用于语义搜索，也可以稍后在**设置 → 模型服务**中添加；关键词搜索无需配置模型。
-3. **创建访问密钥。** 建议用要连接的应用命名。也可以稍后在**设置 → 访问密钥**中创建。
-4. **确认并保存。** 出现完整密钥和连接信息时，请复制并妥善保存。完整密钥只显示一次。
+3. **连接应用。** 创建访问密钥，建议用要连接的应用命名。密钥出现时请立即保存，它只显示一次。也可以稍后在**设置 → 访问密钥**中创建。
+4. **确认并开始。** 检查选择后，点击**保存并开始使用**。
 
 向导会在最后一步统一保存设置。完成前请保持页面打开，不要刷新。
 
 ## 3. 连接你的助手
 
-如需自动捕获，请[按宿主选择会话记忆配置](#可选启用会话记忆)。Codex 用户也可以[复制配置提示词](#复制提示词让-codex-配置)，配置 MCP 和 Hook。
+如需自动捕获，请[按宿主选择会话记忆配置](#可选启用会话记忆)。也可以让本机助手配置连接：使用 [Codex 提示词](#复制提示词让-codex-配置)或 [Pi 与 ThinkRail 提示词](#复制提示词让-pi-或-thinkrail-配置)。
+
+**活动记录**页面通过 `X-ContextDepot-Agent` 显示 MCP 请求的实际发送方，例如 `codex`、`pi` 或 `thinkrail`。它不识别模型，也不授予权限；缺失或无效时显示「未知」。关闭**设置 → 采集活动记录**即可停止本地采集，已有记录仍可查看。Pi 与 ThinkRail 扩展的后台捕获和普通 MCP 调用分开发送。
 
 在客户端的 MCP 设置中选择 **Streamable HTTP**，填写：
 
@@ -186,7 +184,10 @@ MCP 地址：自动识别（首次连接请替换为实际的 https://你的服�
    context-depot。缺少密钥来源时，添加以下单行 TOML 配置：
    env_http_headers = { "X-ContextDepot-Key" = "CONTEXTDEPOT_MCP_TOKEN" }
    如需补密钥，告诉我如何让 Codex 进程读取该环境变量，或在私有的用户 config.toml
-   用 http_headers 设置该请求头。保留其他 MCP 设置。
+   用 http_headers 设置该请求头。在同一连接的 http_headers 和 env_http_headers
+   中忽略大小写检查 X-ContextDepot-Agent；仅在两处都未声明时，把
+   "X-ContextDepot-Agent" = "codex" 合并到 http_headers。保留已有值（包括空值）、
+   密钥来源和其他设置。不要重复定义 http_headers，也不要将活动来源头写入 Hook 参数。
 3. 选择“仅连接 MCP”时跳过 Hook 安装。否则直接从 GitHub 读取 JSON 模板：
    https://raw.githubusercontent.com/danvic712/context-depot/main/scripts/codex/hooks.example.json
    将 UserPromptSubmit 和 Stop 合并到所选范围的 hooks.json。当前项目使用
@@ -195,7 +196,8 @@ MCP 地址：自动识别（首次连接请替换为实际的 https://你的服�
    跳过已有的相同规则。发现旧 Hook 会重复抓取、连接或 Hook 被禁用，或配置无法解析时，
    告诉我具体冲突，由我决定如何处理。
 4. 校验 TOML 和 JSON、适用的 Hook 及其服务器名和范围。报告实际改动路径、
-   密钥配置状态和 MCP 连接是否已验证。提示我重启 Codex 以加载配置。若安装了 Hook，
+   密钥配置状态和 MCP 连接是否已验证。说明活动来源已补写还是沿用，不输出配置值。
+   提示我重启 Codex 以加载配置。若安装了 Hook，
    让我到桌面端“设置 → Hooks”或 CLI 的 /hooks 审查并信任规则。
    按实际验证结果报告 Hook 信任和抓取状态。
 ```
@@ -210,9 +212,12 @@ MCP 地址：自动识别（首次连接请替换为实际的 https://你的服�
 [mcp_servers.context-depot]
 url = "https://context-depot.example.com/mcp"
 env_http_headers = { "X-ContextDepot-Key" = "CONTEXTDEPOT_MCP_TOKEN" }
+
+[mcp_servers.context-depot.http_headers]
+"X-ContextDepot-Agent" = "codex"
 ```
 
-也可在私有的用户 `config.toml` 中用 `http_headers = { "X-ContextDepot-Key" = "<YOUR_ACCESS_KEY>" }` 替换 `env_http_headers` 这一行。在本机编辑密钥，避免把它放进聊天、项目配置或 Hook 文件。
+如需在私有的用户 `config.toml` 保存密钥，删除 `env_http_headers`，并在现有 `http_headers` 表内加入 `"X-ContextDepot-Key" = "<YOUR_ACCESS_KEY>"`。在本机编辑密钥，不放进聊天、项目配置或 Hook 文件。有现成连接时请合并，勿重复建表。普通调用和复用该连接的原生 Hook 共用活动来源头；它与 Hook 的 `agent` 参数无关。
 
 将 [GitHub 上的 Hook 模板](https://github.com/danvic712/context-depot/blob/main/scripts/codex/hooks.example.json) 中的两条规则合并到选定的 `hooks.json`。两处 `server` 要与实际连接名一致，例如有的配置使用 `context_depot`。
 
@@ -222,7 +227,7 @@ env_http_headers = { "X-ContextDepot-Key" = "CONTEXTDEPOT_MCP_TOKEN" }
 
 重启 Codex 以加载配置，再开启新聊天。使用项目级 Hook 时，请在该受信任项目中开启。用 `/mcp` 确认 ContextDepot 已连接且提供 `session_capture`，并在桌面端**设置 → Hooks**或 CLI 的 `/hooks` 中审查并信任两条规则。
 
-说一条明确、希望长期保留的项目决策，带上项目名。若要验证创建子空间，也可以写明它所属的现有类别。完成一轮后，在 ContextDepot 网页的目标空间搜索该决策。处理任务每分钟运行一次，结果可能需要等待几个周期。
+说一条明确、希望长期保留的项目决策，带上项目名。若要验证创建子空间，也可以写明一个现有的父空间。完成一轮后，在 ContextDepot 网页的目标空间搜索该决策。处理任务每分钟运行一次，结果可能需要等待几个周期。
 
 如果从 MCP 调用的结构化结果中取到了 `receiptId` 或 `turnReceiptId`，可以任选其一用 `session_capture_status` 查询。`accepted` 表示已入队，`saved` 表示已保存。用返回的 Context ID 调用 `context_get` 可以检查空间、摘要和用户原文。
 
@@ -245,9 +250,38 @@ env_http_headers = { "X-ContextDepot-Key" = "CONTEXTDEPOT_MCP_TOKEN" }
 
 需要固定版本时，将 `@latest` 换成已发布的具体版本。
 
-宿主加载扩展后，只要已有唯一启用且提供 `session_capture` 的 ContextDepot MCP 连接，就会自动捕获合格回合。ContextDepot 自动为每个回合路由 Workspace。[查看连接要求和停用方式](extensions/pi/README.md#自动启用)。
+自动捕获要求宿主仅启用一个声明了可解析 `X-ContextDepot-Key` 请求头的 ContextDepot MCP 条目，并公开 `session_capture`。扩展复用的是配置，不是宿主已认证的连接。建议使用宿主进程可读取的环境变量；`!command` 请求头、OAuth 和宿主登录态即使能用于普通 MCP，也不能用于自动捕获。[查看连接要求和停用方式](extensions/pi/README.md#自动启用)。
 
-要验证捕获，可完成一轮包含明确项目决策的对话，等待后台处理后检查对应 Workspace。若有收据 ID，可通过同一连接调用 `session_capture_status`。`accepted` 表示已入队。
+支持自动来源头的版本会给后台捕获请求默认标注 `pi` 或 `thinkrail`，已有显式来源优先。普通工具调用需单独标注宿主连接：
+
+#### 复制提示词让 Pi 或 ThinkRail 配置
+
+在需要配置的宿主所在机器打开本地聊天，替换两处占位项后粘贴。此步骤配置普通 MCP 调用，不会安装扩展或开启会话记忆。
+
+```text
+请在这台机器配置 ContextDepot MCP 连接。
+实际发送请求的宿主：<Pi 或 ThinkRail>
+ContextDepot 地址：<已有连接或实际的 https://你的服务地址/mcp>
+
+1. 确认所选宿主的生效 MCP 配置（包括可信项目的覆盖项）和 ContextDepot 地址。
+   不要只按连接别名判断。宿主、地址、生效条目或是否共享不明确时，先询问我。
+   不要输出密钥。
+2. 复用匹配的连接和密钥来源。首次连接时，在该宿主的用户级 mcp.json 添加
+   Streamable HTTP 条目，使用我提供的地址，并让 X-ContextDepot-Key 请求头引用
+   ${CONTEXTDEPOT_MCP_TOKEN}。告诉我如何让宿主进程读取该变量，不要在聊天中索要
+   密钥。不要更改审批、启用状态、工具公开范围或其他服务器。
+3. 仅在连接条目由所选宿主独用，而且 headers 未声明 X-ContextDepot-Agent
+   （忽略大小写）时，补写该头：独立 Pi 用 pi，ThinkRail 用 thinkrail。即使模型
+   是 Codex，只要 MCP 请求由 ThinkRail 发送，就用 thinkrail。保留已有显式值，
+   包括空值。若两个宿主共用同一条目，不要写固定来源；告诉我区分普通调用需要
+   隔离的配置。
+4. 校验 JSON，只报告改动范围和仍需审批或验证的事项。告诉我如何重载连接、
+   发起一次只读调用，并在启用活动采集时通过 ContextDepot 的**活动记录**页面确认来源。
+```
+
+#### 验证捕获
+
+要验证捕获，可完成一轮包含明确项目决策的对话。若有 `turnReceiptId`，可通过同一连接调用 `session_capture_status`。`accepted` 表示已入队，不代表已保存知识；`workspace_no_match` 表示服务端未匹配到 Workspace。
 
 从本地版切换到 npm 时，先移除宿主中的旧扩展条目。宿主只需保留一份 ContextDepot Skill。
 
@@ -263,7 +297,7 @@ Hangfire 的定义、排队任务和执行历史只保存在内存中。重启�
 
 ## 备份与更新
 
-Workspace 是知识组织的最高层。可以创建独立的根空间，也可以通过子空间组织相关知识。每把访问密钥分别获得 Workspace 授权。
+空间是知识组织的最高层，在 MCP 工具中称为 Workspace。可以创建独立的根空间，也可以通过子空间组织相关知识。每把访问密钥分别获得空间授权。
 
 如果旧数据库仍有 Depot 表，请先备份 PostgreSQL 和 Markdown 目录。升级会移除 Depot 表，并保留现有密钥、Workspace ID、授权和原位置的 Markdown 文件。如果旧数据库有多个 Depot，迁移会停止。若需回退到仍使用这些表的版本，请恢复升级前的备份。
 

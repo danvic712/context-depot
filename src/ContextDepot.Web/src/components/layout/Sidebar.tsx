@@ -87,7 +87,9 @@ export function Sidebar() {
               )}
             >
               <Icon size={20} aria-hidden="true" />
-              <span>{t(item === "activity" ? "activityLog" : item)}</span>
+              <span>
+                {t(item === "activity" ? "activityNavigation" : item)}
+              </span>
               {pending && (
                 <span className="sr-only" role="status">
                   {t("loading")}
@@ -128,6 +130,10 @@ export function SidebarSkeleton() {
             <Skeleton className="h-3 w-10" />
           </div>
         ))}
+      </div>
+      <div className="rail-status">
+        <Skeleton className="size-1.5 rounded-full" />
+        <Skeleton className="h-3 w-10" />
       </div>
     </aside>
   );

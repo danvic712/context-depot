@@ -30,7 +30,7 @@ export function normalizeAgentSource(value: string): string | undefined {
 }
 
 /** Check calendar validity, not just the query parameter's shape. */
-export function isUtcDay(value: string): boolean {
+export function isCalendarDay(value: string): boolean {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value) || value.startsWith("0000"))
     return false;
   const time = Date.parse(value);
@@ -40,15 +40,15 @@ export function isUtcDay(value: string): boolean {
 }
 
 /** Shift an already-validated calendar day without using the browser's time zone. */
-export function shiftUtcDay(day: string, delta: number): string {
+export function shiftCalendarDay(day: string, delta: number): string {
   return new Date(Date.parse(day) + delta * dayMs).toISOString().split("T")[0];
 }
 
-/** Inclusive UI window ending on the supplied UTC day; the wire upper bound is exclusive. */
+/** Inclusive UI window ending on the supplied local calendar day; the wire end is exclusive. */
 export function recentActivityDates(today: string, length = 7): ActivityDates {
   return {
-    fromDay: shiftUtcDay(today, 1 - length),
-    toDay: shiftUtcDay(today, 1),
+    fromDay: shiftCalendarDay(today, 1 - length),
+    toDay: shiftCalendarDay(today, 1),
   };
 }
 
@@ -60,11 +60,11 @@ export function validActivityDates(
   const { fromDay, toDay } = dates;
   const length = (Date.parse(toDay) - Date.parse(fromDay)) / dayMs;
   return (
-    isUtcDay(fromDay) &&
-    isUtcDay(toDay) &&
+    isCalendarDay(fromDay) &&
+    isCalendarDay(toDay) &&
     length > 0 &&
     length <= 90 &&
-    (!today || toDay <= shiftUtcDay(today, 1))
+    (!today || toDay <= shiftCalendarDay(today, 1))
   );
 }
 
@@ -94,7 +94,7 @@ export function activityViewKey(query: ActivityQuery): string {
 /** Validate a stored view state; return null for anything malformed. */
 export function parseActivityState(
   value: unknown,
-  available?: { currentDayUtc: string; toolNames: string[] },
+  available?: { currentDay: string; toolNames: string[] },
 ): ActivityQuery | null {
   if (typeof value !== "object" || value === null || Array.isArray(value))
     return null;
@@ -134,7 +134,7 @@ export function parseActivityState(
 /** Validate the timeline filters and date window alongside its parsed detail identity. */
 function parseActivityQuery(
   params: URLSearchParams,
-  available?: { currentDayUtc: string; toolNames: string[] },
+  available?: { currentDay: string; toolNames: string[] },
   call?: ActivitySpanIdentity,
 ): ActivityQuery | null {
   const tab = params.get("tab") ?? "calls";
@@ -146,7 +146,7 @@ function parseActivityQuery(
     if (
       !fromDay ||
       !toDay ||
-      !validActivityDates({ fromDay, toDay }, available?.currentDayUtc)
+      !validActivityDates({ fromDay, toDay }, available?.currentDay)
     )
       return null;
     dates = { fromDay, toDay };

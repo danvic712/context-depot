@@ -17,7 +17,10 @@ import type { useDirectoryPage } from "./use-space-directory";
 import { directoryParams, hasDirectoryFilters } from "./directory-query";
 import { directoryScrollStorageKey } from "./directory-enums";
 import { paginationDefaults } from "@/lib/pagination";
-import { WorkspaceTreeEntry } from "./WorkspaceTreeEntry";
+import {
+  WorkspaceTreeEntry,
+  WorkspaceTreeEntrySkeleton,
+} from "./WorkspaceTreeEntry";
 import { useWorkspaceTree } from "./use-workspace-tree";
 import {
   SpaceDirectoryHeading,
@@ -27,16 +30,22 @@ import {
 
 export function SpaceListSkeleton({
   count = paginationDefaults.pageSize,
+  tree = false,
 }: {
   count?: number;
+  tree?: boolean;
 }) {
   return (
     <>
-      {Array.from({ length: count }, (_, index) => (
-        <li key={index} className="workspace-skeleton-entry" aria-hidden="true">
-          <WorkspaceRowSkeleton />
-        </li>
-      ))}
+      {Array.from({ length: count }, (_, index) =>
+        tree ? (
+          <WorkspaceTreeEntrySkeleton key={index} />
+        ) : (
+          <li key={index} className="workspace-list-entry" aria-hidden="true">
+            <WorkspaceRowSkeleton />
+          </li>
+        ),
+      )}
     </>
   );
 }
@@ -139,7 +148,6 @@ export function SpaceDirectory({
           <ul
             key={initial ? "loading" : `${scopeKey}:${page}`}
             className="workspace-list"
-            data-loading={initial || undefined}
             onKeyDown={(event) => {
               if (event.altKey || event.ctrlKey || event.metaKey) return;
               const link = (
@@ -170,6 +178,7 @@ export function SpaceDirectory({
           >
             {initial && (
               <SpaceListSkeleton
+                tree={!filtered}
                 count={
                   totalCount === undefined
                     ? pageSize

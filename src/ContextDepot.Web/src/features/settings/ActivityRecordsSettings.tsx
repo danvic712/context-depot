@@ -19,6 +19,7 @@ import {
   type ActivityCollectionSettings,
   type ActivityRecordsUpdate,
 } from "./settings-api";
+import { SettingsBodySkeleton } from "./SettingsBodySkeleton";
 import { SettingsResourceState } from "./SettingsResourceState";
 import { useSettingsResource } from "./use-settings-resource";
 
@@ -87,7 +88,11 @@ export function ActivityRecordsSettings() {
         )
       }
     >
-      <SettingsResourceState resource={resource} onRetry={resource.refresh} />
+      <SettingsResourceState
+        resource={resource}
+        onRetry={resource.refresh}
+        placeholder={<SettingsBodySkeleton section="activity-records" />}
+      />
       {saveError && (
         <RequestFeedback
           title={t("settingsActivityRecordsSaveError")}

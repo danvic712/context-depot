@@ -180,7 +180,12 @@ describe("Home collection states", () => {
         expect(html.match(/space-card-skeleton/g)).toHaveLength(4);
         expect(html).not.toContain("Create your first space");
         expect(html).not.toContain("Start with your first piece of knowledge.");
-        expect(html).not.toContain("Continue with the knowledge you’ve saved.");
+        expect(html).not.toContain(
+          "<h1>Continue with the knowledge you’ve saved.</h1>",
+        );
+        expect(html).toContain(
+          '<span class="invisible">Continue with the knowledge you’ve saved.</span>',
+        );
         expect(html).not.toContain("home-create-tile");
         expect(html).toContain('role="search"');
       } finally {
@@ -324,7 +329,8 @@ describe("Sidebar navigation", () => {
       expect(menu(html)).toMatch(
         /href="\/spaces".*href="\/activity".*href="\/settings"/,
       );
-      expect(menu(html)).toContain("Activity log");
+      expect(menu(html)).toContain(">Activity</span>");
+      expect(menu(html)).not.toContain("Activity log");
       expect(menu(html)).not.toContain("Timeline");
       expect(html).toContain('class="rail-brand-link"');
       expect(html).toContain(
@@ -381,7 +387,7 @@ describe("Sidebar navigation", () => {
     }
   });
 
-  test("pending navigation shows feedback without rendering old page content", async () => {
+  test("pending navigation keeps the current page and exposes busy feedback immediately", async () => {
     await english();
     let release!: () => void;
     const deferred = new Promise<void>((resolve) => {
@@ -410,8 +416,8 @@ describe("Sidebar navigation", () => {
       expect(selected(html, "/settings")).toBe(false);
       expect(menu(html)).toContain('role="status"');
       expect(html).toContain('aria-busy="true"');
-      expect(html).toContain('data-slot="skeleton"');
-      expect(html).not.toContain('class="search-workbench"');
+      expect(html).toContain('class="search-workbench"');
+      expect(html).not.toContain("data-settings-placeholder");
       release();
       await navigation;
       const loaded = renderToStaticMarkup(<RouterProvider router={router} />);
@@ -466,6 +472,8 @@ describe("Sidebar navigation", () => {
     expect(html).toContain('class="home-hero"');
     expect(html).toContain('class="home-dashboard"');
     expect(html).toContain('class="home-guide-content"');
+    expect(html).toContain("header-search-skeleton");
+    expect(html).toContain('class="rail-status"');
     expect(html.match(/space-card-skeleton/g)).toHaveLength(4);
     expect(html).not.toContain("<button");
   });
@@ -480,6 +488,7 @@ describe("Sidebar navigation", () => {
     for (const pathname of [
       "/knowledge/contexts/record",
       "/knowledge/documents/record",
+      "/knowledge/documents/record/link",
     ]) {
       const html = renderToStaticMarkup(<AppLoading pathname={pathname} />);
       expect(html).toContain('class="knowledge-reader"');
@@ -487,6 +496,48 @@ describe("Sidebar navigation", () => {
       expect(html).not.toContain("home-dashboard");
       expect(html).not.toContain("<button");
     }
+  });
+
+  test("scoped reader startup preserves the space and drawer mode", () => {
+    for (const pathname of [
+      "/spaces/project/contexts/record",
+      "/spaces/project/documents/record",
+      "/spaces/project/documents/record/link",
+    ]) {
+      const html = renderToStaticMarkup(<AppLoading pathname={pathname} />);
+      expect(html).toContain('class="page space"');
+      expect(html).toContain("knowledge-reader-loading-overlay");
+      expect(html).toContain("knowledge-reader-loading-sheet");
+      expect(html).toContain("knowledge-reader-body");
+      expect(html).not.toContain("knowledge-reader-toolbar");
+      expect(html).not.toContain("<button");
+    }
+  });
+
+  test("settings startup shares all ten section shells and the first three content layouts", () => {
+    const html = renderToStaticMarkup(<AppLoading pathname="/settings" />);
+    expect(html.match(/class="settings-section"/g)).toHaveLength(10);
+    expect(
+      html.match(/class="settings-nav-item" data-placeholder/g),
+    ).toHaveLength(10);
+    for (const layout of [
+      "settings-sidebar",
+      "settings-appearance-grid",
+      "settings-storage-grid",
+      "settings-retrieval-grid",
+    ]) {
+      expect(html).toContain(layout);
+    }
+  });
+
+  test("children startup contains the space toolbar and workspace rows", () => {
+    const html = renderToStaticMarkup(
+      <AppLoading pathname="/spaces/project/children" />,
+    );
+    expect(html).toContain('class="page space"');
+    expect(html).toContain("space-content-region");
+    expect(html).toContain("workspace-list");
+    expect(html).toContain("space-breadcrumb");
   });
 
   test("startup on Search preserves the filter, result and reader columns", () => {
@@ -503,7 +554,7 @@ describe("Sidebar navigation", () => {
     expect(html).not.toContain("<button");
   });
 
-  test("navigation to Search uses its layout while the destination loads", async () => {
+  test("navigation to Search does not replace the home layout immediately", async () => {
     await english();
     let release!: () => void;
     const deferred = new Promise<null>((resolve) => {
@@ -522,10 +573,9 @@ describe("Sidebar navigation", () => {
       await ready(router);
       const navigation = router.navigate("/search?q=notes");
       const html = renderToStaticMarkup(<RouterProvider router={router} />);
-      expect(html).toContain('class="page search"');
-      expect(html).toContain("search-page-skeleton");
-      expect(html).toContain('aria-label="Loading"');
-      expect(html).not.toContain("home-dashboard");
+      expect(html).toContain('class="page home"');
+      expect(html).toContain("home-dashboard");
+      expect(html).not.toContain("search-page-skeleton");
       release();
       await navigation;
       const loaded = renderToStaticMarkup(<RouterProvider router={router} />);
@@ -537,7 +587,7 @@ describe("Sidebar navigation", () => {
     }
   });
 
-  test("navigation to home uses the home skeleton before the destination loads", async () => {
+  test("navigation to home keeps the Search layout until the initial delay elapses", async () => {
     await english();
     let release!: () => void;
     const deferred = new Promise<null>((resolve) => {
@@ -556,10 +606,9 @@ describe("Sidebar navigation", () => {
       await ready(router);
       const navigation = router.navigate("/");
       const html = renderToStaticMarkup(<RouterProvider router={router} />);
-      expect(html).toContain('class="page home"');
-      expect(html).toContain('class="home-skeleton"');
-      expect(html).toContain('aria-label="Loading"');
-      expect(html).not.toContain("Working notes.md");
+      expect(html).toContain('class="page search"');
+      expect(html).toContain('class="search-workbench"');
+      expect(html).not.toContain('class="home-skeleton"');
       release();
       await navigation;
       const loaded = renderToStaticMarkup(<RouterProvider router={router} />);
@@ -798,10 +847,17 @@ describe("Recoverable route states", () => {
       const html = renderToStaticMarkup(<AppLoading pathname={pathname} />);
       expect(html).toContain(
         pathname === "/settings"
-          ? "settings-page-skeleton"
+          ? "data-settings-placeholder"
           : "spaces-page-skeleton",
       );
-      expect(html).not.toContain("<button");
+      if (pathname === "/settings") {
+        expect(html).toContain('inert="" data-settings-placeholder');
+        for (const button of html.match(/<button\b[^>]*>/g) ?? []) {
+          expect(button).toContain('disabled=""');
+        }
+      } else {
+        expect(html).not.toContain("<button");
+      }
       expect(html).not.toContain("home-dashboard");
     },
   );

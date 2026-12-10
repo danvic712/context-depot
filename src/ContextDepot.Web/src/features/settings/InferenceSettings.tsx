@@ -9,6 +9,7 @@ import {
   type InferenceRoute,
 } from "./settings-api";
 import { useSettingsResource } from "./use-settings-resource";
+import { SettingsBodySkeleton } from "./SettingsBodySkeleton";
 import { SettingsResourceState } from "./SettingsResourceState";
 import { InferenceProviderDialog } from "./InferenceProviderDialog";
 import { InferenceRoutes } from "./InferenceRoutes";
@@ -81,7 +82,15 @@ export function InferenceSettings({
         </div>
       }
     >
-      <SettingsResourceState resource={resource} onRetry={resource.refresh} />
+      <SettingsResourceState
+        resource={resource}
+        onRetry={resource.refresh}
+        placeholder={
+          editor.isDraft ? undefined : (
+            <SettingsBodySkeleton section="inference" />
+          )
+        }
+      />
       {resource.data && (
         <>
           <InferenceRoutes

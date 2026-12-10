@@ -1,5 +1,5 @@
 import { useTranslation } from "react-i18next";
-import { useRef } from "react";
+import { useRef, type ReactNode } from "react";
 import { usePopoverMotion } from "@/hooks/use-popover-motion";
 import {
   LanguagesIcon,
@@ -15,6 +15,7 @@ import {
 import { Separator } from "../ui/separator";
 import { Brand } from "../Brand";
 import { Button } from "../ui/button";
+import { Skeleton } from "../ui/skeleton";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -152,6 +153,38 @@ const themeIcons = {
   dark: MoonIcon,
 };
 
+function HeaderBrand({ icon, tagline }: { icon: boolean; tagline: ReactNode }) {
+  return (
+    <div className="brand-lockup">
+      <div className="brand-name">
+        {icon && <Brand />}
+        <strong>ContextDepot</strong>
+      </div>
+      <Separator orientation="vertical" className="brand-divider" />
+      <small>{tagline}</small>
+    </div>
+  );
+}
+
+/** Reserves the search and preference controls in the matching topbar variant. */
+export function HeaderSkeleton({ setup = false }: { setup?: boolean }) {
+  return (
+    <header className="topbar" aria-hidden="true">
+      <HeaderBrand
+        icon={setup}
+        tagline={<Skeleton as="span" className="block h-3 w-40" />}
+      />
+      <div className="top-controls">
+        {!setup && (
+          <Skeleton className="header-search loading-preference header-search-skeleton" />
+        )}
+        <Skeleton className="preference-trigger loading-preference" />
+        <Skeleton className="preference-trigger loading-preference" />
+      </div>
+    </header>
+  );
+}
+
 export function Header({
   theme,
   lang,
@@ -165,14 +198,7 @@ export function Header({
   const { t } = useTranslation();
   return (
     <header className="topbar">
-      <div className="brand-lockup">
-        <div className="brand-name">
-          {showBrandIcon && <Brand />}
-          <strong>ContextDepot</strong>
-        </div>
-        <Separator orientation="vertical" className="brand-divider" />
-        <small>{t("tagline")}</small>
-      </div>
+      <HeaderBrand icon={showBrandIcon} tagline={t("tagline")} />
       <div className="top-controls">
         {onSearch && (
           <Button

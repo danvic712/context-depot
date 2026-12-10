@@ -2,6 +2,7 @@ using ContextDepot.Application.ActivityRecords;
 using ContextDepot.Application.ActivityRecords.Contracts;
 using ContextDepot.Application.ActivityRecords.Dtos;
 using ContextDepot.Application.Settings.Contracts;
+using ContextDepot.Application.Settings.Dtos;
 using ContextDepot.Application.Shared.Dtos;
 using ContextDepot.Application.Shared.Exceptions;
 using ContextDepot.Domain.ActivityRecords;
@@ -40,6 +41,106 @@ public sealed class ActivityQueryAppServiceTests
         Assert.Equal(firstEnabled, response.Coverage.EffectiveFrom);
         Assert.Equal(now, response.Coverage.EffectiveTo);
         Assert.Equal(new[] { "beforeCollection", "coverageUnknown" }, response.Coverage.Reasons);
+    }
+
+    [Theory]
+    [InlineData("Asia/Shanghai", 30)]
+    [InlineData("America/Los_Angeles", 29)]
+    [InlineData(null, 30)]
+    public async Task Availability_ReturnsTheLocalAndUtcDayFromTheSameInstant(string? timeZone, int localDay)
+    {
+        var now = new DateTimeOffset(2026, 11, 30, 0, 0, 1, TimeSpan.Zero);
+        var clock = new Mock<TimeProvider>();
+        clock.Setup(value => value.GetUtcNow()).Returns(now);
+        var settings = new Mock<IActivityCollectionSettingsService>();
+        settings.Setup(value => value.GetAsync(CancellationToken.None)).ReturnsAsync(new ActivityCollectionSettings(true, false, null));
+        var tools = new Mock<IActivityToolCatalog>();
+        tools.Setup(value => value.GetToolNames()).Returns(["context_search"]);
+        var service = new ActivityQueryAppService(Mock.Of<IActivityQueryRepository>(), settings.Object, tools.Object, clock.Object);
+
+        var result = await service.GetAvailabilityAsync(timeZone, CancellationToken.None);
+
+        Assert.Equal(new DateOnly(2026, 11, 30), result.CurrentDayUtc);
+        Assert.Equal(new DateOnly(2026, 11, localDay), result.CurrentDay);
+    }
+
+    [Theory]
+    [InlineData(3, 8, 23, 8, 7)]
+    [InlineData(11, 1, 25, 7, 8)]
+    public async Task ListCallsAsync_ConvertsEachMidnightSeparatelyAcrossDst(int month, int day, int hours, int fromHour, int toHour)
+    {
+        var from = new DateOnly(2026, month, day);
+        var to = from.AddDays(1);
+        var expectedFrom = new DateTimeOffset(from.ToDateTime(new TimeOnly(fromHour, 0)), TimeSpan.Zero);
+        var expectedTo = new DateTimeOffset(to.ToDateTime(new TimeOnly(toHour, 0)), TimeSpan.Zero);
+        var now = expectedTo.AddDays(1);
+        var repository = new Mock<IActivityQueryRepository>(MockBehavior.Strict);
+        repository.Setup(value => value.ListCallsAsync(It.IsAny<AgentCallQuery>(), CancellationToken.None))
+            .Returns((AgentCallQuery query, CancellationToken _) =>
+            {
+                var window = query.Dates.Resolve(now);
+                Assert.Equal(expectedFrom, window.From);
+                Assert.Equal(expectedTo, window.ObservedTo);
+                Assert.Equal(TimeSpan.FromHours(hours), window.To - window.From);
+                return Task.FromResult((new ActivityPage<AgentCallSummary>([], 0, 1, 12), window,
+                    new ActivityCoverageEvidence(null, [], null, null)));
+            });
+        var service = new ActivityQueryAppService(repository.Object, Mock.Of<IActivityCollectionSettingsService>(),
+            Mock.Of<IActivityToolCatalog>(), TimeProvider.System);
+
+        await service.ListCallsAsync(new()
+        {
+            FromDay = from.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture),
+            ToDay = to.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture),
+            TimeZone = "America/Los_Angeles"
+        }, new(), CancellationToken.None);
+        repository.VerifyAll();
+    }
+
+    [Fact]
+    public async Task ListCallsAsync_KeepsEarlyBeijingMorningsOnTheirOwnLocalDay()
+    {
+        // 2026-12-09 00:00 in Asia/Shanghai is 2026-12-08 16:00 UTC: the first eight local hours of the day fall on the previous UTC date.
+        var expectedFrom = new DateTimeOffset(2026, 12, 8, 16, 0, 0, TimeSpan.Zero);
+        var expectedTo = new DateTimeOffset(2026, 12, 9, 16, 0, 0, TimeSpan.Zero);
+        var now = expectedTo.AddDays(1);
+        var repository = new Mock<IActivityQueryRepository>(MockBehavior.Strict);
+        repository.Setup(value => value.ListCallsAsync(It.IsAny<AgentCallQuery>(), CancellationToken.None))
+            .Returns((AgentCallQuery query, CancellationToken _) =>
+            {
+                var window = query.Dates.Resolve(now);
+                Assert.Equal(expectedFrom, window.From);
+                Assert.Equal(expectedTo, window.ObservedTo);
+                return Task.FromResult((new ActivityPage<AgentCallSummary>([], 0, 1, 12), window,
+                    new ActivityCoverageEvidence(null, [], null, null)));
+            });
+        var service = new ActivityQueryAppService(repository.Object, Mock.Of<IActivityCollectionSettingsService>(),
+            Mock.Of<IActivityToolCatalog>(), TimeProvider.System);
+
+        await service.ListCallsAsync(new()
+        {
+            FromDay = "2026-12-09",
+            ToDay = "2026-12-10",
+            TimeZone = "Asia/Shanghai"
+        }, new(), CancellationToken.None);
+        repository.VerifyAll();
+    }
+
+    [Theory]
+    [InlineData("Mars/Olympus")]
+    [InlineData("../Asia/Shanghai")]
+    public async Task ListCallsAsync_RejectsUnknownTimeZonesBeforeReading(string timeZone)
+    {
+        var repository = new Mock<IActivityQueryRepository>(MockBehavior.Strict);
+        var service = new ActivityQueryAppService(repository.Object, Mock.Of<IActivityCollectionSettingsService>(),
+            Mock.Of<IActivityToolCatalog>(), TimeProvider.System);
+
+        var error = await Assert.ThrowsAsync<ContextDepotApplicationException>(() =>
+            service.ListCallsAsync(new() { TimeZone = timeZone }, new(), CancellationToken.None));
+
+        Assert.Equal(ApplicationErrorCodes.InvalidResourceQuery, error.ErrorCode);
+        Assert.Contains("timeZone", error.FieldErrorCodes!.Keys);
+        repository.VerifyNoOtherCalls();
     }
 
     [Theory]

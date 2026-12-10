@@ -8,6 +8,7 @@ import {
   useRef,
   lazy,
   Suspense,
+  type ReactNode,
 } from "react";
 import {
   ScrollRestoration,
@@ -23,9 +24,11 @@ import {
 import { useTranslation } from "react-i18next";
 import type { Lang } from "@/lib/i18n";
 import { useAppearanceSettings } from "./hooks/use-appearance-settings";
+import { useDelayedDestination } from "./hooks/use-delayed-destination";
 import { RequestFeedback } from "./components/feedback/RequestFeedback";
 import { AppShell } from "./components/layout/AppShell";
-import { RouteLoading } from "./components/feedback/RouteFeedback";
+import { AppLoading, RouteLoading } from "./components/feedback/RouteFeedback";
+import { routeLoadingLayout } from "@/lib/route-loading-layout";
 import type { AppContext, PageHandle } from "./hooks/use-app-context";
 import { normalizeKnowledgeParams } from "./features/knowledge/query-params";
 import { FeatureBoundary } from "./components/feedback/FeatureBoundary";
@@ -52,9 +55,26 @@ const startupFailureReasonKeys = {
   unknown: "startupUnknownError",
 } as const satisfies Record<RequestFailureKind, string>;
 
+const routeLoadingDelayMs = 120;
+
 const KnowledgeSearchDialog = lazy(
   () => import("./features/knowledge/KnowledgeSearchDialog"),
 );
+
+function RouteContent({
+  skipEnter,
+  children,
+}: {
+  skipEnter: boolean;
+  children: ReactNode;
+}) {
+  const [skip] = useState(skipEnter);
+  return (
+    <div className="route-content" data-skip-enter={skip || undefined}>
+      {children}
+    </div>
+  );
+}
 
 export default function App() {
   const gate = useLoaderData<SetupGate | null>();
@@ -121,15 +141,17 @@ export default function App() {
     path === "/spaces" || path?.startsWith("/spaces/");
   const staysInSpaces =
     inSpaces(location.pathname) && inSpaces(navigation.location?.pathname);
-  const showRouteLoading = changingPage && !staysInSpaces;
-  const homeLayout =
-    navigation.state === "loading"
-      ? navigation.location?.pathname === "/"
-      : page === "home";
-  const searchLayout =
-    navigation.state === "loading"
-      ? navigation.location?.pathname === "/search"
-      : page === "search";
+  const pendingDestination =
+    changingPage && !staysInSpaces ? navigation.location : undefined;
+  const visibleDestination = useDelayedDestination(
+    pendingDestination,
+    routeLoadingDelayMs,
+  );
+  const loadingDestination =
+    visibleDestination === pendingDestination ? pendingDestination : undefined;
+  const layoutPage = loadingDestination
+    ? routeLoadingLayout(loadingDestination.pathname)
+    : page;
   useEffect(() => {
     // Activity owns its shareable query and validates it independently.
     if (page !== "activity" && params.toString() !== rawParams.toString()) {
@@ -191,11 +213,21 @@ export default function App() {
         compact
       />
     );
+  if (loadingDestination?.pathname === "/setup")
+    return <AppLoading pathname="/setup" />;
   if (gate?.error || page === "setup") {
     return (
       <>
         <ScrollRestoration />
-        <SetupFrame preferences={context} feedback={appearanceFeedback}>
+        <SetupFrame
+          preferences={context}
+          feedback={appearanceFeedback}
+          skipEnter={
+            page === "setup" &&
+            (location.key === "default" ||
+              visibleDestination?.key === location.key)
+          }
+        >
           {gate?.error ? (
             <StartupError
               title={t("setupCheckError")}
@@ -272,16 +304,8 @@ export default function App() {
       <ScrollRestoration />
       <AppShell
         preferences={context}
-        home={homeLayout}
-        page={
-          homeLayout
-            ? "home"
-            : searchLayout
-              ? "search"
-              : showRouteLoading
-                ? "loading"
-                : page
-        }
+        home={layoutPage === "home"}
+        page={layoutPage}
         pending={changingPage}
         onSearch={() =>
           page === "search"
@@ -290,17 +314,20 @@ export default function App() {
         }
         feedback={appearanceFeedback}
       >
-        {showRouteLoading ? (
+        {loadingDestination ? (
           <RouteLoading
-            pathname={navigation.location?.pathname ?? location.pathname}
-            search={navigation.location?.search ?? location.search}
+            pathname={loadingDestination.pathname}
+            search={loadingDestination.search}
           />
         ) : (
-          <div className="route-content" key={routeKey}>
+          <RouteContent
+            key={routeKey}
+            skipEnter={visibleDestination?.key === location.key}
+          >
             <ActivitySessionContext value={activitySession}>
               <Outlet context={context} />
             </ActivitySessionContext>
-          </div>
+          </RouteContent>
         )}
       </AppShell>
     </KnowledgeReadingProvider>

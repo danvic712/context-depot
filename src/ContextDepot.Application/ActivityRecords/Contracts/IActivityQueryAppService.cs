@@ -7,11 +7,13 @@ namespace ContextDepot.Application.ActivityRecords.Contracts;
 /// <summary>Provides read-only queries for agent calls and knowledge deliveries.</summary>
 public interface IActivityQueryAppService
 {
-    /// <summary>Returns the current UTC day, collection setting and registered tool names.</summary>
-    Task<ActivityAvailability> GetAvailabilityAsync(CancellationToken cancellationToken);
+    /// <summary>Returns the current UTC day and the current day in the requested time zone, the collection setting and registered tool names.</summary>
+    /// <param name="timeZone">The requested IANA time zone, or null for UTC.</param>
+    /// <param name="cancellationToken">Cancels the availability lookup.</param>
+    Task<ActivityAvailability> GetAvailabilityAsync(string? timeZone, CancellationToken cancellationToken);
 
     /// <summary>Validates date and call filters, then returns matching calls and date coverage.</summary>
-    /// <param name="filters">The optional UTC day range, access key, agent source, tool name, outcome and returned knowledge scope.</param>
+    /// <param name="filters">The optional day range in the requested time zone (UTC when omitted), access key, agent source, tool name, outcome and returned knowledge scope.</param>
     /// <param name="pagination">The one-based page and page size.</param>
     /// <param name="cancellationToken">Cancels the asynchronous operation.</param>
     /// <returns>The matching call page and date coverage.</returns>

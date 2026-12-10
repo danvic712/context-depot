@@ -85,16 +85,49 @@ export function WorkspaceCard({
   );
 }
 
-export function WorkspaceCardSkeleton() {
+/** Reserves the desktop and compact home card slots, including the create tile. */
+export function WorkspaceCardSkeleton({
+  create = false,
+}: {
+  create?: boolean;
+}) {
   return (
-    <div className="space-card space-card-skeleton" aria-hidden="true">
-      <Skeleton className="size-9 rounded-lg" />
-      <Skeleton className="mt-3 h-5 w-2/3" />
-      <Skeleton className="mt-2 h-4 w-full" />
-      <div className="space-card-footer">
-        <Skeleton className="h-3 w-1/2" />
-        <Skeleton className="mt-2 h-3 w-3/4" />
-      </div>
-    </div>
+    <article
+      className={`space-card space-card-skeleton${create ? " space-create-card" : ""}`}
+      aria-hidden="true"
+    >
+      {create ? (
+        <Skeleton as="span" className="space-card-icon" />
+      ) : (
+        <span className="space-card-top">
+          <Skeleton as="span" className="space-card-icon" />
+        </span>
+      )}
+      {create ? (
+        <strong>
+          <Skeleton as="span" className="block h-5 w-24" />
+        </strong>
+      ) : (
+        <h3>
+          <Skeleton as="span" className="block h-5 w-2/3" />
+        </h3>
+      )}
+      <p className="space-card-description">
+        <Skeleton as="span" className="block h-4 w-full" />
+      </p>
+      <footer
+        className={`space-card-footer${create ? " space-create-footer" : ""}`}
+      >
+        <Skeleton as="span" className="h-3 w-1/2" />
+        {!create && (
+          <>
+            <span className="space-counts">
+              <Skeleton as="span" className="h-3 w-12" />
+            </span>
+            <ChevronRightIcon className="space-card-arrow" aria-hidden="true" />
+          </>
+        )}
+      </footer>
+    </article>
   );
 }

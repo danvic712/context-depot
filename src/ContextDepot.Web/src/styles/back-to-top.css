@@ -1,34 +1,83 @@
 .back-to-top[data-slot="button"] {
   position: fixed;
-  right: var(--page-gutter);
-  bottom: calc(24px + env(safe-area-inset-bottom, 0px));
+  inset-inline-end: calc(
+    clamp(var(--space-8), 3vw, 40px) + env(safe-area-inset-right, 0px)
+  );
+  inset-block-end: calc(var(--space-6) + env(safe-area-inset-bottom, 0px));
   z-index: 10;
-  min-width: var(--target-min);
-  min-height: var(--target-min);
-  padding: 10px 14px;
-  color: var(--muted);
-  box-shadow: var(--shadow-control);
-  animation: back-to-top-enter var(--motion-normal) ease-out;
+  min-inline-size: var(--target-min);
+  min-block-size: var(--target-min);
+  block-size: auto;
+  padding: var(--space-2) var(--space-4);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--selection) 76%, var(--primary));
+  color: var(--foreground);
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  translate: 0 var(--back-to-top-lift, 0px);
+  transform: translateY(4px);
+  --back-to-top-ease: cubic-bezier(0.2, 0.65, 0.3, 1);
+  transition:
+    opacity var(--motion-fast) ease-out,
+    transform var(--motion-normal) var(--back-to-top-ease),
+    translate var(--back-to-top-dock-time, 0s) var(--back-to-top-ease),
+    background-color var(--motion-fast) ease-out,
+    visibility 0s linear var(--motion-normal);
 }
-.back-to-top-label {
-  font-size: 12px;
+.back-to-top[data-slot="button"][data-visible="true"] {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transform: none;
+  transition-delay: 0s;
 }
-@keyframes back-to-top-enter {
-  from {
-    opacity: 0;
-    transform: translateY(4px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
+.back-to-top[data-slot="button"][data-visible="true"][data-docked="true"] {
+  --back-to-top-dock-time: var(--motion-normal);
 }
-@media (max-width: 640px) {
+.back-to-top[data-slot="button"] svg {
+  inline-size: 18px;
+  block-size: 18px;
+  transition: transform var(--motion-fast) var(--back-to-top-ease);
+}
+.back-to-top[data-slot="button"][data-visible="true"]:active:not(:disabled) {
+  transform: none;
+}
+.back-to-top[data-slot="button"][data-visible="true"]:active:not(:disabled)
+  svg {
+  transform: translateY(-2px);
+}
+.back-to-top[data-slot="button"]:not(:focus-visible) {
+  box-shadow: 0 6px 18px color-mix(in srgb, var(--canvas) 72%, transparent);
+}
+.back-to-top[data-slot="button"]:hover {
+  background: color-mix(in srgb, var(--selection) 64%, var(--primary));
+}
+
+@media (width <= 640px) {
   .back-to-top[data-slot="button"] {
-    bottom: calc(80px + env(safe-area-inset-bottom, 0px));
-    padding: 12px;
+    inline-size: var(--target-min);
+    block-size: var(--target-min);
+    padding: 0;
+    inset-inline-end: calc(var(--space-6) + env(safe-area-inset-right, 0px));
+    inset-block-end: calc(
+      var(--mobile-nav-height) + var(--space-4) +
+        env(safe-area-inset-bottom, 0px)
+    );
   }
   .back-to-top-label {
     display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .back-to-top[data-slot="button"],
+  .back-to-top[data-slot="button"] svg {
+    transition: none;
+  }
+  .back-to-top[data-slot="button"],
+  .back-to-top[data-slot="button"][data-visible="true"]:active:not(:disabled)
+    svg {
+    transform: none;
   }
 }

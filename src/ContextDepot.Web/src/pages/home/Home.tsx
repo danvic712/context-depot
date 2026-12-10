@@ -57,8 +57,6 @@ export function Home() {
           <HomeHeroSkeleton />
         ) : (
           <PageHeader
-            variant="welcome"
-            eyebrow={t("homeEyebrow")}
             title={t(knowledgeEmpty ? "homeEmptyHero" : "hero")}
             description={t(knowledgeEmpty ? "homeEmptyHeroSub" : "heroSub")}
           />
@@ -79,7 +77,7 @@ export function Home() {
               </Link>
             </Button>
           </div>
-          <div className="home-section-content" data-loading={spacesPending}>
+          <div className="home-section-content">
             {spaces.error && (
               <CollectionError
                 title={t("homeSpacesLoadError")}
@@ -112,7 +110,7 @@ export function Home() {
               </span>
             )}
           </div>
-          <div className="home-section-content" data-loading={knowledgePending}>
+          <div className="home-section-content">
             {knowledge.error && (
               <CollectionError
                 title={t("homeKnowledgeLoadError")}

@@ -1,4 +1,5 @@
 import { useTranslation } from "react-i18next";
+import { PageHeader } from "@/components/content/PageHeader";
 import { SearchBox } from "@/features/knowledge/SearchBox";
 import { SearchFilters } from "@/features/knowledge/SearchFilters";
 import { SearchResults } from "@/features/knowledge/SearchResults";
@@ -12,7 +13,14 @@ export function Search() {
   return (
     <div
       className="search-workbench"
-      data-reading={page.reading || undefined}
+      data-reading={
+        page.reading ||
+        (page.params.get("read") === "1" &&
+          page.resource.pending &&
+          !page.resource.data &&
+          !page.resource.error) ||
+        undefined
+      }
       data-list-only={
         (!page.hits.length && !page.resource.pending) || undefined
       }
@@ -36,7 +44,7 @@ export function Search() {
         }
       }}
     >
-      <h1 className="sr-only">{t("searchTitle")}</h1>
+      <PageHeader title={t("searchTitle")} description={t("searchSub")} />
       <div className="search-panes">
         <SearchFilters
           params={page.params}

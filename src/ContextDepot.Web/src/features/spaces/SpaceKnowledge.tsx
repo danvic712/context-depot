@@ -21,6 +21,7 @@ import { usePaginationSnapshot } from "./use-pagination-snapshot";
 import { RequestFeedback } from "@/components/feedback/RequestFeedback";
 import { PaginationBar } from "@/components/content/PaginationBar";
 import { paginationDefaults } from "@/lib/pagination";
+import { isKnowledgeItemPath } from "@/lib/route-shape";
 import { Button } from "@/components/ui/button";
 import {
   Empty,
@@ -67,7 +68,7 @@ export function SpaceKnowledge({
     if (
       !data ||
       typeof key !== "string" ||
-      /\/(contexts|documents)\/[^/]+$/.test(location.pathname)
+      isKnowledgeItemPath(location.pathname)
     )
       return;
     Array.from(

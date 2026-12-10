@@ -64,10 +64,9 @@ export function SpaceDetail() {
     )
       return;
     const heading = workbench.current?.querySelector<HTMLHeadingElement>(
-      ".space-detail-heading h1",
+      ".space-detail-header .page-heading h1",
     );
     if (heading) {
-      heading.tabIndex = -1;
       heading.focus({ preventScroll: true });
     }
   }, [space, location.state?.focusSpace]);
@@ -95,7 +94,7 @@ export function SpaceDetail() {
           <div className="space-browser-main">
             <div className="space-detail-header">
               <SpaceBreadcrumbs detail={data} directory={directory} />
-              {space && <SpaceDetailHeading space={space} />}
+              {space && <SpaceDetailHeading space={space} actions={actions} />}
             </div>
             {detail.error && (
               <RequestFeedback
@@ -123,7 +122,6 @@ export function SpaceDetail() {
                 space={space}
                 panel={panel}
                 onChildCreated={childCreated}
-                actions={actions}
               />
             )}
           </div>

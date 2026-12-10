@@ -4,6 +4,7 @@ import { Link } from "react-router";
 import { useTranslation } from "react-i18next";
 import { ArrowLeftIcon, XIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { PageHeader } from "@/components/content/PageHeader";
 import { RequestFeedback } from "@/components/feedback/RequestFeedback";
 import type { Resource } from "@/hooks/use-request-resource";
 import { KnowledgeContent, KnowledgeMetadata } from "./KnowledgeContent";
@@ -81,8 +82,13 @@ export function KnowledgeReaderView({
           onRefresh={onRetry}
           iconOnly={!panel}
         />
-      ) : panel && onDeleted ? (
-        <span className="reader-delete-placeholder" aria-hidden="true" />
+      ) : loading && onDeleted ? (
+        <span
+          className={
+            panel ? "reader-delete-placeholder" : "reader-icon-skeleton"
+          }
+          aria-hidden="true"
+        />
       ) : null}
     </>
   );
@@ -90,7 +96,7 @@ export function KnowledgeReaderView({
     <div className="knowledge-reader-error">
       <RequestFeedback
         title={t(errorTitle)}
-        headingLevel={panel ? 2 : 1}
+        headingLevel={2}
         failure={resource.error}
         pending={resource.pending}
         onRetry={onRetry}
@@ -100,13 +106,11 @@ export function KnowledgeReaderView({
     <KnowledgeContent
       detail={resource.data}
       fragment={fragment}
-      headingLevel={1}
-      showWorkspace={!spaceId}
-      showHeading={!panel}
+      showHeading={false}
     />
   ) : (
     <div role="status" aria-label={t("loading")}>
-      <KnowledgeContentSkeleton showHeading={!panel} />
+      <KnowledgeContentSkeleton showHeading={false} document={!panel} />
     </div>
   );
   if (panel)
@@ -200,10 +204,14 @@ export function KnowledgeReaderView({
           </Link>
         </Button>
         {navigation}
-        <div className="knowledge-reader-actions max-w-full flex-wrap">
-          {actions}
-        </div>
       </div>
+      <PageHeader title={panelTitle ?? readerLabel} actions={actions} focusable>
+        {!resource.error && resource.data ? (
+          <KnowledgeMetadata detail={resource.data} showType />
+        ) : loading ? (
+          <KnowledgeReaderMetadataSkeleton />
+        ) : null}
+      </PageHeader>
       <article className="knowledge-reader-document">
         <div
           key={

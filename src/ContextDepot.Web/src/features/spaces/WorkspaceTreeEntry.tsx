@@ -1,4 +1,4 @@
-import { useId, useState, type CSSProperties } from "react";
+import { useId, useState, type CSSProperties, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { RequestFeedback } from "@/components/feedback/RequestFeedback";
@@ -16,6 +16,42 @@ function indentStyle(depth: number): CSSProperties {
   return {
     "--workspace-depth": Math.min(depth, maximumVisualDepth),
   } as CSSProperties;
+}
+
+function WorkspaceTreeLine({
+  depth,
+  children,
+}: {
+  depth: number;
+  children: ReactNode;
+}) {
+  return (
+    <div
+      className="workspace-tree-line"
+      data-nested={depth > 0 || undefined}
+      data-connected={(depth > 0 && depth <= maximumVisualDepth) || undefined}
+    >
+      {children}
+    </div>
+  );
+}
+
+export function WorkspaceTreeEntrySkeleton({ depth = 0 }: { depth?: number }) {
+  return (
+    <li
+      className="workspace-list-entry workspace-tree-entry"
+      style={indentStyle(depth)}
+      aria-hidden="true"
+      inert
+    >
+      <WorkspaceTreeLine depth={depth}>
+        <span className="workspace-tree-leaf">
+          <span className="workspace-tree-glyph" />
+        </span>
+        <WorkspaceRowSkeleton />
+      </WorkspaceTreeLine>
+    </li>
+  );
 }
 
 export function WorkspaceTreeEntry({
@@ -39,11 +75,7 @@ export function WorkspaceTreeEntry({
       className="workspace-list-entry workspace-tree-entry"
       style={indentStyle(depth)}
     >
-      <div
-        className="workspace-tree-line"
-        data-nested={depth > 0 || undefined}
-        data-connected={(depth > 0 && depth <= maximumVisualDepth) || undefined}
-      >
+      <WorkspaceTreeLine depth={depth}>
         {space.subspaceCount > 0 ? (
           <Button
             type="button"
@@ -72,7 +104,7 @@ export function WorkspaceTreeEntry({
           directoryPage={tree.directoryPage}
           expanded={expanded}
         />
-      </div>
+      </WorkspaceTreeLine>
       {space.subspaceCount > 0 && (
         <div
           id={branchId}
@@ -129,21 +161,14 @@ function WorkspaceTreePage({
   return (
     <>
       {!data && pending && (
-        <li
-          aria-busy="true"
-          style={indentStyle(depth)}
-          className="workspace-tree-entry"
-        >
-          <span className="sr-only" role="status">
+        <>
+          <li className="sr-only" role="status">
             {t("loading")}
-          </span>
+          </li>
           {Array.from({ length: placeholderCount }, (_, index) => (
-            <div className="workspace-tree-line" data-nested key={index}>
-              <span aria-hidden="true" />
-              <WorkspaceRowSkeleton />
-            </div>
+            <WorkspaceTreeEntrySkeleton key={index} depth={depth} />
           ))}
-        </li>
+        </>
       )}
       {error && (
         <li className="workspace-tree-status">

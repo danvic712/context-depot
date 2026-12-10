@@ -1,13 +1,26 @@
-/** Render timestamps in UTC, even when the browser runs in another time zone. */
+/** The browser's IANA time zone, independent of the interface language. */
+export function activityTimeZone(): string {
+  return new Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+}
+
+/** Get the local calendar date of an instant without changing its sort order. */
+export function activityLocalDay(value: string): string {
+  const date = new Date(value);
+  const year = String(date.getFullYear()).padStart(4, "0");
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
+/** Render an instant in the browser's local time zone. */
 export function activityTime(value: string, locale: string): string {
   return new Intl.DateTimeFormat(locale, {
-    timeZone: "UTC",
     dateStyle: "medium",
     timeStyle: "medium",
   }).format(new Date(value));
 }
 
-/** A compact UTC calendar date with a secondary weekday and full date. */
+/** A compact calendar date with a secondary weekday and full date. */
 export interface ActivityDayLabel {
   month: string;
   day: string;
@@ -16,7 +29,7 @@ export interface ActivityDayLabel {
   full: string;
 }
 
-/** Localize the date label and its secondary weekday without changing the UTC group. */
+/** Format a date-only group without applying an offset to its calendar day. */
 export function activityDayLabel(
   value: string,
   locale: string,
@@ -35,15 +48,9 @@ export function activityDayLabel(
   };
 }
 
-/** Compact UTC stamp for coverage evidence: 2026-11-29 10:00. */
-export function activityStamp(value: string): string {
-  return new Date(value).toISOString().slice(0, 16).replace("T", " ");
-}
-
-/** Clock-only label for a timestamp, once the day header carries the date. */
+/** Local clock-only label for a timestamp, once the header carries its date. */
 export function activityClock(value: string, locale: string): string {
   return new Intl.DateTimeFormat(locale, {
-    timeZone: "UTC",
     timeStyle: "short",
   }).format(new Date(value));
 }

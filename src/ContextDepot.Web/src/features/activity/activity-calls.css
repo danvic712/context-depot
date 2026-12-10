@@ -13,3 +13,19 @@
 .activity-list-pagination .pagination-controls {
   flex-wrap: wrap;
 }
+
+.activity-pagination-skeleton .pagination-summary-skeleton {
+  width: 8rem;
+}
+
+.activity-pagination-skeleton
+  :is(.pagination-size-skeleton, .pagination-navigation-skeleton) {
+  height: 44px;
+}
+
+@media (width < 641px) {
+  .activity-pagination-skeleton .pagination-navigation-skeleton {
+    /* Previous, current page and next; other page numbers are hidden. */
+    width: 7.25rem;
+  }
+}

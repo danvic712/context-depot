@@ -16,11 +16,11 @@ export function ThemeOptions({
   pending,
   onChange,
 }: {
-  value: Theme;
+  value?: Theme;
   pending: boolean;
-  onChange: (theme: Theme) => void;
+  onChange?: (theme: Theme) => void;
 }) {
-  const { t } = useTranslation();
+  const { t } = useTranslation(undefined, { useSuspense: false });
   const groupRef = useRef<HTMLDivElement>(null);
   const focusAfterSave = useRef<HTMLButtonElement | null>(null);
   useEffect(() => {
@@ -34,8 +34,8 @@ export function ThemeOptions({
       ref={groupRef}
       type="single"
       className="settings-theme-options"
-      value={value}
-      disabled={pending}
+      value={value ?? ""}
+      disabled={pending || value === undefined}
       aria-label={t("theme")}
       aria-busy={pending}
       onValueChange={(next) => {
@@ -46,7 +46,7 @@ export function ThemeOptions({
             groupRef.current?.contains(focused)
           )
             focusAfterSave.current = focused;
-          onChange(next);
+          onChange?.(next);
         }
       }}
     >

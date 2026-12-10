@@ -15,7 +15,7 @@ const call = {
   spanId: "0123456789abcdef",
 };
 const today = "2026-11-29";
-const availability = { currentDayUtc: today, toolNames: ["context_search"] };
+const availability = { currentDay: today, toolNames: ["context_search"] };
 const parse = (value: unknown) => parseActivityState(value, availability);
 
 describe("Activity view state", () => {

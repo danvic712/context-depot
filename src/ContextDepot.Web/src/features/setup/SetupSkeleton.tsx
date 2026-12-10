@@ -1,19 +1,14 @@
+import { useTranslation } from "react-i18next";
+import { HeaderSkeleton } from "@/components/layout/Header";
+import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
 import { Skeleton } from "@/components/ui/skeleton";
 import "@/styles/setup.css";
 
 export function SetupSkeleton() {
+  const { t, ready } = useTranslation(undefined, { useSuspense: false });
   return (
     <div className="setup-frame frame startup-loading" aria-busy="true">
-      <div className="topbar" aria-hidden="true">
-        <div className="brand-name">
-          <Skeleton className="size-7" />
-          <Skeleton className="h-5 w-28" />
-        </div>
-        <div className="top-controls">
-          <Skeleton className="loading-preference" />
-          <Skeleton className="loading-preference" />
-        </div>
-      </div>
+      <HeaderSkeleton setup />
       <main
         className="page setup-main"
         role="status"
@@ -49,20 +44,63 @@ export function SetupSkeleton() {
             </div>
           </aside>
           <div className="setup-content">
-            <div className="setup-page-heading">
+            <header className="setup-page-heading">
               <Skeleton className="setup-heading-icon" />
               <div className="setup-heading-copy w-full">
-                <Skeleton className="h-3 w-24" />
-                <Skeleton className="mt-3 h-8 w-3/4" />
-                <Skeleton className="mt-3 h-5 w-full" />
+                <div className="setup-heading-meta">
+                  <p className="setup-eyebrow setup-text-placeholder">
+                    {ready
+                      ? t("setupStepCount", { current: 1, total: 4 })
+                      : "\u00a0"}
+                  </p>
+                </div>
+                <h1 className="setup-text-placeholder">
+                  {ready ? t("setupWorkspaceTitle") : "\u00a0"}
+                </h1>
+                <p
+                  className="setup-text-placeholder"
+                  data-cold-copy={ready ? undefined : "description"}
+                >
+                  {ready ? t("setupWorkspaceWhy") : "\u00a0"}
+                </p>
               </div>
-            </div>
-            <div className="setup-workspace-form">
-              <Skeleton className="h-20 w-full" />
-              <Skeleton className="h-20 w-full" />
-              <Skeleton className="setup-workspace-description h-28 w-full" />
-              <Skeleton className="setup-workspace-actions h-12 w-full" />
-            </div>
+            </header>
+            <section className="setup-workspace-form">
+              {(
+                [
+                  ["spaceNameLabel", "setupSpaceNameHint"],
+                  ["setupSpacePathLabel", "setupSpacePathHint"],
+                ] as const
+              ).map(([label, hint]) => (
+                <Field key={label}>
+                  <FieldLabel className="setup-text-placeholder">
+                    {ready ? t(label) : "\u00a0"}
+                  </FieldLabel>
+                  <Skeleton className="setup-input-placeholder w-full" />
+                  <FieldDescription
+                    className="setup-text-placeholder"
+                    data-cold-copy={ready ? undefined : "hint"}
+                  >
+                    {ready ? t(hint) : "\u00a0"}
+                  </FieldDescription>
+                </Field>
+              ))}
+              <Field className="setup-workspace-description">
+                <FieldLabel>
+                  <Skeleton as="span" className="block h-4 w-24" />
+                </FieldLabel>
+                <Skeleton className="h-24 w-full" />
+              </Field>
+              <footer className="setup-actions setup-workspace-actions">
+                <p
+                  className="setup-text-placeholder"
+                  data-cold-copy={ready ? undefined : "footer"}
+                >
+                  {ready ? t("setupWorkspaceNext") : "\u00a0"}
+                </p>
+                <Skeleton as="span" className="setup-action-placeholder" />
+              </footer>
+            </section>
           </div>
         </div>
       </main>

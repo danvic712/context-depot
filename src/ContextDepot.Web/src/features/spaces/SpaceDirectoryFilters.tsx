@@ -1,6 +1,7 @@
 import { useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import {
+  ArrowDownWideNarrowIcon,
   ChevronDownIcon,
   SearchIcon,
   SlidersHorizontalIcon,
@@ -14,7 +15,6 @@ import {
   FieldDescription,
 } from "@/components/ui/field";
 import { AppSelect } from "@/components/ui/AppSelect";
-import { Input } from "@/components/ui/input";
 import {
   InputGroup,
   InputGroupInput,
@@ -32,6 +32,7 @@ import {
 import { Spinner } from "@/components/ui/spinner";
 import { SegmentIndicator } from "./SegmentIndicator";
 import { SpaceSortMenu } from "./SpaceSortMenu";
+import { SpaceDatePicker } from "./SpaceDatePicker";
 import {
   defaultDirectoryFilters,
   directoryParams,
@@ -48,6 +49,30 @@ import {
   WorkspaceUpdateWindow,
 } from "./directory-enums";
 
+function useDirectoryFilterLabels(filters: DirectoryFilters) {
+  const { t } = useTranslation(undefined, { useSuspense: false });
+  return {
+    keyword: filters.query
+      ? t("spacesFilterKeyword", { query: filters.query })
+      : undefined,
+    content: {
+      [WorkspaceContentType.All]: undefined,
+      [WorkspaceContentType.Contexts]: t("spacesFilterContexts"),
+      [WorkspaceContentType.Documents]: t("spacesFilterDocuments"),
+      [WorkspaceContentType.Both]: t("spacesFilterBoth"),
+    }[filters.content],
+    updated:
+      filters.updated === WorkspaceUpdateWindow.All
+        ? undefined
+        : filters.updated === WorkspaceUpdateWindow.Custom
+          ? t("spacesFilterRange", {
+              from: filters.from || t("spacesFilterAnyTime"),
+              to: filters.to || t("spacesFilterAnyTime"),
+            })
+          : t("spacesFilterDays", { days: filters.updated }),
+  };
+}
+
 export function SpaceDirectoryFilters({
   action,
   filters,
@@ -63,8 +88,8 @@ export function SpaceDirectoryFilters({
 }) {
   const { t } = useTranslation();
   const queryInput = useRef<HTMLInputElement>(null);
-  const fromInput = useRef<HTMLInputElement>(null);
-  const toInput = useRef<HTMLInputElement>(null);
+  const fromInput = useRef<HTMLButtonElement>(null);
+  const toInput = useRef<HTMLButtonElement>(null);
   const appliedSignature = directoryParams({
     ...filters,
     sort: WorkspaceSortOrder.Activity,
@@ -102,37 +127,31 @@ export function SpaceDirectoryFilters({
     })),
     { value: WorkspaceUpdateWindow.Custom, label: t("spacesFilterCustom") },
   ];
+  const labels = useDirectoryFilterLabels(filters);
   const chips = [
-    ...(filters.query
+    ...(labels.keyword
       ? [
           {
             key: DirectoryParameter.Keyword,
-            label: t("spacesFilterKeyword", { query: filters.query }),
+            label: labels.keyword,
             remove: { ...filters, query: "" },
           },
         ]
       : []),
-    ...(filters.content !== WorkspaceContentType.All
+    ...(labels.content
       ? [
           {
             key: DirectoryParameter.Content,
-            label: contents.find((item) => item.value === filters.content)!
-              .label,
+            label: labels.content,
             remove: { ...filters, content: WorkspaceContentType.All },
           },
         ]
       : []),
-    ...(filters.updated !== WorkspaceUpdateWindow.All
+    ...(labels.updated
       ? [
           {
             key: DirectoryParameter.Updated,
-            label:
-              filters.updated === WorkspaceUpdateWindow.Custom
-                ? t("spacesFilterRange", {
-                    from: filters.from || t("spacesFilterAnyTime"),
-                    to: filters.to || t("spacesFilterAnyTime"),
-                  })
-                : t("spacesFilterDays", { days: filters.updated }),
+            label: labels.updated,
             remove: {
               ...filters,
               updated: WorkspaceUpdateWindow.All,
@@ -406,24 +425,20 @@ export function SpaceDirectoryFilters({
                       <FieldLabel htmlFor="space-filter-from">
                         {t("spacesFilterFrom")}
                       </FieldLabel>
-                      <Input
+                      <SpaceDatePicker
                         ref={fromInput}
                         id="space-filter-from"
-                        type="date"
+                        label={t("spacesFilterFrom")}
                         disabled={pending}
-                        required
                         value={draft.from}
-                        max={draft.to || undefined}
-                        aria-invalid={dateError || undefined}
-                        aria-describedby={
+                        max={draft.to}
+                        errorId={
                           dateError ? "space-directory-date-error" : undefined
                         }
-                        onChange={(event) =>
-                          setDraft({
-                            ...draft,
-                            from: event.target.value,
-                          })
-                        }
+                        onChange={(from) => {
+                          setDateError(false);
+                          setDraft((current) => ({ ...current, from }));
+                        }}
                       />
                     </Field>
                     <Field
@@ -433,21 +448,20 @@ export function SpaceDirectoryFilters({
                       <FieldLabel htmlFor="space-filter-to">
                         {t("spacesFilterTo")}
                       </FieldLabel>
-                      <Input
+                      <SpaceDatePicker
                         ref={toInput}
                         id="space-filter-to"
-                        type="date"
+                        label={t("spacesFilterTo")}
                         disabled={pending}
-                        required
                         value={draft.to}
-                        min={draft.from || undefined}
-                        aria-invalid={dateError || undefined}
-                        aria-describedby={
+                        min={draft.from}
+                        errorId={
                           dateError ? "space-directory-date-error" : undefined
                         }
-                        onChange={(event) =>
-                          setDraft({ ...draft, to: event.target.value })
-                        }
+                        onChange={(to) => {
+                          setDateError(false);
+                          setDraft((current) => ({ ...current, to }));
+                        }}
                       />
                     </Field>
                     {dateError && (
@@ -517,33 +531,99 @@ export function SpaceDirectoryFiltersSkeleton({
 }: {
   filters?: DirectoryFilters;
 }) {
-  const chipCount =
-    Number(Boolean(filters.query)) +
-    Number(filters.content !== WorkspaceContentType.All) +
-    Number(filters.updated !== WorkspaceUpdateWindow.All);
+  const { t } = useTranslation(undefined, { useSuspense: false });
+  const { keyword, content, updated } = useDirectoryFilterLabels(filters);
+  const chips = [keyword, content, updated].filter(Boolean);
+  const count = Number(!!content) + Number(!!updated);
+  const sortLabel = {
+    [WorkspaceSortOrder.Activity]: "spacesSortUpdated",
+    [WorkspaceSortOrder.Name]: "spacesSortName",
+    [WorkspaceSortOrder.Knowledge]: "spacesSortKnowledge",
+  } as const;
   return (
     <div className="space-directory-filters" aria-hidden="true">
       <div className="space-directory-toolbar">
         <div className="space-directory-query-form">
           <Skeleton className="space-directory-input" />
         </div>
-        <div className="space-directory-status-row">
+        <Field orientation="horizontal" className="space-directory-status-row">
           <div className="space-status-switch flex">
-            {Array.from({ length: 3 }, (_, index) => (
-              <Skeleton className="space-status-item-skeleton" key={index} />
+            {(
+              [
+                "spacesViewAll",
+                "spacesViewPopulated",
+                "spacesViewEmpty",
+              ] as const
+            ).map((label) => (
+              <span
+                data-slot="toggle-group-item"
+                key={label}
+                className="space-status-item-skeleton"
+              >
+                <Skeleton
+                  as="span"
+                  className="space-status-label text-transparent"
+                >
+                  {t(label)}
+                </Skeleton>
+              </span>
             ))}
           </div>
-          <div className="space-sort-trigger space-directory-menu-trigger">
-            <Skeleton className="h-4 w-28" />
-          </div>
-        </div>
-        <Skeleton className="space-directory-menu-trigger space-filter-trigger space-filter-trigger-skeleton" />
+          <Button
+            asChild
+            variant="outline"
+            className="space-sort-trigger space-directory-menu-trigger"
+          >
+            <span>
+              <ArrowDownWideNarrowIcon data-icon="inline-start" />
+              <Skeleton as="span" className="text-transparent">
+                {t(sortLabel[filters.sort])}
+              </Skeleton>
+              <ChevronDownIcon
+                className="space-filter-chevron"
+                data-icon="inline-end"
+              />
+            </span>
+          </Button>
+        </Field>
+        <Button
+          asChild
+          variant="outline"
+          className="space-directory-menu-trigger space-filter-trigger"
+        >
+          <span>
+            <SlidersHorizontalIcon data-icon="inline-start" />
+            <Skeleton
+              as="span"
+              className="space-filter-label min-w-0 truncate text-transparent"
+            >
+              {t("spacesFilterConditions")}
+            </Skeleton>
+            {count > 0 && <Badge variant="secondary">{count}</Badge>}
+            <ChevronDownIcon
+              className="space-filter-chevron"
+              data-icon="inline-end"
+            />
+          </span>
+        </Button>
       </div>
-      {chipCount > 0 && (
+      {chips.length > 0 && (
         <div className="space-filter-chips">
-          {Array.from({ length: chipCount + 1 }, (_, index) => (
-            <Skeleton className="h-11 w-24" key={index} />
+          {chips.map((label, index) => (
+            <Badge key={index} variant="secondary">
+              <Skeleton as="span" className="text-transparent">
+                {label}
+              </Skeleton>
+              <XIcon aria-hidden="true" />
+            </Badge>
           ))}
+          <Button asChild variant="ghost">
+            <span>
+              <Skeleton as="span" className="text-transparent">
+                {t("spacesResetFilters")}
+              </Skeleton>
+            </span>
+          </Button>
         </div>
       )}
     </div>

@@ -10,12 +10,13 @@ import {
   responseText,
 } from "@/lib/response-values";
 import {
-  isUtcDay,
+  isCalendarDay,
   outcomes,
   normalizeAgentSource,
   type ActivityDates,
   type CallFilters,
 } from "./activity-query";
+import { activityTimeZone } from "./activity-time";
 
 function array<T>(value: unknown, parse: (entry: unknown) => T): T[] {
   if (!Array.isArray(value)) throw new Error("Invalid activity collection");
@@ -56,16 +57,16 @@ const coverageReasons = [
 ] as const;
 
 function parseAvailability(value: unknown) {
-  const { collectionEnabled, currentDayUtc, toolNames } = responseRecord(value);
+  const { collectionEnabled, currentDay, toolNames } = responseRecord(value);
   if (
     typeof collectionEnabled !== "boolean" ||
-    typeof currentDayUtc !== "string" ||
-    !isUtcDay(currentDayUtc)
+    typeof currentDay !== "string" ||
+    !isCalendarDay(currentDay)
   )
     throw new Error("Invalid activity availability");
   return {
     collectionEnabled,
-    currentDayUtc,
+    currentDay,
     toolNames: array(toolNames, responseText),
   };
 }
@@ -180,10 +181,11 @@ function parsePage<T>(
     pageSize: responseCount(page.pageSize, 1),
   };
 }
-/** Read current collection configuration and the service's UTC calendar anchor. */
+/** Read collection configuration and the server's current day in the browser's zone. */
 export function getActivityAvailability(signal: AbortSignal) {
   return httpRequest({
     url: "/agent-calls/availability",
+    params: { timeZone: activityTimeZone() },
     signal,
     parse: parseAvailability,
   });
@@ -201,6 +203,7 @@ export function getAgentCalls(
     params: {
       ...dates,
       ...filters,
+      timeZone: activityTimeZone(),
       page,
       pageSize,
     },

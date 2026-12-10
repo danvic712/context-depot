@@ -1,6 +1,7 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport, StreamableHTTPError } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { ErrorCode } from "@modelcontextprotocol/sdk/types.js";
+import { withActivitySourceHeader } from "./agent-source-headers.ts";
 import type { CaptureConnection } from "./CaptureConnection.ts";
 import type { CapturedTurn } from "./CapturedTurn.ts";
 import type { CaptureDelivery } from "./CaptureDelivery.ts";
@@ -37,17 +38,29 @@ export async function deliverTurn(
 
       let client: Client | undefined;
       try {
-        const transport = new StreamableHTTPClientTransport(new URL(connection.endpoint), {
+        const endpoint = new URL(connection.endpoint);
+        const transport = new StreamableHTTPClientTransport(endpoint, {
           requestInit: {
             headers: connection.headers,
             signal: controller.signal,
           },
           redirectPolicy: "same-origin",
-          fetch: (input, init) => globalThis.fetch(input, {
-            ...init,
-            signal: init?.signal ? AbortSignal.any([controller.signal, init.signal]) : controller.signal,
-            redirect: "error",
-          }),
+          fetch: (input, init) => {
+            const request = input instanceof Request ? input : undefined;
+            const { headers } = withActivitySourceHeader({
+              endpoint: request?.url ?? String(input),
+              boundEndpoint: endpoint,
+              sender: agent,
+              headers: init?.headers ?? request?.headers ?? {},
+              declaredHeaderNames: connection.headers.keys(),
+            });
+            return globalThis.fetch(input, {
+              ...init,
+              headers,
+              signal: init?.signal ? AbortSignal.any([controller.signal, init.signal]) : controller.signal,
+              redirect: "error",
+            });
+          },
         });
         client = new Client({ name: "context-depot-pi-session-memory", version: "0.1.0" });
         await client.connect(transport, requestOptions(controller.signal, attemptBudget));

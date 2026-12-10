@@ -1,30 +1,23 @@
-.page.settings {
-  padding-top: 1.5rem;
+.settings-layout {
   --settings-gap: 1.25rem;
 }
 .settings-sidebar {
   position: sticky;
-  top: calc(var(--header-height) + 1.5rem);
-  max-height: calc(100dvh - var(--header-height) - 3rem);
+  top: calc(var(--header-height) + var(--page-top-gap));
+  max-height: calc(
+    100dvh - var(--header-height) - var(--page-top-gap) - 1.5rem
+  );
   overflow-y: auto;
   scrollbar-width: thin;
-}
-.settings-sidebar .page-heading {
-  padding: 0 0 1.25rem;
-}
-.settings-sidebar .page-heading h1 {
-  margin: 0 0 0.5rem;
-  font-size: 1.75rem;
-}
-.settings-sidebar .page-heading p {
-  font-size: 0.8125rem;
-  line-height: 1.7;
 }
 .settings-layout {
   display: grid;
   grid-template-columns: 11.5rem minmax(0, 1fr);
   align-items: start;
-  gap: var(--space-8);
+  column-gap: var(--space-8);
+}
+.settings-layout > .page-heading {
+  grid-column: 1 / -1;
 }
 .settings .section-nav {
   position: relative;
@@ -34,7 +27,7 @@
   margin: 0;
   padding: 0;
 }
-.settings .section-nav a {
+.settings .section-nav .settings-nav-item {
   position: relative;
   display: flex;
   align-items: center;
@@ -104,7 +97,7 @@
   gap: var(--settings-gap);
 }
 .settings .settings-section {
-  scroll-margin-top: calc(var(--header-height) + 24px);
+  scroll-margin-top: calc(var(--header-height) + var(--page-top-gap));
   padding: 1.5rem;
   min-width: 0;
   border: 1px solid var(--border);
@@ -305,7 +298,7 @@
   white-space: nowrap;
   text-decoration: none;
 }
-.settings-loading {
+.settings-generic-loading {
   display: grid;
   gap: var(--space-3);
   padding: 8px 0 20px;
@@ -998,7 +991,7 @@
 @media (max-width: 1100px) {
   .settings-layout {
     grid-template-columns: 10.5rem minmax(0, 1fr);
-    gap: var(--space-6);
+    column-gap: var(--space-6);
   }
   .settings-storage-grid {
     grid-template-columns: 1fr;
@@ -1035,7 +1028,7 @@
   .settings .section-nav .settings-nav-chevron {
     display: none;
   }
-  .settings .section-nav a {
+  .settings .section-nav .settings-nav-item {
     padding: 10px 12px;
     gap: var(--space-2);
     flex: none;
@@ -1045,9 +1038,6 @@
   }
 }
 @media (max-width: 740px) {
-  .settings-sidebar .page-heading {
-    padding-block: 0.25rem 1rem;
-  }
   .settings .settings-section {
     padding: 1.25rem;
   }
@@ -1640,4 +1630,46 @@
     margin: 0 0 0 44px;
     width: calc(100% - 44px);
   }
+}
+
+/* Keep translated text in flow so the loading labels wrap as the real labels do. */
+.settings-placeholder-text {
+  color: transparent;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+  border-radius: var(--radius-compact);
+}
+.settings .settings-nav-item[data-placeholder]:first-child {
+  font-weight: 600;
+}
+.settings .settings-nav-item[data-placeholder] > svg,
+[data-settings-placeholder] .settings-save-status > svg {
+  visibility: hidden;
+}
+[data-settings-placeholder] .settings-theme-options .theme-preview {
+  background: color-mix(in oklab, var(--border) 64%, var(--surface));
+  border-color: transparent;
+}
+[data-settings-placeholder] .theme-preview > span {
+  visibility: hidden;
+}
+[data-settings-placeholder] .theme-option-label > span,
+[data-settings-placeholder] .settings-language-options button {
+  color: transparent;
+}
+[data-settings-placeholder] .theme-option-label > span {
+  border-radius: var(--radius-compact);
+  background: color-mix(in oklab, var(--border) 64%, var(--surface));
+}
+[data-settings-placeholder] .theme-option-label > svg {
+  visibility: hidden;
+}
+[data-settings-placeholder] .settings-language-options button {
+  background: var(--subtle);
+}
+.settings-overview-status {
+  display: inline-flex;
+  align-items: center;
+  min-height: 1.75rem;
+  flex: none;
 }

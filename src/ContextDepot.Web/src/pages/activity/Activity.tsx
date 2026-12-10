@@ -3,7 +3,11 @@ import { Link, useLocation, useNavigate } from "react-router";
 import { useTranslation } from "react-i18next";
 import { PageHeader } from "@/components/content/PageHeader";
 import { RequestFeedback } from "@/components/feedback/RequestFeedback";
-import { ActivityLedgerSkeleton } from "@/features/activity/activity-skeletons";
+import {
+  ActivityAvailabilityStatusSkeleton,
+  ActivityLedgerSkeleton,
+} from "@/features/activity/activity-skeletons";
+import { useCalendarDayChange } from "@/hooks/use-calendar-day-change";
 import { useRequestResource } from "@/hooks/use-request-resource";
 import { getActivityAvailability } from "@/features/activity/activity-api";
 import {
@@ -21,7 +25,6 @@ import {
   recentActivityDates,
   type ActivityQuery,
 } from "@/features/activity/activity-query";
-import "@/styles/activity.css";
 
 type ActivityNavigationState = {
   activityQuery?: unknown;
@@ -59,6 +62,8 @@ export default function Activity() {
     { background: string; anchor?: string } | undefined
   >(undefined);
 
+  useCalendarDayChange(() => setAttempt((n) => n + 1));
+
   useEffect(() => {
     if (!metadata || !query || query.dates) return;
     void navigate(activityPath, {
@@ -67,7 +72,7 @@ export default function Activity() {
         ...state,
         ...activityLinkState({
           ...query,
-          dates: recentActivityDates(metadata.currentDayUtc),
+          dates: recentActivityDates(metadata.currentDay),
         }),
       },
       preventScrollReset: true,
@@ -137,14 +142,16 @@ export default function Activity() {
             className="activity-collect"
             data-active={metadata?.collectionEnabled}
           >
-            {metadata && (
+            {metadata ? (
               <>
                 <span className="activity-collect-dot" aria-hidden="true" />
                 <span>
                   {t(metadata.collectionEnabled ? "enabled" : "disabled")}
                 </span>
               </>
-            )}
+            ) : availability.pending && !availability.error ? (
+              <ActivityAvailabilityStatusSkeleton />
+            ) : null}
             <span ref={setCoverageTarget} className="activity-coverage-slot" />
             <Link to="/settings#activity-records">{t("settings")}</Link>
           </p>
@@ -181,7 +188,7 @@ export default function Activity() {
               dates={query.dates}
               filters={query.filters}
               tools={metadata.toolNames}
-              currentDayUtc={metadata.currentDayUtc}
+              currentDay={metadata.currentDay}
               onSearch={(dates, filters) =>
                 change({ ...query, dates, filters })
               }

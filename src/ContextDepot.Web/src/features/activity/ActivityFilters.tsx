@@ -7,11 +7,12 @@ import { Input } from "@/components/ui/input";
 import { useRequestResource } from "@/hooks/use-request-resource";
 import { getAccessKeys } from "@/features/settings/settings-api";
 import { ActivityDateFilter } from "./ActivityDateFilter";
+import { ActivityToolSelect } from "./ActivityToolSelect";
 import {
-  isUtcDay,
+  isCalendarDay,
   normalizeAgentSource,
   outcomes,
-  shiftUtcDay,
+  shiftCalendarDay,
   validActivityDates,
   type ActivityDates,
   type CallFilters,
@@ -26,7 +27,7 @@ async function loadKeyOptions(signal: AbortSignal) {
 
 function createDraft(dates: ActivityDates, filters: CallFilters) {
   return {
-    dates: { ...dates, toDay: shiftUtcDay(dates.toDay, -1) },
+    dates: { ...dates, toDay: shiftCalendarDay(dates.toDay, -1) },
     filters,
   };
 }
@@ -82,7 +83,9 @@ export function ActivityFilters({
 
   const nextDates = {
     fromDay: draft.dates.fromDay,
-    toDay: isUtcDay(draft.dates.toDay) ? shiftUtcDay(draft.dates.toDay, 1) : "",
+    toDay: isCalendarDay(draft.dates.toDay)
+      ? shiftCalendarDay(draft.dates.toDay, 1)
+      : "",
   };
   const datesValid = validActivityDates(nextDates, today);
   const source = normalizeAgentSource(agentSource ?? "");
@@ -128,18 +131,10 @@ export function ActivityFilters({
             setDraft((current) => ({ ...current, dates: next }))
           }
         />
-        <AppSelect
-          contentPosition="popper"
-          label={t("calls.tool")}
-          value={toolName ?? allOption}
-          className="activity-filter-control sm:max-w-40"
-          options={[
-            { value: allOption, label: t("calls.allTools") },
-            ...tools.map((tool) => ({ value: tool, label: tool })),
-          ]}
-          onChange={(value) =>
-            changeFilters({ toolName: value === allOption ? undefined : value })
-          }
+        <ActivityToolSelect
+          tools={tools}
+          value={toolName}
+          onChange={(value) => changeFilters({ toolName: value })}
         />
         <AppSelect
           contentPosition="popper"

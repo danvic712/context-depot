@@ -4,13 +4,26 @@ import { SpacesSkeleton } from "@/features/spaces/SpacesSkeleton";
 import { SettingsSkeleton } from "@/features/settings/SettingsSkeleton";
 import { useTranslation } from "react-i18next";
 import { SidebarSkeleton } from "@/components/layout/Sidebar";
+import { HeaderSkeleton } from "@/components/layout/Header";
 import { Skeleton } from "@/components/ui/skeleton";
+import { PageHeaderSkeleton } from "@/components/content/PageHeader";
+import { routeLoadingLayout } from "@/lib/route-loading-layout";
+import {
+  scopedReaderPath,
+  spacesPath,
+  standaloneReaderPath,
+} from "@/lib/route-shape";
 import { HomeSkeleton } from "@/features/home/HomeSkeleton";
 import { SearchPageSkeleton } from "@/features/knowledge/SearchSkeleton";
-import { KnowledgeReaderSkeleton } from "@/features/knowledge/KnowledgeReaderSkeleton";
-import "@/styles/header.css";
+import {
+  KnowledgeReaderPanelSkeleton,
+  KnowledgeReaderSkeleton,
+} from "@/features/knowledge/KnowledgeReaderSkeleton";
 import { SetupSkeleton } from "@/features/setup/SetupSkeleton";
-import { ActivityLedgerSkeleton } from "@/features/activity/activity-skeletons";
+import {
+  ActivityAvailabilitySkeleton,
+  ActivityLedgerSkeleton,
+} from "@/features/activity/activity-skeletons";
 
 function RouteSkeleton({
   pathname,
@@ -19,21 +32,30 @@ function RouteSkeleton({
   pathname: string;
   search?: string;
 }) {
-  if (
-    /^\/(?:knowledge|spaces\/[^/]+)\/(contexts|documents)\/[^/]+$/.test(
-      pathname,
-    )
-  )
-    return <KnowledgeReaderSkeleton />;
+  if (standaloneReaderPath.test(pathname)) return <KnowledgeReaderSkeleton />;
+  if (scopedReaderPath.test(pathname))
+    return (
+      <>
+        <SpacesSkeleton view="knowledge" search={search} />
+        <KnowledgeReaderPanelSkeleton />
+      </>
+    );
   if (pathname === "/") return <HomeSkeleton />;
   if (pathname === "/activity") return <ActivityRouteSkeleton />;
-  if (pathname === "/search") return <SearchPageSkeleton />;
+  if (pathname === "/search") return <SearchPageSkeleton search={search} />;
   if (pathname === "/settings") return <SettingsSkeleton />;
-  if (/^\/spaces(?:\/[^/]+(?:\/archived)?)?$/.test(pathname))
+  if (spacesPath.test(pathname))
     return (
       <SpacesSkeleton
-        detail={pathname !== "/spaces"}
-        archived={pathname.endsWith("/archived")}
+        view={
+          pathname === "/spaces"
+            ? "directory"
+            : pathname.endsWith("/archived")
+              ? "archived"
+              : pathname.endsWith("/children")
+                ? "children"
+                : "knowledge"
+        }
         search={search}
       />
     );
@@ -47,14 +69,17 @@ function RouteSkeleton({
 
 /** Route-level placeholder for the activity workbench, mirroring its loaded geometry. */
 function ActivityRouteSkeleton() {
+  const { t, ready } = useTranslation("activity", {
+    keyPrefix: "page",
+    useSuspense: false,
+  });
   return (
     <section className="activity-route-skeleton">
-      <header className="page-heading" aria-hidden="true">
-        <hgroup className="page-heading-copy">
-          <Skeleton className="page-title-skeleton" />
-          <Skeleton className="h-3.5 w-64 max-w-full" />
-        </hgroup>
-      </header>
+      <PageHeaderSkeleton
+        title={ready ? t("title") : undefined}
+        description={ready ? t("description") : undefined}
+        actions={<ActivityAvailabilitySkeleton />}
+      />
       <ActivityLedgerSkeleton label="" />
     </section>
   );
@@ -68,11 +93,7 @@ export function RouteLoading({
   search?: string;
 }) {
   const { t } = useTranslation();
-  if (
-    /^\/(?:knowledge|spaces\/[^/]+)\/(contexts|documents)\/[^/]+$/.test(
-      pathname,
-    )
-  )
+  if (standaloneReaderPath.test(pathname))
     return <KnowledgeReaderSkeleton label={t("loading")} />;
   return (
     <div role="status" aria-label={t("loading")}>
@@ -89,27 +110,14 @@ export function AppLoading({
   search?: string;
 }) {
   if (pathname === "/setup") return <SetupSkeleton />;
-  const home = pathname === "/";
-  const searchPage = pathname === "/search";
-  const spaces = pathname === "/spaces";
+  const layout = routeLoadingLayout(pathname);
   return (
     <div className="shell startup-loading" aria-busy="true">
       <SidebarSkeleton />
-      <div className={`frame${home ? " frame-home" : ""}`}>
-        <div className="topbar" aria-hidden="true">
-          <div className="brand-lockup">
-            <Skeleton className="h-5 w-28" />
-            <div className="loading-tagline">
-              <Skeleton className="h-3 w-48" />
-            </div>
-          </div>
-          <div className="top-controls">
-            <Skeleton className="loading-preference" />
-            <Skeleton className="loading-preference" />
-          </div>
-        </div>
+      <div className={`frame${layout === "home" ? " frame-home" : ""}`}>
+        <HeaderSkeleton />
         <main
-          className={`page${home ? " home" : searchPage ? " search" : spaces ? " spaces" : ""}`}
+          className={`page ${layout}`}
           role="status"
           aria-label="Loading / 加载中"
         >
