@@ -45,7 +45,7 @@ public sealed class SessionRoutingCandidateRepository(ScopedInferenceRuntimeSnap
         {
             var reservation = await budget.TryReserveAsync(new(scope.KeyId, "route", lease.Locator.RouteId,
                 lease.LeaseToken), ProviderCallKind.RoutingEmbedding, cancellationToken);
-            if (reservation.Status != "granted") return new([], Outcome: ReservationDecision(reservation));
+            if (reservation.Status != "granted") return new([], Outcome: SessionCapturePolicy.ReservationDecision(reservation));
             var generated = await embeddings.GenerateAsync([lease.UserContent], cancellationToken);
             vector = generated.Single().ToArray();
             if (vector.Length != profile.Dimensions || vector.Any(v => !float.IsFinite(v)))
@@ -69,10 +69,6 @@ public sealed class SessionRoutingCandidateRepository(ScopedInferenceRuntimeSnap
         return RoutingCandidatePolicy.Select(scope, lease.UserContent,
             scores.GroupBy(s => s.WorkspaceId).ToDictionary(g => g.Key, g => g.Max(s => s.Similarity)), true, truncated);
     }
-
-    public static RouteDecision ReservationDecision(BudgetReservation reservation) => reservation.Status == "wait"
-        ? new("budget_deferred", ResultCode: "budget_deferred", NotBefore: reservation.WaitUntil)
-        : new("transient_failure", ResultCode: reservation.Status == "expired" ? "expired" : "lease_lost");
 
     private static string Hash(string text) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text)));
     private sealed record StoredVector(string UserContentHash, string ProfileFingerprint, float[] Vector);

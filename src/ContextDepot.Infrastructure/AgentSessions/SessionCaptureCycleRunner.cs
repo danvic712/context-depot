@@ -54,7 +54,7 @@ public sealed class SessionCaptureCycleRunner(IServiceScopeFactory scopes,
             await queue.FinishAsync(turn, result, cancellationToken);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
-        catch (ContextDepotApplicationException exception) when (exception.ErrorCode is ApplicationErrorCodes.WorkspaceUnavailable or ApplicationErrorCodes.SessionCaptureLeaseLost)
+        catch (ContextDepotApplicationException exception) when (exception.ErrorCode is ApplicationErrorCodes.WorkspaceUnavailable or ApplicationErrorCodes.SessionUnavailable or ApplicationErrorCodes.SessionCaptureLeaseLost)
         {
             await queue.FinishAsync(turn, new(SessionCaptureDisposition.Completed, "skipped_unauthorized"), cancellationToken);
         }
@@ -92,21 +92,35 @@ public sealed class SessionCaptureCycleRunner(IServiceScopeFactory scopes,
                 using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
                 timeout.CancelAfter(TimeSpan.FromSeconds(options.CurrentValue.RoutingTimeoutSeconds));
                 var snapshot = await SnapshotAsync(workScope.ServiceProvider.GetRequiredService<ContextDepotDbContext>(), locator, timeout.Token);
-                decision = snapshot.Workspaces.Count == 0 && !snapshot.CanCreateRootWorkspaces
+                var resumed = lease.EncryptedProgress is null ? null :
+                    workScope.ServiceProvider.GetRequiredService<CaptureVerification>().Read(lease.EncryptedProgress).Project;
+                decision = resumed is not null && (resumed.ParentId is Guid parent
+                    ? !snapshot.Workspaces.Any(w => w.Id == parent) : !snapshot.CanCreateRootWorkspaces)
+                    ? new("permanent_failure", ResultCode: "skipped_unauthorized") :
+                    resumed is not null ? new("prepare", Preparation: resumed) :
+                    snapshot.Workspaces.Count == 0 && !snapshot.CanCreateRootWorkspaces
                     ? new("permanent_failure", ResultCode: "skipped_unauthorized") :
                     await workScope.ServiceProvider.GetRequiredService<ISessionWorkspaceRouter>().RouteAsync(lease, snapshot, timeout.Token);
                 if (decision.Preparation is not null)
-                    decision = await workScope.ServiceProvider.GetRequiredService<SessionWorkspacePreparation>()
-                        .PrepareAsync(lease, decision, cancellationToken);
+                {
+                    var preparation = workScope.ServiceProvider.GetRequiredService<SessionWorkspacePreparation>();
+                    var started = await preparation.BeginAsync(lease, decision, cancellationToken);
+                    if (started is null) continue;
+                    lease = started;
+                    decision = await preparation.PrepareAsync(lease, decision, cancellationToken);
+                }
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
             catch (Exception exception)
             {
-                var transient = ShouldRetry(exception);
+                var transient = ShouldRetry(exception) || exception is
+                    DbUpdateException { InnerException: PostgresException { SqlState: PostgresErrorCodes.UniqueViolation } } or
+                    ContextDepotApplicationException { ErrorCode: ApplicationErrorCodes.WorkspaceConcurrencyConflict };
                 decision = new(transient ? "transient_failure" : "permanent_failure", ResultCode:
                     exception is System.Text.Json.JsonException ? "invalid_routing_response" : "routing_unavailable");
                 logger.LogWarning("Session routing failed for turn receipt {ReceiptId}; transient={Transient}.", locator.RouteId, transient);
             }
+            if (decision.Decision == "committed") break;
             await inbox.CompleteRouteAsync(lease, decision, cancellationToken);
             if (decision.Decision == "resolved") await inbox.PromoteAsync(locator, cancellationToken);
             if (decision.Decision != "budget_deferred") break;
@@ -138,6 +152,7 @@ public sealed class SessionCaptureCycleRunner(IServiceScopeFactory scopes,
         OperationCanceledException => true,
         HttpRequestException httpException => httpException.StatusCode is null || IsTransientStatus((int)httpException.StatusCode.Value),
         ClientResultException providerException => IsTransientStatus(providerException.Status),
+        DbUpdateException { InnerException: PostgresException { ConstraintName: "ux_context_items_active_key" } } => true,
         NpgsqlException databaseException => databaseException.IsTransient,
         DbUpdateException { InnerException: NpgsqlException databaseException } => databaseException.IsTransient,
         InvalidOperationException { Message: InfrastructureErrorCodes.SessionMemoryChatUnavailable } => true,

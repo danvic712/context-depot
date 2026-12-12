@@ -73,10 +73,18 @@ public sealed class SessionCaptureStatusRepository(ContextDepotDbContext db) : I
             result, user?.LastErrorCode ?? route?.LastErrorCode, path, phases, visibleIds,
             route?.CreatedAt ?? messages.Min(m => m.CreatedAt), route?.ExpiresAt ?? user?.CaptureExpiresAt,
             processing is "pending" or "processing" ? messages.Min(m => m.NextAttemptAt) : route?.State == "pending" ? route.NextAttemptAt : null,
-            route?.AttemptCount ?? 0, user?.AttemptCount ?? 0);
+            route?.AttemptCount ?? 0, user?.AttemptCount ?? route?.ExtractionAttemptCount ?? 0,
+            user?.ProcessingStage ?? route?.ProcessingStage, user?.ExtractionReason ?? route?.ExtractionReason,
+            terminal && user?.ExtractorVersion == ValidatedExtractionPlan.CurrentVersion
+                ? PublicResults(user.CandidateOutcomesJson) : null);
         await transaction.CommitAsync(cancellationToken);
         return response;
     }
+
+    /// <summary>Never disclose associated prior Context IDs or payloads through receipts.</summary>
+    public static CaptureCandidateResult[] PublicResults(string json) =>
+        (JsonSerializer.Deserialize<CaptureCandidateOutcome[]>(json, AgentSessions.CapturePlanCodec.Json) ?? [])
+            .OrderBy(x => x.Index).Select(x => new CaptureCandidateResult(x.Index, x.Outcome, x.Reason)).ToArray();
 
     private static Guid[] ReadCreatedIds(string? json)
     {

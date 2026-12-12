@@ -301,6 +301,12 @@ To verify capture, finish a turn with a clear project decision. If you have a `t
 
 If you previously installed a local copy of the extension, remove that entry before switching to npm. Keep one copy of the Skill in the host.
 
+### Understand a capture result
+
+Use `session_capture_status` to check `processingStage` and, when available, `candidateResults`. A turn can create one entry and skip another. `reused` means an equivalent entry already exists. `rejected` means validation failed. `skipped` with `conflict` or `supersedes` leaves the previous value unchanged. Inspect the current knowledge before requesting an explicit correction. Incomplete or unavailable semantic coverage can cause conservative skips.
+
+The CaptureQuality migration adds indexes and a revision trigger. Back up before upgrading and allow time for indexing. New turns can use an extra verification request and a batch embedding request within the existing budget. Finish outstanding v2 plans with a compatible server before downgrading.
+
 ## Background processing
 
 Run **one application instance**. Session capture, index repair, application settings refresh and inference refresh use Hangfire.InMemory in the same process, once per minute. A category skips overlapping invocations rather than running concurrently with itself. Capture throughput is bounded by the existing per-cycle limits; changes may take multiple minute cycles to reach all background tasks.

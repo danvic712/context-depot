@@ -61,7 +61,7 @@ public sealed class SessionTools(MCPToolExecutor executor, ILogger<SessionTools>
     /// <returns>The capture status result.</returns>
     [McpServerTool(Name = "session_capture_status", Title = "Read capture receipt status", ReadOnly = true,
         Idempotent = true, UseStructuredContent = true)]
-    [Description("Read a capture without creating a session or triggering processing. Supply exactly one of receiptId or turnReceiptId. Only the original authenticated key can query receipts; target Workspace authorization must remain valid. Reports routing, processing and saved Context IDs, never dialogue, evidence or model output. accepted is not saved; use context_get on saved IDs to verify summaries and evidence.")]
+    [Description("Read a capture without creating a session or triggering processing. Supply exactly one of receiptId or turnReceiptId. Only the original authenticated key can query receipts; target Workspace authorization must remain valid. Reports routing, processing stage, saved Context IDs and optional per-candidate outcomes, never dialogue, evidence or model output. A skipped conflict leaves the old value active. Do not automatically resubmit it. accepted is not saved; use context_get on saved IDs to verify summaries and evidence.")]
     public Task<SessionCaptureStatusResult> CaptureStatusAsync(ISessionCaptureStatusAppService service,
         Guid? receiptId = null, Guid? turnReceiptId = null, CancellationToken cancellationToken = default) =>
         executor.ExecuteAsync(() => service.GetAsync(new(receiptId, turnReceiptId), cancellationToken), logger);

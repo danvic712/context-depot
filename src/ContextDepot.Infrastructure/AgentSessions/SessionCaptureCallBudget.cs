@@ -9,12 +9,15 @@ using Microsoft.Extensions.Options;
 namespace ContextDepot.Infrastructure.AgentSessions;
 
 /// <summary>Reserves exactly one external provider request, shared by routing and extraction.</summary>
-public sealed class SessionCaptureCallBudget(ContextDepotDbContext db, IOptionsMonitor<SessionCaptureOptions> options) : ISessionCaptureCallBudget
+public sealed class SessionCaptureCallBudget(ContextDepotDbContext db, IOptionsMonitor<SessionCaptureOptions> options,
+    ISessionContentProtector protector) : ISessionCaptureCallBudget
 {
     public async Task<BudgetReservation> TryReserveAsync(CaptureWorkLease lease, ProviderCallKind kind, CancellationToken cancellationToken)
     {
-        if (!((lease.OwnerKind == "route" && kind is ProviderCallKind.RoutingEmbedding or ProviderCallKind.RoutingChat or ProviderCallKind.ExtractionChat) ||
-            (lease.OwnerKind == "extraction" && kind == ProviderCallKind.ExtractionChat))) return new("lease_lost");
+        var verifying = kind is ProviderCallKind.VerificationChat or ProviderCallKind.CandidateEmbedding;
+        if (lease.OwnerKind is not ("route" or "extraction") ||
+            (lease.OwnerKind == "extraction" && !verifying && kind != ProviderCallKind.ExtractionChat))
+            return new("lease_lost");
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
         await SessionCaptureLocks.LockKeyAsync(db, lease.KeyId, cancellationToken);
         var route = lease.OwnerKind == "route" ? (await db.SessionCaptureTurnRoutes.FromSqlInterpolated(
@@ -48,8 +51,26 @@ public sealed class SessionCaptureCallBudget(ContextDepotDbContext db, IOptionsM
         }
         else if (message is null || message.AccessKeyId != lease.KeyId ||
             message.Phase != "user" || message.Status != "processing" || message.LeaseToken != lease.LeaseToken ||
-            message.LeaseUntil is null || message.LeaseUntil <= now || message.EncryptedExtractionPlan != null ||
-            message.AttemptCount >= settings.MaxAttempts) return new("lease_lost");
+            message.LeaseUntil is null || message.LeaseUntil <= now || verifying != (message.EncryptedExtractionPlan != null)) return new("lease_lost");
+        if (route is not null)
+        {
+            var progress = route.EncryptedProgress is null ? null :
+                System.Text.Json.JsonSerializer.Deserialize<CaptureProgress>(protector.Unprotect(route.EncryptedProgress), CapturePlanCodec.Json);
+            if (kind is ProviderCallKind.RoutingChat or ProviderCallKind.RoutingEmbedding)
+            {
+                if (route.EncryptedProgress is not null || route.ProcessingStage is not null) return new("lease_lost");
+            }
+            else if (progress?.Project is null || verifying != (progress.ProjectPlan is not null) ||
+                progress.PlanHash != lease.PlanHash || (!verifying && route.ProcessingStage != "extraction"))
+                return new("lease_lost");
+        }
+        if (verifying && (lease.PlanHash is null || (message is not null && message.ExtractionPlanHash != lease.PlanHash)))
+            return new("lease_lost");
+        if (verifying && ((message?.ProcessingStage ?? route?.ProcessingStage) != "verification" ||
+            (message?.VerificationAttemptCount ?? route!.VerificationAttemptCount) >= settings.MaxAttempts &&
+            !lease.ContinuingVerification)) return new("exhausted");
+        if (kind == ProviderCallKind.ExtractionChat &&
+            (message?.AttemptCount ?? route!.ExtractionAttemptCount) >= settings.MaxAttempts) return new("exhausted");
         var until = await FindWaitUntilAsync(db, lease.KeyId, settings.MaxCallsPerHour, now, cancellationToken);
         if (until is not null)
         {
@@ -57,14 +78,28 @@ public sealed class SessionCaptureCallBudget(ContextDepotDbContext db, IOptionsM
             if (message is not null)
             {
                 // Persist the precise boundary for Finish; waiting consumes neither a call nor an attempt.
+                if (lease.ContinuingVerification && message.VerificationAttemptCount > 0)
+                    message.VerificationAttemptCount--;
                 message.NextAttemptAt = until.Value;
                 await db.SaveChangesAsync(cancellationToken);
                 await transaction.CommitAsync(cancellationToken);
             }
             return new("wait", until);
         }
-        if (route is not null) { route.ProviderCallCount++; route.LastProviderCallAt = now; }
-        else { message!.ProviderCallCount++; message.LastProviderCallAt = now; message.AttemptCount++; }
+        if (route is not null)
+        {
+            route.ProviderCallCount++;
+            route.LastProviderCallAt = now;
+            if (kind == ProviderCallKind.ExtractionChat) route.ExtractionAttemptCount++;
+            if (verifying && !lease.ContinuingVerification) route.VerificationAttemptCount++;
+        }
+        else
+        {
+            message!.ProviderCallCount++;
+            message.LastProviderCallAt = now;
+            if (!verifying) { message.AttemptCount++; message.ProcessingStage = "extraction"; }
+            else if (!lease.ContinuingVerification) message.VerificationAttemptCount++;
+        }
         await db.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         return new("granted");

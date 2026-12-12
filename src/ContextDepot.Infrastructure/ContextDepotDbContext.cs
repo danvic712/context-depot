@@ -1,3 +1,5 @@
+using ContextDepot.Infrastructure.AgentSessions;
+using ContextDepot.Infrastructure.Exceptions;
 using ContextDepot.Domain.ActivityRecords;
 using ContextDepot.Domain.Telemetry;
 using ContextDepot.Application.Shared.Runtime.Contracts;
@@ -62,6 +64,60 @@ public sealed class ContextDepotDbContext(
     internal DbSet<OtlpSpanEvent> SpanEvents => Set<OtlpSpanEvent>();
 
     internal DbSet<KnowledgeDaily> KnowledgeDaily => Set<KnowledgeDaily>();
+
+    /// <summary>Maintain capture fields and advance each affected workspace once in the caller's transaction.</summary>
+    public override async Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
+    {
+        foreach (var workspace in PrepareKnowledgeChanges())
+            await AdvanceKnowledgeRevisionAsync(workspace, cancellationToken);
+        return await base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public override int SaveChanges(bool acceptAllChangesOnSuccess)
+    {
+        foreach (var workspace in PrepareKnowledgeChanges())
+        {
+            RequireKnowledgeTransaction();
+            Database.ExecuteSqlInterpolated(RevisionUpdate(workspace));
+        }
+        return base.SaveChanges(acceptAllChangesOnSuccess);
+    }
+
+    internal Guid[] PrepareKnowledgeChanges()
+    {
+        var affected = new HashSet<Guid>();
+        foreach (var entry in ChangeTracker.Entries<ContextItem>())
+        {
+            if (entry.State is not (EntityState.Added or EntityState.Modified or EntityState.Deleted)) continue;
+            if (entry.State == EntityState.Modified &&
+                !entry.Properties.Any(p => p.IsModified && p.Metadata.Name is not ("CaptureText" or "CaptureProperties")))
+                continue;
+            affected.Add(entry.Entity.WorkspaceId);
+            if (entry.State == EntityState.Deleted) continue;
+            if (entry.State == EntityState.Added || entry.Property(x => x.Content).IsModified)
+                entry.Property("CaptureText").CurrentValue = CaptureTerms.Split(entry.Entity.Content);
+            if (entry.State == EntityState.Added || entry.Property(x => x.Title).IsModified ||
+                entry.Property(x => x.Key).IsModified || entry.Property(x => x.TagsJson).IsModified)
+                entry.Property("CaptureProperties").CurrentValue = CaptureTerms.Properties(entry.Entity);
+        }
+        return affected.Order().ToArray();
+    }
+
+    internal async Task AdvanceKnowledgeRevisionAsync(Guid workspace, CancellationToken ct)
+    {
+        RequireKnowledgeTransaction();
+        await Database.ExecuteSqlInterpolatedAsync(RevisionUpdate(workspace), ct);
+    }
+
+    private static FormattableString RevisionUpdate(Guid workspace) =>
+        $"UPDATE public.workspaces SET knowledge_revision = knowledge_revision + 1 WHERE id = {workspace}";
+
+    private void RequireKnowledgeTransaction()
+    {
+        if (Database.CurrentTransaction is null)
+            throw new InvalidOperationException(InfrastructureErrorCodes.KnowledgeTransactionRequired);
+    }
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

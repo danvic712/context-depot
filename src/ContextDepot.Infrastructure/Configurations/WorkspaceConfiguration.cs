@@ -8,6 +8,7 @@ public sealed class WorkspaceConfiguration : IEntityTypeConfiguration<Workspace>
 {
     public void Configure(EntityTypeBuilder<Workspace> entity)
     {
+        entity.Property<long>("KnowledgeRevision").HasColumnName("knowledge_revision").HasDefaultValue(0L);
         entity.ToTable("workspaces");
         entity.HasKey(x => x.Id).HasName("pk_workspaces");
         entity.Property(x => x.Id).HasColumnName("id");

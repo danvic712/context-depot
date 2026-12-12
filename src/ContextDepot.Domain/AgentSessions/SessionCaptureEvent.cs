@@ -32,4 +32,8 @@ public sealed class SessionCaptureEvent
     public string? ResultCode { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
     public DateTimeOffset? ProcessedAt { get; set; }
+    public string? ProcessingStage { get; set; }
+    public int VerificationAttemptCount { get; set; }
+    public string? EncryptedProgress { get; set; }
+    public string? ExtractionReason { get; set; }
 }

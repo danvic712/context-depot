@@ -49,6 +49,8 @@ public sealed class ContextManagementRepository(ContextDepotDbContext db, IOptio
             .Select(item => (Guid?)item.WorkspaceId).SingleOrDefaultAsync(cancellationToken);
         if (workspaceId is null)
             throw new ContextDepotApplicationException(ApplicationErrorCodes.ContextNotFound);
+        // Bulk commands bypass SaveChanges. Lock the workspace first and roll back the increment on a stale delete.
+        await db.AdvanceKnowledgeRevisionAsync(workspaceId.Value, cancellationToken);
         // Preserve successor records while removing their reference to the deleted history item.
         await db.ContextItems.Where(x => x.SupersedesId == contextId)
             .ExecuteUpdateAsync(x => x.SetProperty(y => y.SupersedesId, (Guid?)null), cancellationToken);

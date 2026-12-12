@@ -40,7 +40,7 @@ public sealed class SessionCaptureCycleRunnerTests
         var options = new MutableMonitor { CurrentValue = new() { Enabled = true } };
         var turn = Turn("user");
         var queue = new Queue { Turn = turn, OnClaim = () => options.CurrentValue = new() { Enabled = false } };
-        using var provider = Provider(queue, new EmptyInbox(), () => new MemoryCaptureProcessor(new NoAccess(), null!, null!, null!, null!, null!));
+        using var provider = Provider(queue, new EmptyInbox(), () => new MemoryCaptureProcessor(new NoAccess(), null!, null!, null!, null!, null!, null!));
         await Runner(provider, options).RunAsync(default);
         Assert.False(options.CurrentValue.Enabled);
         Assert.Equal(["cleanup", "claim", "finish:skipped_unauthorized:Completed"], queue.Calls);
@@ -54,7 +54,7 @@ public sealed class SessionCaptureCycleRunnerTests
         var queue = new Queue { Turn = Turn(quote) };
         var extraction = new DelayedExtraction(); var plans = new SwitchGuardedPlans(options);
         using var provider = Provider(queue, new EmptyInbox(), () => new MemoryCaptureProcessor(new Authorized(), extraction,
-            null!, new HighConfidenceSecretDetector(), plans, new GrantedBudget()));
+            null!, new HighConfidenceSecretDetector(), plans, new GrantedBudget(), null!));
         var runner = Runner(provider, options);
         var running = runner.RunAsync(default);
         await extraction.Started.Task.WaitAsync(TimeSpan.FromSeconds(5));

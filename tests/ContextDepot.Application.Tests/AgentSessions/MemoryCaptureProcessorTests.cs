@@ -20,6 +20,8 @@ public sealed class MemoryCaptureProcessorTests
     private readonly Mock<ISessionCaptureCallBudget> budget = new();
     private static CapturedTurn Turn(string user = Decision) => new(Guid.CreateVersion7(), Guid.CreateVersion7(), Guid.CreateVersion7(), Guid.CreateVersion7(), DateTimeOffset.UtcNow.AddMinutes(2), user, "建议使用 SQLite，测试已通过。", Agent: "declared-agent", LeaseToken: Guid.NewGuid());
 
+    private readonly Mock<ICaptureBatch> batch = new();
+
     private MemoryCaptureProcessor Create(params MemoryCandidate[] candidates)
     {
         authorization.Setup(x => x.AuthorizeAsync(It.IsAny<CapturedTurn>(), It.IsAny<CancellationToken>())).ReturnsAsync("project");
@@ -31,7 +33,11 @@ public sealed class MemoryCaptureProcessorTests
             .ReturnsAsync(new BudgetReservation("granted"));
         contexts.Setup(x => x.PrepareCaptureContext(It.IsAny<CapturedTurn>(), It.IsAny<ValidatedMemoryCandidate>(), It.IsAny<string>()))
             .Returns((CapturedTurn turn, ValidatedMemoryCandidate candidate, string _) => Prepared(turn, candidate));
-        return new(authorization.Object, extraction.Object, contexts.Object, new HighConfidenceSecretDetector(), plans.Object, budget.Object);
+        batch.Setup(b => b.ExecuteAsync(It.IsAny<CapturedTurn>(), It.IsAny<IReadOnlyDictionary<int, PreparedCaptureContext>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((CapturedTurn _, IReadOnlyDictionary<int, PreparedCaptureContext> items, CancellationToken _) =>
+                new CaptureProcessingResult(ContextDepot.Application.AgentSessions.Enums.SessionCaptureDisposition.Completed,
+                    items.Count == 0 ? "skipped_no_new_memory" : "saved"));
+        return new(authorization.Object, extraction.Object, contexts.Object, new HighConfidenceSecretDetector(), plans.Object, budget.Object, batch.Object);
     }
 
     private static PreparedCaptureContext Prepared(CapturedTurn turn, ValidatedMemoryCandidate candidate)
@@ -51,8 +57,8 @@ public sealed class MemoryCaptureProcessorTests
     {
         var processor = Create(new MemoryCandidate(kind, "project.topic", quote, quote, 0.95m));
         Assert.Equal("saved", (await processor.ProcessAsync(Turn(quote), default)).ResultCode);
-        plans.Verify(x => x.SaveCandidateAsync(It.IsAny<CapturedTurn>(), 0,
-            It.Is<PreparedCaptureContext>(c => c.Context.Content == quote), It.IsAny<CancellationToken>()), Times.Once);
+        batch.Verify(x => x.ExecuteAsync(It.IsAny<CapturedTurn>(),
+            It.Is<IReadOnlyDictionary<int, PreparedCaptureContext>>(c => c[0].Context.Content == quote), It.IsAny<CancellationToken>()), Times.Once);
         contexts.Verify(x => x.SaveAsync(It.IsAny<SaveContextCommand>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
@@ -91,7 +97,7 @@ public sealed class MemoryCaptureProcessorTests
         Assert.StartsWith("session-capture:", item.SourceRef);
         Assert.Equal("declared-agent", item.SourceAgent);
         Assert.Null(item.SupersedesId);
-        plans.Verify(x => x.SaveCandidateAsync(It.IsAny<CapturedTurn>(), 0, saved, It.IsAny<CancellationToken>()), Times.Once);
+        batch.Verify(x => x.ExecuteAsync(It.IsAny<CapturedTurn>(), It.Is<IReadOnlyDictionary<int, PreparedCaptureContext>>(c => c[0] == saved), It.IsAny<CancellationToken>()), Times.Once);
         contexts.Verify(x => x.SaveAsync(It.IsAny<SaveContextCommand>(), It.IsAny<CancellationToken>()), Times.Never);
         authorization.Verify(x => x.AuthorizeAsync(It.IsAny<CapturedTurn>(), It.IsAny<CancellationToken>()), Times.Exactly(2));
     }
@@ -154,12 +160,27 @@ public sealed class MemoryCaptureProcessorTests
         contexts.VerifyNoOtherCalls();
     }
     [Fact]
+    public async Task Resumed_v2_plan_does_not_reextract_or_use_the_legacy_writer()
+    {
+        var processor = Create();
+        var plan = new ExtractionPlanValidator(new HighConfidenceSecretDetector()).Validate(
+            [new MemoryCandidate("decision", "project.database", Summary: Decision, Quotes: [Decision])], Decision);
+        var turn = Turn() with { Plan = plan };
+        Assert.Equal("saved", (await processor.ProcessAsync(turn, default)).ResultCode);
+        batch.Verify(x => x.ExecuteAsync(turn, It.IsAny<IReadOnlyDictionary<int, PreparedCaptureContext>>(),
+            It.IsAny<CancellationToken>()), Times.Once);
+        extraction.VerifyNoOtherCalls();
+        budget.VerifyNoOtherCalls();
+        plans.VerifyNoOtherCalls();
+    }
+
+    [Fact]
     public async Task Existing_plan_is_reused_without_provider_or_budget_calls()
     {
         var processor = Create();
         var plan = new ExtractionPlanValidator(new HighConfidenceSecretDetector()).Validate(
             [new MemoryCandidate("decision", "project.database", Summary: "用户确认使用 PostgreSQL 数据库。", Quotes: [Decision])], Decision);
-        var turn = Turn() with { Plan = plan };
+        var turn = Turn() with { Plan = plan with { Version = ValidatedExtractionPlan.LegacyVersion, Rejected = null } };
         Assert.Equal("saved", (await processor.ProcessAsync(turn, default)).ResultCode);
         extraction.VerifyNoOtherCalls();
         budget.VerifyNoOtherCalls();
@@ -170,6 +191,7 @@ public sealed class MemoryCaptureProcessorTests
     [Theory]
     [InlineData("wait", "Retry", null, "budget_wait")]
     [InlineData("expired", "Completed", "skipped_expired", null)]
+    [InlineData("exhausted", "Failed", "retry_exhausted", null)]
     [InlineData("lease_lost", "Failed", null, "lease_lost")]
     public async Task Budget_denial_never_calls_provider_or_persistence(string status, string disposition, string? code, string? error)
     {

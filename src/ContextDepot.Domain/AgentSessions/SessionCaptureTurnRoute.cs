@@ -28,4 +28,10 @@ public sealed class SessionCaptureTurnRoute
     public string? RoutingEmbeddingFingerprint { get; set; }
     public string? EncryptedExtractionPlan { get; set; }
     public string? ExtractionPlanHash { get; set; }
+    public string? ProcessingStage { get; set; }
+    public int VerificationAttemptCount { get; set; }
+    public string? EncryptedProgress { get; set; }
+    public string? ExtractionReason { get; set; }
+    public int ExtractionAttemptCount { get; set; }
+    public int PersistenceAttemptCount { get; set; }
 }

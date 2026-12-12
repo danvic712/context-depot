@@ -109,7 +109,7 @@ public sealed class SessionCaptureInboxRepository(ContextDepotDbContext db, ISes
         var messages = await MessagesAsync(route.Id, cancellationToken);
         if (route.ExpiresAt <= now) Terminate(route, messages, now, "skipped", messages.Length == 2 ? "skipped_expired" : "skipped_incomplete");
         else if (messages.Length != 2) return null;
-        else if (route.AttemptCount >= options.CurrentValue.RoutingMaxAttempts) Terminate(route, messages, now, "failed", "retry_exhausted");
+        else if (Exhausted(route)) Terminate(route, messages, now, "failed", "retry_exhausted");
         else if (!await AuthorizedAsync(locator.KeyId, null, cancellationToken)) Terminate(route, messages, now, "skipped", "skipped_unauthorized");
         else
         {
@@ -130,13 +130,14 @@ public sealed class SessionCaptureInboxRepository(ContextDepotDbContext db, ISes
             }
             route.State = "resolving";
             route.LeaseToken = Guid.NewGuid();
-            route.LeaseUntil = now.AddSeconds(options.CurrentValue.RoutingLeaseSeconds);
+            route.LeaseUntil = now.AddSeconds(route.EncryptedProgress is null
+                ? options.CurrentValue.RoutingLeaseSeconds : options.CurrentValue.ExtractionTimeoutSeconds + 60);
             route.LastAttemptAt = now;
-            route.AttemptCount++;
+            if (route.EncryptedProgress is null) route.AttemptCount++;
             await db.SaveChangesAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
             return new(locator, route.LeaseToken.Value, route.LeaseUntil.Value, route.ExpiresAt, text, user!.ContentHash,
-                route.EncryptedRoutingVector, route.RoutingVectorHash, route.RoutingEmbeddingFingerprint, assistant);
+                route.EncryptedRoutingVector, route.RoutingVectorHash, route.RoutingEmbeddingFingerprint, assistant, route.EncryptedProgress);
         }
         await db.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
@@ -186,19 +187,25 @@ public sealed class SessionCaptureInboxRepository(ContextDepotDbContext db, ISes
                     if (!ValidLease(route, lease, now) || !options.CurrentValue.Enabled) return false;
                     if (decision.Plan is { } plan)
                     {
+                        if (route.PersistenceAttemptCount >= options.CurrentValue.PersistenceMaxAttempts)
+                        {
+                            Terminate(route, messages, now, "failed", "retry_exhausted");
+                            break;
+                        }
                         var plaintext = CapturePlanCodec.Serialize(plan);
                         route.EncryptedExtractionPlan = protector.Protect(plaintext);
                         route.ExtractionPlanHash = CapturePlanCodec.Hash(plaintext);
                     }
                     route.WorkspaceId = workspaceId; route.State = "resolved"; route.ResolvedAt = now; route.ResultCode = null;
                     ClearLease(route); ClearVector(route); break;
-                case "no_memory": Terminate(route, messages, now, "skipped", "skipped_no_new_memory"); break;
+                case "no_memory": route.ExtractionReason = decision.ResultCode ?? "no_durable_knowledge"; Terminate(route, messages, now, "skipped", "skipped_no_new_memory"); break;
                 case "no_match": Terminate(route, messages, now, "skipped", "workspace_no_match"); break;
                 case "ambiguous": Terminate(route, messages, now, "skipped", "workspace_ambiguous"); break;
+                case "expired": Terminate(route, messages, now, "skipped", "skipped_expired"); break;
                 case "budget_deferred":
-                    route.AttemptCount = Math.Max(0, route.AttemptCount - 1);
+                    if (route.EncryptedProgress is null) route.AttemptCount = Math.Max(0, route.AttemptCount - 1);
                     route.State = "pending"; route.NextAttemptAt = decision.NotBefore ?? now.AddMinutes(2); ClearLease(route); break;
-                case "transient_failure" when route.AttemptCount < options.CurrentValue.RoutingMaxAttempts:
+                case "transient_failure" when !Exhausted(route):
                     route.State = "pending"; route.LastErrorCode = decision.ResultCode ?? "routing_unavailable";
                     route.NextAttemptAt = now.AddMinutes(2); ClearLease(route); break;
                 default:
@@ -237,8 +244,15 @@ public sealed class SessionCaptureInboxRepository(ContextDepotDbContext db, ISes
         else if (!options.CurrentValue.Enabled) return false;
         else
         {
-            try { foreach (var message in messages) _ = Decrypt(message); }
-            catch (CryptographicException)
+            string? version = null;
+            try
+            {
+                foreach (var message in messages) _ = Decrypt(message);
+                if (route.EncryptedExtractionPlan is not null)
+                    version = CapturePlanCodec.Read(protector.Unprotect(route.EncryptedExtractionPlan),
+                        route.ExtractionPlanHash ?? string.Empty).Version;
+            }
+            catch (Exception ex) when (ex is CryptographicException or InvalidOperationException or System.Text.Json.JsonException)
             {
                 Terminate(route, messages, now, "failed", "content_unavailable");
                 await db.SaveChangesAsync(cancellationToken); await transaction.CommitAsync(cancellationToken); return false;
@@ -251,7 +265,7 @@ public sealed class SessionCaptureInboxRepository(ContextDepotDbContext db, ISes
             foreach (var message in messages)
             {
                 var hasPlan = message.Phase == "user" && route.EncryptedExtractionPlan is not null;
-                db.SessionCaptureEvents.Add(new SessionCaptureEvent
+                var row = new SessionCaptureEvent
                 {
                     Id = message.Id,
                     AccessKeyId = route.AccessKeyId,
@@ -268,8 +282,12 @@ public sealed class SessionCaptureInboxRepository(ContextDepotDbContext db, ISes
                     NextAttemptAt = now,
                     EncryptedExtractionPlan = hasPlan ? route.EncryptedExtractionPlan : null,
                     ExtractionPlanHash = hasPlan ? route.ExtractionPlanHash : null,
-                    ExtractorVersion = hasPlan ? ValidatedExtractionPlan.CurrentVersion : null
-                });
+                    ExtractorVersion = hasPlan ? version : null,
+                    EncryptedProgress = hasPlan ? route.EncryptedProgress : null,
+                    ProcessingStage = hasPlan ? "verification" : null
+                };
+                if (hasPlan) SessionCapturePolicy.TransferAttempts(route, row);
+                db.SessionCaptureEvents.Add(row);
             }
             route.State = "promoted"; route.PromotedAt = now; ClearVector(route); ClearPlan(route); Purge(messages, now);
         }
@@ -325,11 +343,19 @@ public sealed class SessionCaptureInboxRepository(ContextDepotDbContext db, ISes
     }
     private static bool ValidLease(SessionCaptureTurnRoute? route, RouteLease lease, DateTimeOffset now) => route is not null &&
         route.State == "resolving" && route.LeaseToken == lease.LeaseToken && route.LeaseUntil > now && route.ExpiresAt > now;
+    private bool Exhausted(SessionCaptureTurnRoute route) => route.ProcessingStage switch
+    {
+        "extraction" => route.ExtractionAttemptCount >= options.CurrentValue.MaxAttempts,
+        "verification" => route.VerificationAttemptCount >= options.CurrentValue.MaxAttempts,
+        "persistence" => route.PersistenceAttemptCount >= options.CurrentValue.PersistenceMaxAttempts,
+        _ => route.AttemptCount >= options.CurrentValue.RoutingMaxAttempts
+    };
+
     private static void ClearLease(SessionCaptureTurnRoute route) { route.LeaseToken = null; route.LeaseUntil = null; }
     private static void ClearVector(SessionCaptureTurnRoute route)
     { route.EncryptedRoutingVector = null; route.RoutingVectorHash = null; route.RoutingEmbeddingFingerprint = null; }
     private static void ClearPlan(SessionCaptureTurnRoute route)
-    { route.EncryptedExtractionPlan = null; route.ExtractionPlanHash = null; }
+    { route.EncryptedExtractionPlan = null; route.ExtractionPlanHash = null; route.EncryptedProgress = null; }
     private static void Purge(IEnumerable<SessionCaptureInboxEvent> messages, DateTimeOffset now)
     { foreach (var message in messages) { message.EncryptedContent = null; message.ContentPurgedAt = now; } }
     private static void Terminate(SessionCaptureTurnRoute route, IEnumerable<SessionCaptureInboxEvent> messages, DateTimeOffset now, string state, string code)

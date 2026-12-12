@@ -11,6 +11,12 @@ public sealed class SessionCaptureTurnRouteConfiguration : IEntityTypeConfigurat
 {
     public void Configure(EntityTypeBuilder<SessionCaptureTurnRoute> entity)
     {
+        entity.Property(x => x.ProcessingStage).HasColumnName("processing_stage");
+        entity.Property(x => x.VerificationAttemptCount).HasColumnName("verification_attempt_count").HasDefaultValue(0);
+        entity.Property(x => x.EncryptedProgress).HasColumnName("encrypted_progress");
+        entity.Property(x => x.ExtractionReason).HasColumnName("extraction_reason");
+        entity.Property(x => x.ExtractionAttemptCount).HasColumnName("extraction_attempt_count").HasDefaultValue(0);
+        entity.Property(x => x.PersistenceAttemptCount).HasColumnName("persistence_attempt_count").HasDefaultValue(0);
         entity.ToTable("session_capture_turn_routes", table =>
         {
             table.HasCheckConstraint("ck_capture_route_hash", "routing_vector_hash IS NULL OR routing_vector_hash ~ '^[0-9A-F]{64}$'");

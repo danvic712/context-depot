@@ -1,4 +1,5 @@
 using System.Linq.Expressions;
+using ContextDepot.Application.AgentSessions.Dtos;
 using ContextDepot.Application.AgentSessions.Enums;
 using ContextDepot.Domain.AgentSessions;
 
@@ -7,11 +8,29 @@ namespace ContextDepot.Application.AgentSessions;
 /// <summary>Capture lifecycle decisions shared by atomic repository operations.</summary>
 public static class SessionCapturePolicy
 {
+    /// <summary>Map denied reservations without rescheduling work beyond retention.</summary>
+    public static RouteDecision ReservationDecision(BudgetReservation reservation) => reservation.Status switch
+    {
+        "wait" => new("budget_deferred", ResultCode: "budget_deferred", NotBefore: reservation.WaitUntil),
+        "expired" => new("expired", ResultCode: "skipped_expired"),
+        "exhausted" => new("permanent_failure", ResultCode: "retry_exhausted"),
+        _ => new("transient_failure", ResultCode: "lease_lost")
+    };
+
+    /// <summary>Transfer every consumed attempt when a proposed project resolves to an existing workspace.</summary>
+    public static void TransferAttempts(SessionCaptureTurnRoute route, SessionCaptureEvent user)
+    {
+        user.AttemptCount = route.ExtractionAttemptCount;
+        user.VerificationAttemptCount = route.VerificationAttemptCount;
+        user.PersistenceAttemptCount = route.PersistenceAttemptCount;
+    }
+
     public static void Purge(SessionCaptureEvent message, DateTimeOffset now)
     {
         message.EncryptedContent = null;
         message.ContentPurgedAt ??= now;
         message.EncryptedExtractionPlan = null;
+        message.EncryptedProgress = null;
         message.ExtractionPlanHash = null;
     }
 
@@ -26,14 +45,22 @@ public static class SessionCapturePolicy
     {
         var cutoff = now.AddHours(-options.RetentionHours);
         return e => (e.CaptureExpiresAt != null && e.CaptureExpiresAt <= now &&
-                (e.EncryptedContent != null || e.EncryptedExtractionPlan != null || e.Status == "pending" || e.Status == "processing")) ||
+                (e.EncryptedContent != null || e.EncryptedExtractionPlan != null || e.EncryptedProgress != null || e.Status == "pending" || e.Status == "processing")) ||
             (e.CaptureExpiresAt == null && ((e.CreatedAt < cutoff && (e.Status == "pending" ||
                 (e.Status == "processing" && e.LeaseUntil <= now))) ||
                 ((e.Status == "completed" || e.Status == "failed") && e.ProcessedAt < cutoff && e.EncryptedContent != null))) ||
             (e.Status == "processing" && e.LeaseUntil <= now &&
                 ((e.EncryptedExtractionPlan == null && e.AttemptCount >= options.MaxAttempts) ||
-                 (e.EncryptedExtractionPlan != null && e.PersistenceAttemptCount >= options.PersistenceMaxAttempts)));
+                 (e.EncryptedExtractionPlan != null && (e.PersistenceAttemptCount >= options.PersistenceMaxAttempts ||
+                     (e.ProcessingStage == "verification" && e.VerificationAttemptCount >= options.MaxAttempts)))));
     }
+
+    /// <summary>Only a lost verification lease exhausts verification here. Pending work can reuse saved verdicts.</summary>
+    public static bool Exhausted(SessionCaptureEvent message, SessionCaptureOptions options) =>
+        message.EncryptedExtractionPlan == null ? message.AttemptCount >= options.MaxAttempts :
+        message.PersistenceAttemptCount >= options.PersistenceMaxAttempts ||
+        (message.Status == "processing" && message.ProcessingStage == "verification" &&
+            message.VerificationAttemptCount >= options.MaxAttempts);
 
     public static void Cleanup(SessionCaptureEvent message, bool hasPartner, SessionCaptureOptions options, DateTimeOffset now)
     {
@@ -45,7 +72,7 @@ public static class SessionCapturePolicy
             Purge(message, now);
         }
         else if (message.Status == "processing" && message.LeaseUntil <= now &&
-            (message.EncryptedExtractionPlan == null ? message.AttemptCount >= options.MaxAttempts : message.PersistenceAttemptCount >= options.PersistenceMaxAttempts))
+            Exhausted(message, options))
             Complete(message, "retry_exhausted", SessionCaptureDisposition.Failed, options.MaxAttempts, now);
         if ((message.Status == "completed" || message.Status == "failed") &&
             (message.CaptureExpiresAt is { } expires ? expires <= now : message.ProcessedAt < now.AddHours(-options.RetentionHours)))

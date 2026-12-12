@@ -36,7 +36,9 @@ public sealed partial class WorkspaceRepository
     public async Task<WorkspaceWritePersistenceResult> TryApplyEnsureAsync(WorkspaceWritePlan plan,
         DateTimeOffset now, CancellationToken cancellationToken)
     {
-        await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken);
+        // Automatic project preparation owns a serializable transaction spanning first knowledge and grants.
+        await using var transaction = db.Database.CurrentTransaction is not null ? null :
+            await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken);
         try
         {
             AccessKey? key = null;
@@ -49,7 +51,7 @@ public sealed partial class WorkspaceRepository
             var current = await LoadEnsureSnapshotAsync(plan.Expected.Subject, cancellationToken);
             if (!SameSnapshot(plan, current))
             {
-                await transaction.RollbackAsync(CancellationToken.None);
+                if (transaction is not null) await transaction.RollbackAsync(CancellationToken.None);
                 db.ChangeTracker.Clear();
                 return new(false, current.Access.AccessVersion);
             }
@@ -72,13 +74,13 @@ public sealed partial class WorkspaceRepository
                 await db.AccessKeys.Where(item => item.Id == key.Id)
                     .ExecuteUpdateAsync(update => update.SetProperty(item => item.AccessVersion, version), cancellationToken);
             }
-            await transaction.CommitAsync(cancellationToken);
+            if (transaction is not null) await transaction.CommitAsync(cancellationToken);
             topologyProvider.Invalidate();
             return new(true, version);
         }
-        catch (Exception error) when (IsWorkspaceCompetition(error))
+        catch (Exception error) when (transaction is not null && IsWorkspaceCompetition(error))
         {
-            await transaction.RollbackAsync(CancellationToken.None);
+            if (transaction is not null) await transaction.RollbackAsync(CancellationToken.None);
             db.ChangeTracker.Clear();
             return new(false, plan.Expected.Access.AccessVersion);
         }

@@ -34,7 +34,9 @@ public sealed class AgentFrameworkMemoryExtractor(IServiceProvider services) : I
             "summary":"concise durable knowledge summary","evidence":[{"quote":"exact complete user statement"}]}]}.
             Summaries may paraphrase but must be fully supported by one to three complete verbatim user quotes.
             Preserve negation, conditions, numbers and scope; do not add assistant-only facts or infer assent.
-            Do not invent knowledge. Choose a reusable topic key independent of wording,
+            Extract one independently correctable statement per candidate. Keep exceptions and conditions
+            with the rule. Do not split one rule into contradictory fragments. Include subject, property and
+            scope in a stable key, excluding mutable values. Do not invent knowledge. Choose a reusable topic key independent of wording,
             session and date. At most 3 candidates. Return {"candidates":[]} when uncertain or nothing is durable.
             """, name: "SessionMemoryExtractor");
         // A fresh framework session for each paired turn keeps capture input bounded and isolated.

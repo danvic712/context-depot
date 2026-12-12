@@ -13,6 +13,10 @@ public sealed class ContextItemConfiguration : IEntityTypeConfiguration<ContextI
             table.HasCheckConstraint("ck_context_items_importance", "importance BETWEEN 0 AND 100");
             table.HasCheckConstraint("ck_context_items_confidence", "confidence IS NULL OR (confidence >= 0 AND confidence <= 1)");
         });
+        entity.Property<string[]>("CaptureProperties").HasColumnName("capture_properties").HasColumnType("text[]").IsRequired(false);
+        entity.Property<string[]>("CaptureText").HasColumnName("capture_text").HasColumnType("text[]").IsRequired(false);
+        entity.HasIndex("CaptureProperties").HasDatabaseName("ix_capture_properties").HasMethod("gin").HasFilter("status = 'Active'");
+        entity.HasIndex("CaptureText").HasDatabaseName("ix_capture_text").HasMethod("gin").HasFilter("status = 'Active'");
         entity.HasKey(x => x.Id).HasName("pk_context_items");
         entity.Property(x => x.Id).HasColumnName("id");
         entity.Property(x => x.WorkspaceId).HasColumnName("workspace_id");

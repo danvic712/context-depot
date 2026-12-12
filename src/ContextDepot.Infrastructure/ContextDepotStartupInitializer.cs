@@ -1,3 +1,4 @@
+using ContextDepot.Infrastructure.AgentSessions;
 using ContextDepot.Application.Shared.Exceptions;
 using ContextDepot.Infrastructure.RuntimeConfiguration;
 using ContextDepot.Infrastructure.VectorStore;
@@ -20,6 +21,32 @@ public sealed class ContextDepotStartupInitializer(
         await inferenceRuntimeSnapshotRefresher.RefreshAsync(cancellationToken);
     }
 
+    // Null distinguishes pre-migration rows from content with no searchable tokens.
+    private static async Task BackfillCaptureTermsAsync(ContextDepotDbContext db, CancellationToken ct)
+    {
+        Guid? after = null;
+        while (true)
+        {
+            await using var transaction = await db.Database.BeginTransactionAsync(ct);
+            var rows = await db.ContextItems.FromSqlInterpolated($"""
+                SELECT * FROM public.context_items WHERE status = 'Active'
+                    AND ({after}::uuid IS NULL OR id > {after}::uuid)
+                    AND (capture_properties IS NULL OR capture_text IS NULL)
+                ORDER BY id LIMIT 128 FOR UPDATE
+                """).IgnoreQueryFilters().ToArrayAsync(ct);
+            if (rows.Length == 0) return;
+            foreach (var row in rows)
+            {
+                db.Entry(row).Property("CaptureProperties").CurrentValue = CaptureTerms.Properties(row);
+                db.Entry(row).Property("CaptureText").CurrentValue = CaptureTerms.Split(row.Content);
+            }
+            await db.SaveChangesAsync(ct);
+            await transaction.CommitAsync(ct);
+            after = rows[^1].Id;
+            db.ChangeTracker.Clear();
+        }
+    }
+
     private async Task EnsureDatabaseSchemaAsync(CancellationToken cancellationToken)
     {
         await using var scope = scopeFactory.CreateAsyncScope();
@@ -27,6 +54,7 @@ public sealed class ContextDepotStartupInitializer(
         {
             var db = scope.ServiceProvider.GetRequiredService<ContextDepotDbContext>();
             await db.Database.MigrateAsync(cancellationToken);
+            await BackfillCaptureTermsAsync(db, cancellationToken);
         }
         catch (Exception exception)
         {
