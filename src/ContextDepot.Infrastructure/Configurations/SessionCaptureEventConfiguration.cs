@@ -10,6 +10,10 @@ public sealed class SessionCaptureEventConfiguration : IEntityTypeConfiguration<
 {
     public void Configure(EntityTypeBuilder<SessionCaptureEvent> entity)
     {
+        entity.Property(x => x.ProcessingStage).HasColumnName("processing_stage");
+        entity.Property(x => x.VerificationAttemptCount).HasColumnName("verification_attempt_count").HasDefaultValue(0);
+        entity.Property(x => x.EncryptedProgress).HasColumnName("encrypted_progress");
+        entity.Property(x => x.ExtractionReason).HasColumnName("extraction_reason");
         entity.ToTable("session_capture_events", table =>
         {
             table.HasCheckConstraint("ck_capture_event_plan_hash", "extraction_plan_hash IS NULL OR extraction_plan_hash ~ '^[0-9A-F]{64}$'");

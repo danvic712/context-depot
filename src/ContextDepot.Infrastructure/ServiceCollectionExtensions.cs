@@ -100,7 +100,11 @@ public static class ServiceCollectionExtensions
         services.AddScoped<ISessionCaptureRepository, SessionCaptureRepository>();
         services.AddScoped<ISessionCaptureInboxRepository, SessionCaptureInboxRepository>();
         services.AddScoped<ISessionCaptureStatusRepository, SessionCaptureStatusRepository>();
-        services.AddScoped<ISessionCapturePlanRepository, SessionCapturePlanRepository>();
+        services.AddScoped<SessionCapturePlanRepository>();
+        services.AddScoped<ISessionCapturePlanRepository>(sp => sp.GetRequiredService<SessionCapturePlanRepository>());
+        services.AddScoped<ICaptureBatch, CaptureBatch>();
+        services.AddScoped<CaptureVerification>();
+        services.AddScoped<CaptureRecall>();
         services.AddSingleton<ICaptureEvidenceProtector, CaptureEvidenceProtector>();
         services.AddScoped<ISessionCaptureCallBudget, SessionCaptureCallBudget>();
         services.AddScoped<ISessionRoutingCandidateRepository, SessionRoutingCandidateRepository>();
@@ -118,8 +122,12 @@ public static class ServiceCollectionExtensions
                 throw new InvalidOperationException(InfrastructureErrorCodes.SessionMemoryChatUnavailable);
             }
             var client = new OpenAI.OpenAIClient(new System.ClientModel.ApiKeyCredential(chat.ApiKey),
-                new OpenAI.OpenAIClientOptions { Endpoint = chat.Endpoint, NetworkTimeout = TimeSpan.FromSeconds(chat.TimeoutSeconds),
-                    RetryPolicy = new System.ClientModel.Primitives.ClientRetryPolicy(0) });
+                new OpenAI.OpenAIClientOptions
+                {
+                    Endpoint = chat.Endpoint,
+                    NetworkTimeout = TimeSpan.FromSeconds(chat.TimeoutSeconds),
+                    RetryPolicy = new System.ClientModel.Primitives.ClientRetryPolicy(0)
+                });
             return client.GetChatClient(chat.ModelName).AsIChatClient();
         });
 

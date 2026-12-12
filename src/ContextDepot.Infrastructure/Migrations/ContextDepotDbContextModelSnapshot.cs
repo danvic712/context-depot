@@ -271,6 +271,10 @@ namespace ContextDepot.Infrastructure.Migrations
                         .HasColumnType("text")
                         .HasColumnName("encrypted_extraction_plan");
 
+                    b.Property<string>("EncryptedProgress")
+                        .HasColumnType("text")
+                        .HasColumnName("encrypted_progress");
+
                     b.Property<string>("EventId")
                         .IsRequired()
                         .HasMaxLength(200)
@@ -281,6 +285,10 @@ namespace ContextDepot.Infrastructure.Migrations
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)")
                         .HasColumnName("extraction_plan_hash");
+
+                    b.Property<string>("ExtractionReason")
+                        .HasColumnType("text")
+                        .HasColumnName("extraction_reason");
 
                     b.Property<string>("ExtractorVersion")
                         .HasMaxLength(80)
@@ -324,6 +332,10 @@ namespace ContextDepot.Infrastructure.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("processed_at");
 
+                    b.Property<string>("ProcessingStage")
+                        .HasColumnType("text")
+                        .HasColumnName("processing_stage");
+
                     b.Property<int>("ProviderCallCount")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("integer")
@@ -350,6 +362,12 @@ namespace ContextDepot.Infrastructure.Migrations
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)")
                         .HasColumnName("turn_id");
+
+                    b.Property<int>("VerificationAttemptCount")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0)
+                        .HasColumnName("verification_attempt_count");
 
                     b.Property<Guid>("WorkspaceId")
                         .HasColumnType("uuid")
@@ -514,6 +532,10 @@ namespace ContextDepot.Infrastructure.Migrations
                         .HasColumnType("text")
                         .HasColumnName("encrypted_extraction_plan");
 
+                    b.Property<string>("EncryptedProgress")
+                        .HasColumnType("text")
+                        .HasColumnName("encrypted_progress");
+
                     b.Property<string>("EncryptedRoutingVector")
                         .HasColumnType("text")
                         .HasColumnName("encrypted_routing_vector");
@@ -522,10 +544,20 @@ namespace ContextDepot.Infrastructure.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("expires_at");
 
+                    b.Property<int>("ExtractionAttemptCount")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0)
+                        .HasColumnName("extraction_attempt_count");
+
                     b.Property<string>("ExtractionPlanHash")
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)")
                         .HasColumnName("extraction_plan_hash");
+
+                    b.Property<string>("ExtractionReason")
+                        .HasColumnType("text")
+                        .HasColumnName("extraction_reason");
 
                     b.Property<DateTimeOffset?>("LastAttemptAt")
                         .HasColumnType("timestamp with time zone")
@@ -551,6 +583,16 @@ namespace ContextDepot.Infrastructure.Migrations
                     b.Property<DateTimeOffset>("NextAttemptAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("next_attempt_at");
+
+                    b.Property<int>("PersistenceAttemptCount")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0)
+                        .HasColumnName("persistence_attempt_count");
+
+                    b.Property<string>("ProcessingStage")
+                        .HasColumnType("text")
+                        .HasColumnName("processing_stage");
 
                     b.Property<DateTimeOffset?>("PromotedAt")
                         .HasColumnType("timestamp with time zone")
@@ -597,6 +639,12 @@ namespace ContextDepot.Infrastructure.Migrations
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)")
                         .HasColumnName("turn_id");
+
+                    b.Property<int>("VerificationAttemptCount")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0)
+                        .HasColumnName("verification_attempt_count");
 
                     b.Property<Guid?>("WorkspaceId")
                         .HasColumnType("uuid")
@@ -720,6 +768,14 @@ namespace ContextDepot.Infrastructure.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
+                    b.PrimitiveCollection<string[]>("CaptureProperties")
+                        .HasColumnType("text[]")
+                        .HasColumnName("capture_properties");
+
+                    b.PrimitiveCollection<string[]>("CaptureText")
+                        .HasColumnType("text[]")
+                        .HasColumnName("capture_text");
+
                     b.Property<decimal?>("Confidence")
                         .HasPrecision(5, 4)
                         .HasColumnType("numeric(5,4)")
@@ -835,6 +891,18 @@ namespace ContextDepot.Infrastructure.Migrations
 
                     b.HasAlternateKey("Id", "WorkspaceId")
                         .HasName("ak_context_items_id_workspace_id");
+
+                    b.HasIndex("CaptureProperties")
+                        .HasDatabaseName("ix_capture_properties")
+                        .HasFilter("status = 'Active'");
+
+                    NpgsqlIndexBuilderExtensions.HasMethod(b.HasIndex("CaptureProperties"), "gin");
+
+                    b.HasIndex("CaptureText")
+                        .HasDatabaseName("ix_capture_text")
+                        .HasFilter("status = 'Active'");
+
+                    NpgsqlIndexBuilderExtensions.HasMethod(b.HasIndex("CaptureText"), "gin");
 
                     b.HasIndex("SupersedesId", "WorkspaceId");
 
@@ -1366,6 +1434,12 @@ namespace ContextDepot.Infrastructure.Migrations
                     b.Property<string>("Description")
                         .HasColumnType("text")
                         .HasColumnName("description");
+
+                    b.Property<long>("KnowledgeRevision")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasDefaultValue(0L)
+                        .HasColumnName("knowledge_revision");
 
                     b.Property<string>("MetadataJson")
                         .IsRequired()

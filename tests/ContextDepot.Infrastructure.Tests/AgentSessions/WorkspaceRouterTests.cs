@@ -1,3 +1,4 @@
+using ContextDepot.Application.AgentSessions;
 using ContextDepot.Application.AgentSessions.Dtos;
 using ContextDepot.Infrastructure.AgentSessions;
 using ContextDepot.Infrastructure.Repositories;
@@ -8,15 +9,51 @@ public sealed class WorkspaceRouterTests
 {
     [Theory]
     [InlineData("wait", "budget_deferred", "budget_deferred")]
-    [InlineData("expired", "transient_failure", "expired")]
+    [InlineData("expired", "expired", "skipped_expired")]
     [InlineData("lease_lost", "transient_failure", "lease_lost")]
     public void Budget_outcomes_preserve_wait_deadline(string status, string decision, string code)
     {
         var deadline = DateTimeOffset.UtcNow.AddHours(1);
-        var result = SessionRoutingCandidateRepository.ReservationDecision(new(status, deadline));
+        var result = SessionCapturePolicy.ReservationDecision(new(status, deadline));
         Assert.Equal(decision, result.Decision);
         Assert.Equal(code, result.ResultCode);
         Assert.Equal(status == "wait" ? deadline : (DateTimeOffset?)null, result.NotBefore);
+    }
+
+    [Fact]
+    public void Two_explicit_projects_cannot_be_resolved_by_quoting_just_one()
+    {
+        var first = new RoutingWorkspace(Guid.NewGuid(), "Alpha", "alpha", null);
+        var second = new RoutingWorkspace(Guid.NewGuid(), "Beta", "beta", null);
+        var scope = new AuthorizedWorkspaceSnapshot(Guid.NewGuid(), [first, second]);
+        var set = new RoutingCandidateSet([new(first, true, true, 0, 0), new(second, true, true, 0, 0)]);
+        const string json = """{"decision":"resolved","candidateId":"c1","evidence":"Alpha"}""";
+        Assert.Equal("ambiguous", AgentFrameworkWorkspaceRouter.ParseResponse(json, "Alpha and Beta both use UTC.", set, scope).Decision);
+    }
+
+    [Fact]
+    public void Neither_similarity_nor_an_example_can_replace_a_missing_target()
+    {
+        var beta = new RoutingWorkspace(Guid.NewGuid(), "Beta", "beta", null);
+        var scope = new AuthorizedWorkspaceSnapshot(Guid.NewGuid(), [beta]);
+        foreach (var user in new[] { "Alpha 使用 PostgreSQL。", "Alpha 使用 PostgreSQL，例如 Beta 的做法。" })
+        {
+            var set = RoutingCandidatePolicy.Select(scope, user, new Dictionary<Guid, double> { [beta.Id] = .91 }, true);
+            var quote = user.Contains("Beta") ? "Beta" : user;
+            var json = $$"""{"decision":"resolved","candidateId":"c1","evidence":"{{quote}}"}""";
+            Assert.Equal("no_match", AgentFrameworkWorkspaceRouter.ParseResponse(json, user, set, scope).Decision);
+        }
+    }
+
+    [Fact]
+    public void Project_creation_rejects_a_second_topic()
+    {
+        var beta = new RoutingWorkspace(Guid.NewGuid(), "Beta", "beta", null);
+        var scope = new AuthorizedWorkspaceSnapshot(Guid.NewGuid(), [beta], true);
+        const string user = "Alpha 和 Beta 都使用 UTC。";
+        var set = RoutingCandidatePolicy.Select(scope, user, new Dictionary<Guid, double>(), false);
+        const string json = """{"decision":"prepare","parentId":"root","projectName":"Alpha"}""";
+        Assert.Equal("ambiguous", AgentFrameworkWorkspaceRouter.ParseResponse(json, user, set, scope, [beta]).Decision);
     }
 
     [Fact]

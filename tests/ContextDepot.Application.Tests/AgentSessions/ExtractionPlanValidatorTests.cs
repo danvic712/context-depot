@@ -44,12 +44,13 @@ public sealed class ExtractionPlanValidatorTests
     }
 
     [Fact]
-    public void Overlap_rejects_candidate_and_valid_indices_remain_contiguous()
+    public void Overlap_rejects_candidate_and_original_slot_is_preserved()
     {
         const string second = "我平时偏好使用简单工具进行开发工作。";
         var invalid = Candidate(quotes: [Quote, Quote + second]);
         var plan = validator.Validate([invalid, Candidate()], Quote + second);
-        Assert.Equal(0, Assert.Single(plan.Candidates).Index);
+        Assert.Equal(1, Assert.Single(plan.Candidates).Index);
+        Assert.Equal(0, Assert.Single(plan.Rejected!).Index);
     }
 
     [Theory]

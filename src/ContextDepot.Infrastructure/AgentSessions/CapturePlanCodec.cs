@@ -12,8 +12,10 @@ public static class CapturePlanCodec
     public static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { MaxDepth = 8 };
     public static string Serialize(ValidatedExtractionPlan plan)
     {
-        if (plan.Version != ValidatedExtractionPlan.CurrentVersion || plan.Candidates is null || plan.Candidates.Count > 3 ||
-            plan.Candidates.Where((x, i) => x is null || x.Index != i).Any() ||
+        if (plan.Version is not (ValidatedExtractionPlan.CurrentVersion or ValidatedExtractionPlan.LegacyVersion) ||
+            plan.Candidates is null || plan.Candidates.Any(x => x is null) ||
+            (plan.Version == ValidatedExtractionPlan.LegacyVersion && plan.Rejected is not null) ||
+            !ValidSlots(plan) ||
             plan.Candidates.Any(x => string.IsNullOrEmpty(x.Key) || x.Key.Length > 200 ||
                 x.Kind is not ("fact" or "preference" or "goal" or "decision") || x.Summary is not { Length: >= 8 and <= 2000 } ||
                 x.Evidence is not { Count: >= 1 and <= 3 } ||
@@ -25,6 +27,17 @@ public static class CapturePlanCodec
         if (text.Length > 32768) throw new InvalidOperationException(InfrastructureErrorCodes.SessionMemoryResponseInvalid);
         return text;
     }
+    private static bool ValidSlots(ValidatedExtractionPlan plan)
+    {
+        var rejected = plan.Rejected ?? [];
+        var count = plan.Candidates.Count + rejected.Count;
+        if (count > 3 || rejected.Any(x => x is null || x.Outcome != "rejected" ||
+            x.Reason is not ("invalid_evidence" or "semantic_mismatch" or "safety_rejected"))) return false;
+        var indices = plan.Candidates.Select(x => x.Index).ToArray();
+        return indices.SequenceEqual(indices.Order()) &&
+            indices.Concat(rejected.Select(x => x.Index)).Order().SequenceEqual(Enumerable.Range(0, count));
+    }
+
     public static string Hash(string text) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text)));
     public static ValidatedExtractionPlan Read(string plaintext, string hash)
     {

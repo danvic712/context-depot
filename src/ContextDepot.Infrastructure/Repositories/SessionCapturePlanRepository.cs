@@ -22,7 +22,9 @@ public sealed class SessionCapturePlanRepository(ContextDepotDbContext db, ISess
         var plaintext = CapturePlanCodec.Serialize(plan);
         var revalidated = new ExtractionPlanValidator(secrets).Validate(plan.Candidates.Select(x =>
             new MemoryCandidate(x.Kind, x.Key, Summary: x.Summary, Quotes: x.Evidence.Select(e => e.Text).ToArray())).ToArray(), turn.UserContent);
-        if (CapturePlanCodec.Serialize(revalidated) != plaintext) return new("conflict");
+        if (revalidated.Candidates.Count != plan.Candidates.Count ||
+            revalidated.Candidates.Where((x, i) => !x.Evidence.SequenceEqual(plan.Candidates[i].Evidence)).Any())
+            return new("conflict");
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
         var user = await LockAndValidateAsync(turn, cancellationToken);
         if (user is null) return new("lease_lost");
@@ -34,7 +36,8 @@ public sealed class SessionCapturePlanRepository(ContextDepotDbContext db, ISess
         user.EncryptedExtractionPlan = contentProtector.Protect(plaintext);
         user.ExtractionPlanHash = CapturePlanCodec.Hash(plaintext);
         user.ExtractorVersion = plan.Version;
-        user.PersistenceAttemptCount = 1;
+        user.ProcessingStage = "verification";
+        user.ExtractionReason = plan.Candidates.Count == 0 && plan.Rejected?.Count == 0 ? "no_durable_knowledge" : null;
         await db.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         return new("committed");
@@ -139,7 +142,7 @@ public sealed class SessionCapturePlanRepository(ContextDepotDbContext db, ISess
     private static List<CaptureCandidateOutcome> ReadOutcomes(SessionCaptureEvent user) =>
         JsonSerializer.Deserialize<List<CaptureCandidateOutcome>>(user.CandidateOutcomesJson, CapturePlanCodec.Json) ?? [];
 
-    private async Task<SessionCaptureEvent?> LockAndValidateAsync(CapturedTurn turn, CancellationToken cancellationToken)
+    internal async Task<SessionCaptureEvent?> LockAndValidateAsync(CapturedTurn turn, CancellationToken cancellationToken)
     {
         await SessionCaptureLocks.LockKeyAsync(db, turn.AccessKeyId, cancellationToken);
         var rows = await SessionCaptureLocks.LockTurnAsync(db, turn.UserEventId, turn.AssistantEventId, cancellationToken);
@@ -158,7 +161,7 @@ public sealed class SessionCapturePlanRepository(ContextDepotDbContext db, ISess
         return await IsCurrentAsync(turn, cancellationToken) ? user : null;
     }
 
-    private async Task<bool> IsCurrentAsync(CapturedTurn turn, CancellationToken cancellationToken)
+    internal async Task<bool> IsCurrentAsync(CapturedTurn turn, CancellationToken cancellationToken)
     {
         var now = await SessionCaptureLocks.NowAsync(db, cancellationToken);
         var rows = db.SessionCaptureEvents.Local.Where(x => x.Id == turn.UserEventId || x.Id == turn.AssistantEventId).ToArray();

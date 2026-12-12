@@ -178,8 +178,7 @@ public sealed class SessionCaptureRepository(ContextDepotDbContext db, ISessionC
             var now = await SessionCaptureLocks.NowAsync(db, cancellationToken);
             var user = messages.FirstOrDefault(e => e.Phase == "user");
             var exhausted = user is not null && user.Status == "processing" && user.LeaseUntil <= now &&
-                (user.EncryptedExtractionPlan == null ? user.AttemptCount >= options.CurrentValue.MaxAttempts :
-                 user.PersistenceAttemptCount >= options.CurrentValue.PersistenceMaxAttempts);
+                SessionCapturePolicy.Exhausted(user, options.CurrentValue);
             foreach (var message in messages)
             {
                 SessionCapturePolicy.Cleanup(message, messages.Length == 2, options.CurrentValue, now);
@@ -205,7 +204,9 @@ public sealed class SessionCaptureRepository(ContextDepotDbContext db, ISessionC
                                 where user.Phase == "user" && assistant.Phase == "assistant" && user.SessionId == assistant.SessionId && user.AccessKeyId == assistant.AccessKeyId && user.WorkspaceId == assistant.WorkspaceId &&
                                     user.Agent == assistant.Agent && user.ClientSessionId == assistant.ClientSessionId && user.TurnId == assistant.TurnId &&
                                     ((user.EncryptedExtractionPlan == null && user.AttemptCount < options.CurrentValue.MaxAttempts) ||
-                                     (user.EncryptedExtractionPlan != null && user.PersistenceAttemptCount < options.CurrentValue.PersistenceMaxAttempts))
+                                     (user.EncryptedExtractionPlan != null && user.PersistenceAttemptCount < options.CurrentValue.PersistenceMaxAttempts &&
+                                      (user.Status != "processing" || user.ProcessingStage != "verification" ||
+                                       user.VerificationAttemptCount < options.CurrentValue.MaxAttempts)))
                                 orderby user.NextAttemptAt, user.CreatedAt, user.Id
                                 select new { UserId = user.Id, AssistantId = assistant.Id, user.AccessKeyId }).Take(64).ToArrayAsync(cancellationToken);
         foreach (var candidate in candidates)
@@ -222,8 +223,7 @@ public sealed class SessionCaptureRepository(ContextDepotDbContext db, ISessionC
             var assistant = messages.Single(e => e.Phase == "assistant");
             if (user.SessionId != assistant.SessionId || user.WorkspaceId != assistant.WorkspaceId || user.AccessKeyId != assistant.AccessKeyId || user.Agent != assistant.Agent ||
                 user.ClientSessionId != assistant.ClientSessionId || user.TurnId != assistant.TurnId ||
-                (user.EncryptedExtractionPlan == null ? user.AttemptCount >= options.CurrentValue.MaxAttempts :
-                 user.PersistenceAttemptCount >= options.CurrentValue.PersistenceMaxAttempts)) continue;
+                SessionCapturePolicy.Exhausted(user, options.CurrentValue)) continue;
             try { await SessionAccessGuard.EnsureAsync(db, user.AccessKeyId, user.WorkspaceId, cancellationToken); }
             catch (ContextDepotApplicationException)
             {
@@ -265,10 +265,11 @@ public sealed class SessionCaptureRepository(ContextDepotDbContext db, ISessionC
             }
             var lease = SessionCapturePolicy.TryClaim(messages, 0, options.CurrentValue, now);
             if (lease is null) continue;
-            if (user.EncryptedExtractionPlan is not null) user.PersistenceAttemptCount++;
+            if (user.EncryptedExtractionPlan is not null && user.ExtractorVersion == ValidatedExtractionPlan.LegacyVersion) user.PersistenceAttemptCount++;
             var expiry = user.CaptureExpiresAt ?? user.CreatedAt.AddHours(options.CurrentValue.RetentionHours);
             var turn = new CapturedTurn(user.Id, assistant.Id, user.AccessKeyId, user.WorkspaceId,
-                lease.Value, string.Empty, string.Empty, user.Agent, user.LeaseToken, expiry);
+                lease.Value, string.Empty, string.Empty, user.Agent, user.LeaseToken, expiry,
+                InitialVerificationAttempts: user.VerificationAttemptCount);
             await db.SaveChangesAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
             try
@@ -330,6 +331,15 @@ public sealed class SessionCaptureRepository(ContextDepotDbContext db, ISessionC
         }
         var attempts = user.EncryptedExtractionPlan == null ? user.AttemptCount : user.PersistenceAttemptCount;
         var maxAttempts = user.EncryptedExtractionPlan == null ? options.CurrentValue.MaxAttempts : options.CurrentValue.PersistenceMaxAttempts;
+        if (user.ProcessingStage == "verification" && error != "budget_wait")
+        {
+            // A failed lookup can precede any external call. Bound these retries as well.
+            if (disposition == SessionCaptureDisposition.Retry && error is ("extraction_failed" or "vector_search_failed") &&
+                user.VerificationAttemptCount == turn.InitialVerificationAttempts)
+                user.VerificationAttemptCount++;
+            attempts = user.VerificationAttemptCount;
+            maxAttempts = options.CurrentValue.MaxAttempts;
+        }
         if (disposition == SessionCaptureDisposition.Retry && attempts >= maxAttempts)
         { disposition = SessionCaptureDisposition.Failed; code = saved ? "saved" : "retry_exhausted"; }
         var nextBudgetAttempt = result.NotBefore ?? user.NextAttemptAt;

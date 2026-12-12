@@ -5,7 +5,7 @@ namespace ContextDepot.Application.AgentSessions;
 
 public static class RoutingCandidatePolicy
 {
-    public const string Version = "workspace-router-v1";
+    public const string Version = "workspace-router-v2";
 
     public static RoutingCandidateSet Select(AuthorizedWorkspaceSnapshot scope, string user,
         IReadOnlyDictionary<Guid, double> similarities, bool semanticConfigured, bool semanticTruncated = false)
@@ -13,6 +13,7 @@ public static class RoutingCandidatePolicy
         var version = Version + (semanticConfigured ? "" : "-lexical-only");
         if (scope.Workspaces.Count > 512 || semanticTruncated)
             return new([], version, new("ambiguous", ResultCode: "workspace_ambiguous", ResolverVersion: version));
+        user = RoutingEvidence.Topic(user);
         var tokens = BootstrapQueryTokenizer.Tokenize(user);
         var candidates = scope.Workspaces.Select(w => new RoutingCandidate(w,
             ContainsExact(user, w.Path), ContainsExact(user, w.Name),
