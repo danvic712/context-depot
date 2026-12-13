@@ -7,6 +7,8 @@ import { SearchBox } from "@/features/knowledge/SearchBox";
 import { getKnowledge, getWorkspaces } from "@/features/home/home-api";
 import { useResourceCollection } from "@/features/home/use-resource-collection";
 import { KnowledgeEmptyState } from "@/features/home/KnowledgeEmptyState";
+import { CreateWorkspaceDialog } from "@/features/home/CreateWorkspaceDialog";
+import { HomeReviews } from "@/features/reviews/Summary";
 import { HomeGuide } from "@/features/home/HomeGuide";
 import { HomeHeroSkeleton } from "@/features/home/HomeSkeleton";
 import {
@@ -62,7 +64,14 @@ export function Home() {
           />
         )}
       </HomeHeroLayout>
-      <HomeDashboardLayout guide={<HomeGuide />}>
+      <HomeDashboardLayout
+        guide={
+          <section className="review-aside">
+            <HomeReviews />
+            <HomeGuide />
+          </section>
+        }
+      >
         <section
           className="home-section"
           aria-labelledby="home-spaces-title"
@@ -70,12 +79,17 @@ export function Home() {
         >
           <div className="home-section-title">
             <h2 id="home-spaces-title">{t("yourSpaces")}</h2>
-            <Button variant="link" asChild>
-              <Link to="/spaces">
-                <span>{t("homeViewSpaces")}</span>
-                <ArrowRightIcon aria-hidden="true" />
-              </Link>
-            </Button>
+            <section className="review-actions">
+              {spaceItems.length > 0 && (
+                <CreateWorkspaceDialog onCreated={spaces.refresh} />
+              )}
+              <Button variant="link" asChild>
+                <Link to="/spaces">
+                  <span>{t("homeViewSpaces")}</span>
+                  <ArrowRightIcon aria-hidden="true" />
+                </Link>
+              </Button>
+            </section>
           </div>
           <div className="home-section-content">
             {spaces.error && (
@@ -97,6 +111,7 @@ export function Home() {
             )}
           </div>
         </section>
+
         <section
           className="home-section"
           aria-labelledby="home-knowledge-title"

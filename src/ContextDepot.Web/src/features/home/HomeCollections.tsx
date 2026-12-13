@@ -4,7 +4,7 @@ import { useTranslation } from "react-i18next";
 import { useLocation } from "react-router";
 import { KnowledgeSkeleton, WorkspaceSkeleton } from "./HomeSkeleton";
 import { WorkspaceCard } from "@/features/spaces/WorkspaceCard";
-import { NewSpaceCard } from "@/features/spaces/NewSpaceCard";
+
 import {
   knowledgeTypes,
   knowledgeKindLabels,
@@ -72,7 +72,6 @@ export function WorkspaceTiles({
       {items.map((space) => (
         <WorkspaceCard key={space.id} space={space} navigation="home" />
       ))}
-      <NewSpaceCard onCreated={onCreated} />
     </div>
   );
 }

@@ -102,7 +102,7 @@ describe("Home resource contracts", () => {
       expect(await getReadiness()).toBe("unhealthy");
       expect(paths).toEqual([
         "/api/workspaces?sort=-activityAt&limit=3",
-        "/api/knowledge?sort=-updatedAt&limit=3",
+        "/api/knowledge?sort=-updatedAt&limit=5",
         "/api/workspaces",
         "/readyz",
       ]);

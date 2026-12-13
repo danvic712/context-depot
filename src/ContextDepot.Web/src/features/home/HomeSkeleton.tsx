@@ -16,7 +16,6 @@ export function WorkspaceSkeleton() {
       {Array.from({ length: 3 }, (_, index) => (
         <WorkspaceCardSkeleton key={index} />
       ))}
-      <WorkspaceCardSkeleton create />
     </div>
   );
 }
@@ -24,7 +23,7 @@ export function WorkspaceSkeleton() {
 export function KnowledgeSkeleton() {
   return (
     <ul className="home-knowledge-list" aria-hidden="true">
-      {Array.from({ length: 3 }, (_, index) => (
+      {Array.from({ length: 5 }, (_, index) => (
         <li key={index}>
           <section className="home-knowledge-row">
             <Skeleton as="span" className="home-knowledge-icon" />
