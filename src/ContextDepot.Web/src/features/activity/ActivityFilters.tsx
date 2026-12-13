@@ -138,6 +138,7 @@ export function ActivityFilters({
         />
         <AppSelect
           contentPosition="popper"
+          contentAlign="start"
           label={t("calls.outcome")}
           value={outcome ?? allOption}
           className="activity-filter-control"
@@ -175,6 +176,7 @@ export function ActivityFilters({
         </span>
         <AppSelect
           contentPosition="popper"
+          contentAlign="start"
           label={t("calls.accessKey")}
           value={selectedKey?.value ?? accessKeyId ?? allOption}
           className="activity-filter-control sm:max-w-40"
