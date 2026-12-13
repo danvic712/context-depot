@@ -4,7 +4,7 @@
       "title": "活动追踪",
       "description": "按时间查看每次调用做了什么，以及返回了哪些内容。",
       "statusLabel": "采集状态",
-      "enabled": "采集中",
+      "enabled": "已开启采集",
       "disabled": "采集已关闭",
       "settings": "前往设置",
       "history": "采集已关闭，仍可查看已有记录。",
@@ -24,7 +24,7 @@
     },
     "coverage": {
       "complete": "覆盖完整",
-      "partial": "仅部分覆盖",
+      "partial": "所选时段记录不完整",
       "unknown": "覆盖情况未知",
       "disabled": "此范围未采集",
       "window": "有效范围 {{from}} – {{to}}",

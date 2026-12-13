@@ -5,6 +5,7 @@ import { act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { MemoryRouter } from "react-router";
+import { ActivityCoverageNotice } from "../../src/features/activity/ActivityCoverageNotice";
 import { ActivityCallsSkeleton } from "../../src/features/activity/activity-skeletons";
 import { ActivityListPagination } from "../../src/features/activity/ActivityListPagination";
 import { useActivityPager } from "../../src/features/activity/use-activity-pager";
@@ -199,9 +200,13 @@ test("shows no matches for filtered empty results with unknown coverage and clea
     async ({ container, query, requests }) => {
       const results = query(".activity-call-results");
       expect(results.textContent).toContain("No matching records");
-      expect(
-        container.querySelector(".activity-coverage-status"),
-      ).not.toBeNull();
+      expect(container.querySelector(".activity-coverage-status")).toBeNull();
+      expect(query(".activity-collect").textContent).toContain(
+        "Collection enabled",
+      );
+      expect(query(".activity-collect a").getAttribute("href")).toBe(
+        "/settings#activity-records",
+      );
       const clear = [...results.querySelectorAll("button")].find(
         (button) => button.textContent === "Clear call filters",
       );
@@ -234,12 +239,46 @@ test("shows no matches for filtered empty results with unknown coverage and clea
                 status: "unknown",
                 effectiveFrom: null,
                 effectiveTo: null,
-                reasons: [],
+                reasons: ["coverageUnknown"],
               },
             }
           : response(config),
     }),
   );
+});
+
+test("shows confirmed gaps even when continuous coverage cannot be verified", async () => {
+  await withActivity(async () => {
+    const coverage = { effectiveFrom: null, effectiveTo: null };
+    for (const reason of [
+      "collectionDisabled",
+      "beforeCollection",
+      "knownGap",
+    ] as const) {
+      expect(
+        renderToStaticMarkup(
+          <ActivityCoverageNotice
+            coverage={{
+              ...coverage,
+              status: "unknown",
+              reasons: [reason, "coverageUnknown"],
+            }}
+          />,
+        ),
+      ).toContain("Some of this period was not recorded");
+    }
+    expect(
+      renderToStaticMarkup(
+        <ActivityCoverageNotice
+          coverage={{
+            ...coverage,
+            status: "disabled",
+            reasons: ["collectionDisabled"],
+          }}
+        />,
+      ),
+    ).toContain("No collection in this range");
+  });
 });
 
 test("keeps committed rows, page position and size focus while a new size loads or fails", async () => {

@@ -72,17 +72,12 @@ function RowsSkeleton() {
   );
 }
 
-/** Status and coverage during an availability request with the settings link already live. */
+/** Collection status during an availability request with the settings link already live. */
 export function ActivityAvailabilityStatusSkeleton() {
   return (
     <>
       <Skeleton as="span" aria-hidden="true" className="activity-collect-dot" />
-      <Skeleton as="span" aria-hidden="true" className="h-3 w-16" />
-      <span className="activity-coverage-slot" aria-hidden="true">
-        <span className="activity-coverage-status">
-          <Skeleton as="span" className="inline-block h-3 w-20 align-middle" />
-        </span>
-      </span>
+      <Skeleton as="span" aria-hidden="true" className="h-3 w-20" />
     </>
   );
 }
