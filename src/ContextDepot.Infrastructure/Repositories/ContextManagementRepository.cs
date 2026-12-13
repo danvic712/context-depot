@@ -54,6 +54,9 @@ public sealed class ContextManagementRepository(ContextDepotDbContext db, IOptio
         // Preserve successor records while removing their reference to the deleted history item.
         await db.ContextItems.Where(x => x.SupersedesId == contextId)
             .ExecuteUpdateAsync(x => x.SetProperty(y => y.SupersedesId, (Guid?)null), cancellationToken);
+        await db.Set<Domain.Reviews.ReviewIssue>().Where(x => x.WorkspaceId == workspaceId &&
+            (x.Targets.Any(t => t.ContextId == contextId) ||
+             x.Actions.Any(a => a.TargetId == contextId || a.ResultContextId == contextId))).ExecuteDeleteAsync(cancellationToken);
         var deleted = await db.ContextItems.Where(x => x.Id == contextId && x.UpdatedAt == expectedUpdatedAt)
             .ExecuteDeleteAsync(cancellationToken);
         if (deleted == 0) return false;

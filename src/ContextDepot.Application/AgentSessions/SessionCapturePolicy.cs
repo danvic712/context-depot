@@ -27,6 +27,7 @@ public static class SessionCapturePolicy
 
     public static void Purge(SessionCaptureEvent message, DateTimeOffset now)
     {
+        message.ReviewBasis = null;
         message.EncryptedContent = null;
         message.ContentPurgedAt ??= now;
         message.EncryptedExtractionPlan = null;
