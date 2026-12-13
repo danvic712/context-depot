@@ -10,6 +10,7 @@ using ContextDepot.Application.Reviews.Dtos;
 using ContextDepot.Application.Shared.Safety.Contracts;
 using ContextDepot.Domain.AgentSessions;
 using ContextDepot.Domain.Reviews;
+using ContextDepot.Infrastructure.RuntimeConfiguration;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -17,10 +18,10 @@ using Microsoft.Extensions.Options;
 namespace ContextDepot.Infrastructure.AgentSessions;
 
 /// <summary>Gates temporary evidence separately from management access. Only protected pointers survive the capture transaction.</summary>
-public sealed class ReviewCapture(ContextDepotDbContext db, IOptions<KnowledgeReviewOptions> settings, ISessionContentProtector protector,
+public sealed class ReviewCapture(ContextDepotDbContext db, ReviewEvidenceSettings settings, ISessionContentProtector protector,
     ICaptureEvidenceProtector evidence, ISecretDetector secrets, IOptionsMonitor<SessionCaptureOptions> options, TimeProvider clock, ILogger<ReviewCapture> logger)
 {
-    internal bool Enabled => settings.Value.AllowCaptureEvidence && settings.Value.Valid;
+    internal bool Enabled => settings.FingerprintKey is not null;
 
     internal void Attach(SessionCaptureEvent user, ValidatedExtractionPlan plan, CaptureCandidateOutcome[] outcomes,
         IReadOnlyDictionary<int, string> verdicts, Dictionary<int, ReviewBasis> matches, bool storePlan = false)
@@ -75,8 +76,11 @@ public sealed class ReviewCapture(ContextDepotDbContext db, IOptions<KnowledgeRe
 
     internal async Task<ReviewEvidence> ReadAsync(ReviewIssue issue, DateTimeOffset now, CancellationToken ct)
     {
-        if (!Enabled && issue.Source == "capture") throw ReviewPolicy.Missing();
-        if (!Enabled) return new("none", []);
+        if (!Enabled)
+        {
+            if (issue.Source == "capture") throw ReviewPolicy.Missing();
+            return new("none", []);
+        }
         try
         {
             if (issue.Source != "capture")
@@ -115,7 +119,8 @@ public sealed class ReviewCapture(ContextDepotDbContext db, IOptions<KnowledgeRe
     {
         var user = await db.SessionCaptureEvents.SingleAsync(x => x.Id == id, ct);
         var now = clock.GetUtcNow();
-        if (user.ReviewCheckedAt != null || user.ReviewBasis == null || Deadline(user) <= now || !Enabled) return;
+        var fingerprintKey = settings.FingerprintKey;
+        if (user.ReviewCheckedAt != null || user.ReviewBasis == null || Deadline(user) <= now || fingerprintKey is null) return;
         await GuardAsync(user.AccessKeyId, user.WorkspaceId, ct);
         var payload = protector.Unprotect(user.ReviewBasis);
         if (!payload.StartsWith(ReviewPolicy.Hash(new { user.Id, user.ExtractionPlanHash }), StringComparison.Ordinal)) throw new CryptographicException();
@@ -138,7 +143,7 @@ public sealed class ReviewCapture(ContextDepotDbContext db, IOptions<KnowledgeRe
                 values = candidates.Select(x =>
                 ReviewPolicy.Hash(new { x.Kind, x.Key, x.Summary, x.Fragments })).Order()
             });
-            var fingerprint = Convert.ToHexString(HMACSHA256.HashData(Encoding.UTF8.GetBytes(settings.Value.FingerprintKey!), Encoding.UTF8.GetBytes(data)));
+            var fingerprint = Convert.ToHexString(HMACSHA256.HashData(Encoding.UTF8.GetBytes(fingerprintKey), Encoding.UTF8.GetBytes(data)));
             var issue = ReviewPolicy.Create(user.WorkspaceId, "capture", first.Reason, items.OrderBy(x => x.Id).Take(5), now, fingerprint);
             issue.ConflictOrigin = origin;
             issue.SourceAccessKeyId = user.AccessKeyId;

@@ -54,6 +54,8 @@ public sealed class ContextDepotStartupInitializer(
         {
             var db = scope.ServiceProvider.GetRequiredService<ContextDepotDbContext>();
             await db.Database.MigrateAsync(cancellationToken);
+            await scope.ServiceProvider.GetRequiredService<ReviewFingerprintKey>()
+                .InitializeAsync(db, cancellationToken);
             await BackfillCaptureTermsAsync(db, cancellationToken);
         }
         catch (Exception exception)

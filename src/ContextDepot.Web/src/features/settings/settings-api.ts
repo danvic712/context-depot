@@ -2,10 +2,21 @@ import { httpRequest } from "@/lib/http-client";
 
 export interface AgentSessionSettings {
   enabled: boolean;
+  allowCaptureEvidence: boolean;
+  captureEvidenceAvailable: boolean;
 }
+export type SessionSettingSwitch = "enabled" | "allowCaptureEvidence";
+
+/** Require both stored switches and server readiness. Discard any additional fields. */
 export function parseAgentSessionSettings(data: unknown): AgentSessionSettings {
-  return { enabled: boolean(object(data).enabled) };
+  const settings = object(data);
+  return {
+    enabled: boolean(settings.enabled),
+    allowCaptureEvidence: boolean(settings.allowCaptureEvidence),
+    captureEvidenceAvailable: boolean(settings.captureEvidenceAvailable),
+  };
 }
+/** Load the authoritative session settings without a client-side default. */
 export function getAgentSessionSettings(signal: AbortSignal) {
   return httpRequest({
     url: "/settings/agent-sessions",
@@ -13,15 +24,17 @@ export function getAgentSessionSettings(signal: AbortSignal) {
     parse: parseAgentSessionSettings,
   });
 }
+/** Submit exactly one switch and read back the confirmed state of both. */
 export function saveAgentSessionSettings(
   enabled: boolean,
   signal: AbortSignal,
+  field: SessionSettingSwitch = "enabled",
 ) {
   return httpRequest({
     method: "PUT",
     headers: { "X-ContextDepot-Management": "web" },
     url: "/settings/agent-sessions",
-    data: { enabled },
+    data: { [field]: enabled },
     signal,
     parse: parseAgentSessionSettings,
   });

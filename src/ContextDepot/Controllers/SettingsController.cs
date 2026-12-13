@@ -108,7 +108,7 @@ public sealed class SettingsController(IAccessKeyAppService accessKeys, Inferenc
         Ok(await activitySettings.SaveAsync(request, cancellationToken));
 
     /// <summary>
-    /// Reads the application-wide session memory setting.
+    /// Reads the session memory and review evidence switches without returning the fingerprint key.
     /// </summary>
     /// <param name="cancellationToken">
     /// Cancels request processing.
@@ -116,15 +116,21 @@ public sealed class SettingsController(IAccessKeyAppService accessKeys, Inferenc
     /// <returns>
     /// The stored session memory setting.
     /// </returns>
+    /// <response code="200">Both switches and the local readiness of the review evidence key.</response>
+    /// <response code="403">The request is outside the settings management boundary.</response>
+    /// <response code="503">Storage is unavailable or installation is incomplete.</response>
     [HttpGet("agent-sessions")]
+    [ProducesResponseType<AgentSessionSettingsDto>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status503ServiceUnavailable)]
     public async Task<ActionResult<AgentSessionSettingsDto>> GetAgentSessionsAsync(CancellationToken cancellationToken) =>
         Ok(await agentSessions.GetAsync(cancellationToken));
 
     /// <summary>
-    /// Updates whether session memory is enabled for the application.
+    /// Updates one application-wide switch for session memory or access to capture evidence in knowledge review.
     /// </summary>
     /// <param name="request">
-    /// The explicit enabled or disabled value to save.
+    /// Supply exactly one boolean, enabled or allowCaptureEvidence. The omitted switch is unchanged.
     /// </param>
     /// <param name="cancellationToken">
     /// Cancels request processing.
@@ -132,7 +138,17 @@ public sealed class SettingsController(IAccessKeyAppService accessKeys, Inferenc
     /// <returns>
     /// The stored setting after saving and refreshing the current configuration.
     /// </returns>
+    /// <response code="200">The persisted switches and local evidence readiness after publication.</response>
+    /// <response code="400">InvalidRequest when neither or both switches are supplied, a value is invalid, or the evidence key is unavailable during enablement.</response>
+    /// <response code="403">The settings management header or origin check failed.</response>
+    /// <response code="415">Unsupported request body media type.</response>
+    /// <response code="503">Storage is unavailable or installation is incomplete.</response>
     [HttpPut("agent-sessions")]
+    [ProducesResponseType<AgentSessionSettingsDto>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status415UnsupportedMediaType)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status503ServiceUnavailable)]
     public async Task<ActionResult<AgentSessionSettingsDto>> SaveAgentSessionsAsync(SaveAgentSessionSettingsRequest request, CancellationToken cancellationToken) =>
         Ok(await agentSessions.SaveAsync(request, cancellationToken));
 

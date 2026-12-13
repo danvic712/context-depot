@@ -311,7 +311,11 @@ The CaptureQuality migration adds indexes and a revision trigger. Back up before
 
 Open **Knowledge review** from the home page, flag a record from search or its reader, or scan one workspace for likely duplicates and conflicts. Preview changes before confirming. Replacing a record keeps its previous version in history.
 
-Capture evidence is off by default. Only on a trusted management deployment, set `KnowledgeReview__AllowCaptureEvidence=true` and supply `KnowledgeReview__FingerprintKey` as a stable random secret of at least 32 characters in the server environment. Keep the secret outside source control. When capture evidence is enabled, the server will not start if the key is missing or shorter than 32 characters after trimming whitespace. Eligible new captures can then appear in the queue while their evidence is retained and the source key still has access. Manual reports and scans work without these settings.
+Capture evidence is off by default. On a trusted management deployment, turn on **Settings → Session Memory → Show capture evidence in Knowledge Review** to queue eligible new conflicts. Access to excerpts remains subject to retention and the source key’s workspace permissions. Turning this off hides those issues and excerpts. Manual reports and scans remain available.
+
+No manual fingerprint key configuration is required. The database migration defaults access to off. On first startup, the server generates a random key and stores it encrypted. Both settings are read from the database. If you see “Evidence unavailable”, check the review settings and the Data Protection key ring. Existing ciphertext is never automatically replaced. You can still revoke access and use session memory.
+
+**Upgrade and rollback**　Back up the database and Data Protection key ring together. Older servers reject the new settings. To return to the previous review version, stop the server, keep a current backup and use the newer migration tooling to roll the database back to `20261212054331_KnowledgeReview` before starting the older server. This removes the two settings and preserves review records. When upgrading again, restore the original encrypted key and matching key ring from backup to preserve issue fingerprints.
 
 ## Background processing
 

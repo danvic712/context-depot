@@ -28,7 +28,11 @@ const server = Bun.serve({
     if (invalid) return Response.json({ enabled: "false" });
     if (request.method === "PUT")
       enabled = (requests.at(-1)!.body as { enabled: boolean }).enabled;
-    return Response.json({ enabled });
+    return Response.json({
+      enabled,
+      allowCaptureEvidence: false,
+      captureEvidenceAvailable: true,
+    });
   },
 });
 const baseURL = httpClient.defaults.baseURL;
@@ -40,10 +44,26 @@ afterAll(() => {
 
 describe("Session memory API", () => {
   test("accepts only explicit boolean server values", () => {
-    expect(parseAgentSessionSettings({ enabled: true })).toEqual({
+    expect(
+      parseAgentSessionSettings({
+        enabled: true,
+        allowCaptureEvidence: false,
+        captureEvidenceAvailable: true,
+      }),
+    ).toEqual({
+      allowCaptureEvidence: false,
+      captureEvidenceAvailable: true,
       enabled: true,
     });
-    expect(parseAgentSessionSettings({ enabled: false })).toEqual({
+    expect(
+      parseAgentSessionSettings({
+        enabled: false,
+        allowCaptureEvidence: false,
+        captureEvidenceAvailable: true,
+      }),
+    ).toEqual({
+      allowCaptureEvidence: false,
+      captureEvidenceAvailable: true,
       enabled: false,
     });
     for (const value of [
@@ -51,6 +71,14 @@ describe("Session memory API", () => {
       [],
       true,
       {},
+      { enabled: true },
+      { enabled: true, allowCaptureEvidence: true },
+      {
+        enabled: true,
+        allowCaptureEvidence: false,
+        captureEvidenceAvailable: "false",
+      },
+      { enabled: false, allowCaptureEvidence: "true" },
       { enabled: null },
       { enabled: 0 },
       { enabled: "false" },
@@ -60,12 +88,24 @@ describe("Session memory API", () => {
 
   test("loads server state and sends explicit management PUT toggles", async () => {
     const signal = new AbortController().signal;
-    expect(await getAgentSessionSettings(signal)).toEqual({ enabled: true });
+    expect(await getAgentSessionSettings(signal)).toEqual({
+      allowCaptureEvidence: false,
+      captureEvidenceAvailable: true,
+      enabled: true,
+    });
     expect(await saveAgentSessionSettings(false, signal)).toEqual({
+      allowCaptureEvidence: false,
+      captureEvidenceAvailable: true,
       enabled: false,
     });
-    expect(await getAgentSessionSettings(signal)).toEqual({ enabled: false });
+    expect(await getAgentSessionSettings(signal)).toEqual({
+      allowCaptureEvidence: false,
+      captureEvidenceAvailable: true,
+      enabled: false,
+    });
     expect(await saveAgentSessionSettings(true, signal)).toEqual({
+      allowCaptureEvidence: false,
+      captureEvidenceAvailable: true,
       enabled: true,
     });
     expect(requests).toEqual([

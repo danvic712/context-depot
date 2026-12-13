@@ -13,7 +13,8 @@ using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
-using OptionFactory = Microsoft.Extensions.Options.Options;
+using ContextDepot.Infrastructure.RuntimeConfiguration;
+using ContextDepot.Domain.Settings;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace ContextDepot.Infrastructure.Tests.AgentSessions;
@@ -69,7 +70,7 @@ public sealed class ReviewSchemaTests
     {
         using var db = Model();
         var provider = new EphemeralDataProtectionProvider();
-        var capture = new ReviewCapture(db, OptionFactory.Create(new KnowledgeReviewOptions()), new SessionContentProtector(provider),
+        var capture = new ReviewCapture(db, Settings(provider, false), new SessionContentProtector(provider),
             new CaptureEvidenceProtector(provider), new HighConfidenceSecretDetector(), null!, TimeProvider.System, NullLogger<ReviewCapture>.Instance);
         var repo = new ReviewRepository(db, provider, capture, TimeProvider.System);
         var query = repo.Filtered(new(Status: status), DateTimeOffset.UtcNow);
@@ -102,20 +103,49 @@ public sealed class ReviewSchemaTests
         Assert.Equal(EntityState.Added, db.Entry(action).State);
     }
 
+    private static ReviewEvidenceSettings Settings(IDataProtectionProvider provider, bool enabled)
+    {
+        var settings = new ReviewEvidenceSettings(new ReviewFingerprintKey(provider), NullLogger<ReviewEvidenceSettings>.Instance);
+        settings.Publish([new() { Key = ReviewEvidenceSettings.EnabledKey, ValueJson = JsonSerializer.Serialize(enabled) },
+            new() { Key = ReviewEvidenceSettings.SecretKey, ValueJson = settings.Keys.CreateProtectedKey() }]);
+        return settings;
+    }
+
+    [Fact]
+    public void Protected_database_key_survives_reload_and_invalid_settings_revoke_access()
+    {
+        var provider = new EphemeralDataProtectionProvider();
+        var state = Settings(provider, false);
+        var encrypted = state.Keys.CreateProtectedKey();
+        ApplicationSetting enabled = new() { Key = ReviewEvidenceSettings.EnabledKey, ValueJson = "true" };
+        ApplicationSetting secret = new() { Key = ReviewEvidenceSettings.SecretKey, ValueJson = encrypted };
+        state.Publish([enabled, secret]);
+        var original = Assert.IsType<string>(state.FingerprintKey);
+        Assert.DoesNotContain(original, encrypted);
+        Assert.NotEqual(original, state.Keys.ReadKey(state.Keys.CreateProtectedKey()));
+        Assert.Null(Settings(new EphemeralDataProtectionProvider(), false).Keys.ReadKey(encrypted));
+        state.Publish([enabled]);
+        Assert.Null(state.FingerprintKey);
+        state.Publish([enabled, secret]);
+        Assert.Equal(original, state.FingerprintKey);
+        enabled.ValueJson = "\"true\"";
+        state.Publish([enabled, secret]);
+        Assert.Null(state.FingerprintKey);
+        enabled.ValueJson = "true";
+        state.Publish([enabled, secret]);
+        secret.ValueJson = "\"corrupt\"";
+        state.Publish([enabled, secret]);
+        Assert.Null(state.FingerprintKey);
+    }
+
     [Theory]
-    [InlineData("false", 32, false)]
-    [InlineData("true", 31, false)]
-    [InlineData("true", 32, true)]
-    public void Only_explicitly_enabled_capture_attaches_protected_attribution(string flag, int length, bool expected)
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Only_explicitly_enabled_capture_attaches_protected_attribution(bool expected)
     {
         using var db = Model();
-        var config = OptionFactory.Create(new KnowledgeReviewOptions
-        {
-            AllowCaptureEvidence = bool.Parse(flag),
-            FingerprintKey = new string('x', length)
-        });
-        Assert.Equal(!bool.Parse(flag) || expected, config.Value.Valid);
         var provider = new EphemeralDataProtectionProvider();
+        var config = Settings(provider, expected);
         var protector = new SessionContentProtector(provider);
         var capture = new ReviewCapture(db, config, protector, new CaptureEvidenceProtector(provider),
             new HighConfidenceSecretDetector(), null!, TimeProvider.System, NullLogger<ReviewCapture>.Instance);
@@ -138,10 +168,7 @@ public sealed class ReviewSchemaTests
     public void Failed_review_protection_does_not_attach_partial_plan_or_abort_capture()
     {
         using var db = Model();
-        var capture = new ReviewCapture(db, OptionFactory.Create(new KnowledgeReviewOptions
-        {
-            AllowCaptureEvidence = true, FingerprintKey = new string('k', 32)
-        }), new FailedProtector(), null!, null!, null!, TimeProvider.System, NullLogger<ReviewCapture>.Instance);
+        var capture = new ReviewCapture(db, Settings(new EphemeralDataProtectionProvider(), true), new FailedProtector(), null!, null!, null!, TimeProvider.System, NullLogger<ReviewCapture>.Instance);
         var user = new SessionCaptureEvent { Id = Guid.NewGuid() };
         var plan = new ValidatedExtractionPlan(ValidatedExtractionPlan.CurrentVersion,
             [new(0, "fact", "project.time", "Use UTC.", [])], []);

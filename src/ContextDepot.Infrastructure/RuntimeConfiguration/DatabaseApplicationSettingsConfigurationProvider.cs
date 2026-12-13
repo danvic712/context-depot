@@ -35,6 +35,15 @@ public sealed class DatabaseApplicationSettingsConfigurationProvider : Configura
         OnReload();
     }
 
+    internal void PublishSessionMemory(bool enabled)
+    {
+        var snapshot = new Dictionary<string, string?>(Data, StringComparer.OrdinalIgnoreCase)
+        {
+            [Repositories.AgentSessionSettingsRepository.EnabledKey] = JsonSerializer.Serialize(enabled)
+        };
+        if (!HasSameSnapshot(snapshot)) Publish(snapshot);
+    }
+
     internal void PublishActivityCollection(ActivityCollectionSettings settings)
     {
         var snapshot = new Dictionary<string, string?>(Data, StringComparer.OrdinalIgnoreCase)
