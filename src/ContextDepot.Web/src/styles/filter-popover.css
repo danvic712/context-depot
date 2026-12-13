@@ -1,0 +1,95 @@
+.filter-popover-trigger.app-button {
+  border-radius: 0.75rem;
+}
+.filter-popover-chevron {
+  transition: transform 140ms ease-out;
+}
+.filter-popover-trigger[data-state="open"] .filter-popover-chevron {
+  transform: rotate(180deg);
+}
+.space-sort-menu,
+.filter-popover {
+  max-width: calc(100vw - 1.5rem);
+  border-radius: 1rem;
+  box-shadow: var(--shadow-dialog);
+  transform-origin: var(
+    --radix-popover-content-transform-origin,
+    var(--radix-dropdown-menu-content-transform-origin)
+  );
+}
+.space-sort-menu[data-state="open"],
+.filter-popover[data-slot="popover-content"][data-state="open"] {
+  animation: space-menu-enter 140ms ease-out;
+}
+.space-sort-menu[data-state="closed"],
+.filter-popover[data-slot="popover-content"][data-state="closed"] {
+  animation: filter-menu-exit 100ms ease-in;
+}
+/* Radix detects the exit animation by its distinct name. */
+@keyframes filter-menu-exit {
+  to {
+    opacity: 0;
+    scale: 0.98;
+  }
+}
+@keyframes space-menu-enter {
+  from {
+    opacity: 0;
+    scale: 0.98;
+  }
+  to {
+    opacity: 1;
+    scale: 1;
+  }
+}
+.filter-popover {
+  width: min(26rem, calc(100vw - 1.5rem));
+  max-height: var(--radix-popover-content-available-height);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 1.25rem;
+}
+.filter-popover-fields,
+.space-directory-date-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1.25rem;
+}
+.space-directory-date-fields {
+  grid-column: 1 / -1;
+  gap: 1rem;
+}
+.filter-popover-fields [data-slot="select-trigger"],
+.space-directory-date-trigger {
+  min-width: 0;
+  width: 100%;
+  min-height: var(--target-min);
+}
+.filter-popover-actions {
+  display: flex;
+  justify-content: end;
+  gap: 0.5rem;
+  grid-column: 1 / -1;
+  padding-top: 0.25rem;
+}
+.filter-popover-actions button {
+  min-height: var(--target-min);
+}
+@media (max-width: 640px) {
+  .filter-popover {
+    padding: 1rem;
+  }
+  .filter-popover-fields,
+  .space-directory-date-fields {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 1rem;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .filter-popover-chevron,
+  .space-sort-menu[data-state],
+  .filter-popover[data-slot="popover-content"][data-state] {
+    animation: none;
+    transition: none;
+  }
+}

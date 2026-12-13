@@ -24,11 +24,7 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { Skeleton } from "@/components/ui/skeleton";
-import {
-  Popover,
-  PopoverTrigger,
-  PopoverContent,
-} from "@/components/ui/popover";
+import { FilterPopover } from "@/components/content/FilterPopover";
 import { Spinner } from "@/components/ui/spinner";
 import { SegmentIndicator } from "./SegmentIndicator";
 import { SpaceSortMenu } from "./SpaceSortMenu";
@@ -317,181 +313,135 @@ export function SpaceDirectoryFilters({
             onValueChange={(value) => applyDraft(draft, value)}
           />
         </Field>
-        <Popover open={expanded} onOpenChange={setExpanded}>
-          <PopoverTrigger asChild>
-            <Button
-              className="space-directory-menu-trigger space-filter-trigger"
-              type="button"
-              variant="outline"
-              aria-expanded={expanded}
-              aria-controls="space-directory-conditions"
-            >
-              <SlidersHorizontalIcon
-                data-icon="inline-start"
-                aria-hidden="true"
-              />
-              <span className="space-filter-label min-w-0 truncate">
-                {t("spacesFilterConditions")}
-              </span>
-              {chips.some(
-                (chip) => chip.key !== DirectoryParameter.Keyword,
-              ) && (
-                <Badge variant="secondary">
-                  {
-                    chips.filter(
-                      (chip) => chip.key !== DirectoryParameter.Keyword,
-                    ).length
-                  }
-                </Badge>
-              )}
-              <ChevronDownIcon
-                className="space-filter-chevron"
-                data-icon="inline-end"
-                aria-hidden="true"
-              />
-            </Button>
-          </PopoverTrigger>
-          <PopoverContent
-            className="space-directory-condition-popover"
-            sideOffset={8}
-            align="end"
-            collisionPadding={12}
-            aria-label={t("spacesFilterConditions")}
-          >
-            <form
-              noValidate
-              onSubmit={(event) => {
-                event.preventDefault();
-                event.stopPropagation();
-                if (applyDraft(draft)) setExpanded(false);
-              }}
-            >
-              <FieldGroup
-                id="space-directory-conditions"
-                className="space-directory-conditions"
-                data-expanded={expanded}
+        <FilterPopover
+          label={t("spacesFilterConditions")}
+          triggerClassName="space-directory-menu-trigger space-filter-trigger"
+          count={
+            chips.filter((chip) => chip.key !== DirectoryParameter.Keyword)
+              .length
+          }
+          open={expanded}
+          onOpenChange={setExpanded}
+          onApply={() => {
+            if (applyDraft(draft)) setExpanded(false);
+          }}
+          actions={
+            <>
+              <Button
+                type="button"
+                variant="ghost"
+                disabled={pending}
+                onClick={resetDraft}
               >
-                <Field
-                  data-disabled={
-                    pending ||
-                    draft.status === WorkspaceContentStatus.Empty ||
-                    undefined
-                  }
+                {t("spacesResetFilters")}
+              </Button>
+              <Button type="submit" disabled={pending}>
+                {t("spacesApplyConditions")}
+              </Button>
+            </>
+          }
+        >
+          <Field
+            data-disabled={
+              pending ||
+              draft.status === WorkspaceContentStatus.Empty ||
+              undefined
+            }
+          >
+            <FieldLabel htmlFor="space-filter-content">
+              {t("spacesFilterContent")}
+            </FieldLabel>
+            <AppSelect
+              id="space-filter-content"
+              label={t("spacesFilterContent")}
+              value={draft.content}
+              options={contents}
+              disabled={
+                pending || draft.status === WorkspaceContentStatus.Empty
+              }
+              onChange={(value) =>
+                setDraft({
+                  ...draft,
+                  content: value as DirectoryFilters["content"],
+                })
+              }
+            />
+          </Field>
+          <Field data-disabled={pending || undefined}>
+            <FieldLabel htmlFor="space-filter-updated">
+              {t("spacesFilterUpdated")}
+            </FieldLabel>
+            <AppSelect
+              id="space-filter-updated"
+              label={t("spacesFilterUpdated")}
+              value={draft.updated}
+              disabled={pending}
+              options={updates}
+              onChange={(value) => {
+                setDateError(false);
+                setDraft({
+                  ...draft,
+                  updated: value as DirectoryFilters["updated"],
+                });
+              }}
+            />
+          </Field>
+          {draft.updated === WorkspaceUpdateWindow.Custom && (
+            <FieldGroup className="space-directory-date-fields">
+              <Field
+                data-disabled={pending || undefined}
+                data-invalid={dateError || undefined}
+              >
+                <FieldLabel htmlFor="space-filter-from">
+                  {t("spacesFilterFrom")}
+                </FieldLabel>
+                <SpaceDatePicker
+                  ref={fromInput}
+                  id="space-filter-from"
+                  label={t("spacesFilterFrom")}
+                  disabled={pending}
+                  value={draft.from}
+                  max={draft.to}
+                  errorId={dateError ? "space-directory-date-error" : undefined}
+                  onChange={(from) => {
+                    setDateError(false);
+                    setDraft((current) => ({ ...current, from }));
+                  }}
+                />
+              </Field>
+              <Field
+                data-disabled={pending || undefined}
+                data-invalid={dateError || undefined}
+              >
+                <FieldLabel htmlFor="space-filter-to">
+                  {t("spacesFilterTo")}
+                </FieldLabel>
+                <SpaceDatePicker
+                  ref={toInput}
+                  id="space-filter-to"
+                  label={t("spacesFilterTo")}
+                  disabled={pending}
+                  value={draft.to}
+                  min={draft.from}
+                  errorId={dateError ? "space-directory-date-error" : undefined}
+                  onChange={(to) => {
+                    setDateError(false);
+                    setDraft((current) => ({ ...current, to }));
+                  }}
+                />
+              </Field>
+              {dateError && (
+                <p
+                  id="space-directory-date-error"
+                  role="alert"
+                  className="space-directory-date-error"
                 >
-                  <FieldLabel htmlFor="space-filter-content">
-                    {t("spacesFilterContent")}
-                  </FieldLabel>
-                  <AppSelect
-                    id="space-filter-content"
-                    label={t("spacesFilterContent")}
-                    value={draft.content}
-                    options={contents}
-                    disabled={
-                      pending || draft.status === WorkspaceContentStatus.Empty
-                    }
-                    onChange={(value) =>
-                      setDraft({
-                        ...draft,
-                        content: value as DirectoryFilters["content"],
-                      })
-                    }
-                  />
-                </Field>
-                <Field data-disabled={pending || undefined}>
-                  <FieldLabel htmlFor="space-filter-updated">
-                    {t("spacesFilterUpdated")}
-                  </FieldLabel>
-                  <AppSelect
-                    id="space-filter-updated"
-                    label={t("spacesFilterUpdated")}
-                    value={draft.updated}
-                    disabled={pending}
-                    options={updates}
-                    onChange={(value) => {
-                      setDateError(false);
-                      setDraft({
-                        ...draft,
-                        updated: value as DirectoryFilters["updated"],
-                      });
-                    }}
-                  />
-                </Field>
-                {draft.updated === WorkspaceUpdateWindow.Custom && (
-                  <FieldGroup className="space-directory-date-fields">
-                    <Field
-                      data-disabled={pending || undefined}
-                      data-invalid={dateError || undefined}
-                    >
-                      <FieldLabel htmlFor="space-filter-from">
-                        {t("spacesFilterFrom")}
-                      </FieldLabel>
-                      <SpaceDatePicker
-                        ref={fromInput}
-                        id="space-filter-from"
-                        label={t("spacesFilterFrom")}
-                        disabled={pending}
-                        value={draft.from}
-                        max={draft.to}
-                        errorId={
-                          dateError ? "space-directory-date-error" : undefined
-                        }
-                        onChange={(from) => {
-                          setDateError(false);
-                          setDraft((current) => ({ ...current, from }));
-                        }}
-                      />
-                    </Field>
-                    <Field
-                      data-disabled={pending || undefined}
-                      data-invalid={dateError || undefined}
-                    >
-                      <FieldLabel htmlFor="space-filter-to">
-                        {t("spacesFilterTo")}
-                      </FieldLabel>
-                      <SpaceDatePicker
-                        ref={toInput}
-                        id="space-filter-to"
-                        label={t("spacesFilterTo")}
-                        disabled={pending}
-                        value={draft.to}
-                        min={draft.from}
-                        errorId={
-                          dateError ? "space-directory-date-error" : undefined
-                        }
-                        onChange={(to) => {
-                          setDateError(false);
-                          setDraft((current) => ({ ...current, to }));
-                        }}
-                      />
-                    </Field>
-                    {dateError && (
-                      <p
-                        id="space-directory-date-error"
-                        role="alert"
-                        className="space-directory-date-error"
-                      >
-                        {t("spacesFilterDateError")}
-                      </p>
-                    )}
-                  </FieldGroup>
-                )}
-                <div className="space-directory-condition-actions">
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    disabled={pending}
-                    onClick={resetDraft}
-                  >
-                    {t("spacesResetFilters")}
-                  </Button>
-                  <Button type="submit" disabled={pending}>
-                    {t("spacesApplyConditions")}
-                  </Button>
-                </div>
-              </FieldGroup>
-            </form>
-          </PopoverContent>
-        </Popover>
+                  {t("spacesFilterDateError")}
+                </p>
+              )}
+            </FieldGroup>
+          )}
+        </FilterPopover>
         {action && <div className="space-directory-actions">{action}</div>}
       </div>
       {chips.length > 0 && (
