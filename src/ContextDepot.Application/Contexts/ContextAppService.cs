@@ -76,7 +76,7 @@ public sealed partial class ContextAppService(
         return new(PrepareContext(command, turn.WorkspaceId, workspacePath));
     }
 
-    private ContextItem PrepareContext(SaveContextCommand command, Guid workspaceId, string workspacePath)
+    internal ContextItem PrepareContext(SaveContextCommand command, Guid workspaceId, string workspacePath)
     {
         var content = NormalizeContent(command.Content);
         if (content.Length == 0)

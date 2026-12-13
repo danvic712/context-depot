@@ -169,6 +169,12 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IDocumentRepository, DocumentRepository>();
         services.AddScoped<IDocumentManagementRepository, DocumentManagementRepository>();
         services.AddScoped<IContextManagementRepository, ContextManagementRepository>();
+        services.AddScoped<Application.Reviews.Contracts.IReviewRepository, ReviewRepository>();
+        services.AddOptions<KnowledgeReviewOptions>()
+            .Bind(configuration.GetSection("KnowledgeReview"))
+            .Validate(x => x.Valid, "KnowledgeReview:FingerprintKey must contain at least 32 characters when capture evidence is enabled.")
+            .ValidateOnStart();
+        services.AddScoped<ReviewCapture>();
         services.AddScoped<IIndexRepairRepository, PostgreSqlIndexRepairRepository>();
         services.AddScoped<ISemanticRetrievalRepository, VectorDataSemanticRetrievalRepository>();
         services.AddScoped<IBootstrapRepository, BootstrapRepository>();

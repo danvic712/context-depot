@@ -116,7 +116,9 @@ public static class ServiceCollectionExtensions
         services.AddScoped<WorkspaceWriter>();
         services.AddScoped<IAgentContextAppService, AgentContextAppService>();
         services.AddScoped<WorkspaceBrowserAppService>();
-        services.AddScoped<IContextAppService, ContextAppService>();
+        services.AddScoped<ContextAppService>();
+        services.AddScoped<IContextAppService>(sp => sp.GetRequiredService<ContextAppService>());
+        services.AddScoped<Reviews.KnowledgeReviewAppService>();
         services.AddScoped<IContextQueryAppService, ContextQueryAppService>();
         services.AddScoped<IDocumentAppService, DocumentAppService>();
         services.AddScoped<DocumentManagementAppService>();
