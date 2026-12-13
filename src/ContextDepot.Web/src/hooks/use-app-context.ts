@@ -6,9 +6,9 @@ import type { Lang } from "@/lib/i18n";
 export type PageId =
   | "home"
   | "search"
+  | "reviews"
   | "spaces"
   | "space"
-  | "context"
   | "document"
   | "activity"
   | "settings"
@@ -17,7 +17,7 @@ export type PageId =
 
 /** Identifies a destination in the primary navigation. */
 export type NavigationItem =
-  "home" | "search" | "spaces" | "activity" | "settings";
+  "home" | "search" | "reviews" | "spaces" | "activity" | "settings";
 
 /** Metadata consumed by the shell and primary navigation. */
 export interface PageHandle {
@@ -26,11 +26,11 @@ export interface PageHandle {
   title:
     | "home"
     | "search"
+    | "review_title"
     | "spaces"
     | "activityLog"
     | "settings"
     | "setupTitle"
-    | "contextDetailTitle"
     | "documentReaderTitle"
     | "pageNotFound";
 }

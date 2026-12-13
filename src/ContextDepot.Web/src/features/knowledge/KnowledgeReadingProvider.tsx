@@ -34,6 +34,7 @@ export function KnowledgeReadingProvider({
     locationKey: string;
   }>();
   const [revision, setRevision] = useState(0);
+  const invalidate = useCallback(() => setRevision((value) => value + 1), []);
   const previousTitle = useRef("");
   const open = useCallback(
     (target: ReadingTarget) => {
@@ -51,7 +52,7 @@ export function KnowledgeReadingProvider({
   );
   const active = session?.locationKey === location.key ? session : undefined;
   return (
-    <KnowledgeReadingContext value={{ open, revision }}>
+    <KnowledgeReadingContext value={{ open, revision, invalidate }}>
       {children}
       {active && (
         <Suspense fallback={null}>
@@ -62,7 +63,7 @@ export function KnowledgeReadingProvider({
               setSession(undefined);
               if (locationKey.current !== active.locationKey) return;
               document.title = previousTitle.current;
-              if (deleted) setRevision((value) => value + 1);
+              if (deleted) invalidate();
               if (active.origin?.isConnected)
                 active.origin.focus({ preventScroll: true });
             }}

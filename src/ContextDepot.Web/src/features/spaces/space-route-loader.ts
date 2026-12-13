@@ -107,7 +107,7 @@ function requestedPanel(url: URL): SpacePanel["view"] | undefined {
   const segment = url.pathname.split("/").filter(Boolean)[2];
   if (segment === "children") return "children";
   if (segment === "archived") return "archive";
-  if (segment === "contexts" || segment === "documents") return undefined;
+  if (segment === "documents") return undefined;
   return "knowledge";
 }
 

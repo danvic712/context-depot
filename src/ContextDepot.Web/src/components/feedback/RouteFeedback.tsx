@@ -1,3 +1,4 @@
+import { ReviewRouteSkeleton } from "@/features/reviews/ReviewSkeleton";
 import { isRouteErrorResponse, useRouteError } from "react-router";
 import { PageState } from "./PageState";
 import { SpacesSkeleton } from "@/features/spaces/SpacesSkeleton";
@@ -41,6 +42,8 @@ function RouteSkeleton({
       </>
     );
   if (pathname === "/") return <HomeSkeleton />;
+  if (routeLoadingLayout(pathname) === "reviews")
+    return <ReviewRouteSkeleton detail={!!pathname.split("/")[2]} />;
   if (pathname === "/activity") return <ActivityRouteSkeleton />;
   if (pathname === "/search") return <SearchPageSkeleton search={search} />;
   if (pathname === "/settings") return <SettingsSkeleton />;

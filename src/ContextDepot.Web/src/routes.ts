@@ -56,6 +56,21 @@ export const appRoutes: RouteObject[] = [
         ),
       },
       {
+        path: "reviews/:id?",
+        id: "reviews",
+        ErrorBoundary: PageRouteError,
+        handle: {
+          page: "reviews",
+          title: "review_title",
+          navigation: "reviews",
+        },
+        lazy: lazyPage(() =>
+          import("./pages/reviews/Reviews").then(({ Reviews }) => ({
+            Component: Reviews,
+          })),
+        ),
+      },
+      {
         path: "search",
         id: "search",
         ErrorBoundary: PageRouteError,
@@ -118,21 +133,6 @@ export const appRoutes: RouteObject[] = [
             Component: () => null,
           },
           {
-            path: "contexts/:knowledgeId",
-            id: "space-context",
-            ErrorBoundary: PageRouteError,
-            handle: {
-              page: "space",
-              title: "contextDetailTitle",
-              navigation: "spaces",
-            },
-            lazy: lazyPage(() =>
-              import("./pages/context-detail/ContextDetail").then(
-                ({ ContextDetail }) => ({ Component: ContextDetail }),
-              ),
-            ),
-          },
-          {
             path: "documents/:knowledgeId",
             id: "space-document",
             ErrorBoundary: PageRouteError,
@@ -162,21 +162,6 @@ export const appRoutes: RouteObject[] = [
             ),
           },
         ],
-      },
-      {
-        path: "knowledge/contexts/:knowledgeId",
-        id: "context",
-        ErrorBoundary: PageRouteError,
-        handle: {
-          page: "context",
-          title: "contextDetailTitle",
-          navigation: "search",
-        },
-        lazy: lazyPage(() =>
-          import("./pages/context-detail/ContextDetail").then(
-            ({ ContextDetail }) => ({ Component: ContextDetail }),
-          ),
-        ),
       },
       {
         path: "knowledge/documents/:knowledgeId",

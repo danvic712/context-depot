@@ -1,4 +1,5 @@
 import {
+  ClipboardCheckIcon,
   HouseIcon,
   SearchIcon,
   FolderIcon,
@@ -11,6 +12,7 @@ import type { NavigationItem, PageHandle } from "@/hooks/use-app-context";
 import { cn } from "@/lib/utils";
 import { lazy, Suspense, useRef } from "react";
 import { useNavigationIndicatorMotion } from "@/hooks/use-navigation-indicator-motion";
+import { ReviewCount } from "@/features/reviews/Summary";
 import { Brand } from "../Brand";
 import { Skeleton } from "../ui/skeleton";
 import { FeatureBoundary } from "../feedback/FeatureBoundary";
@@ -26,6 +28,7 @@ const items = [
   { item: "home", path: "/", Icon: HouseIcon },
   { item: "search", path: "/search", Icon: SearchIcon },
   { item: "spaces", path: "/spaces", Icon: FolderIcon },
+  { item: "reviews", path: "/reviews", Icon: ClipboardCheckIcon },
   { item: "activity", path: "/activity", Icon: HistoryIcon },
   { item: "settings", path: "/settings", Icon: SettingsIcon },
 ] as const;
@@ -41,7 +44,7 @@ export function Sidebar() {
   let active: NavigationItem | undefined =
     handle.page === "notFound" ? undefined : handle.navigation;
   if (
-    (handle.page === "context" || handle.page === "document") &&
+    handle.page === "document" &&
     (state?.navigation === "home" ||
       state?.navigation === "search" ||
       state?.navigation === "spaces")
@@ -88,7 +91,14 @@ export function Sidebar() {
             >
               <Icon size={20} aria-hidden="true" />
               <span>
-                {t(item === "activity" ? "activityNavigation" : item)}
+                {t(
+                  item === "reviews"
+                    ? "reviewNavigation"
+                    : item === "activity"
+                      ? "activityNavigation"
+                      : item,
+                )}
+                {item === "reviews" && <ReviewCount />}
               </span>
               {pending && (
                 <span className="sr-only" role="status">
