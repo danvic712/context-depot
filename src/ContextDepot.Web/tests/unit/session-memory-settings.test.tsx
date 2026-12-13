@@ -9,6 +9,9 @@ import {
 import { Window } from "happy-dom";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
+import { Summary } from "../../src/features/reviews/summary-context";
+import { renderToStaticMarkup } from "react-dom/server";
+import { SessionMemoryFields } from "../../src/features/settings/SessionMemoryFields";
 import { SessionMemorySettings } from "../../src/features/settings/SessionMemorySettings";
 import { httpClient } from "../../src/lib/http-client";
 import { initializeI18n } from "../../src/lib/i18n";
@@ -18,6 +21,9 @@ const originalGlobals = new Map<string, PropertyDescriptor | undefined>();
 let root: Root;
 let container: HTMLElement;
 let enabled = true;
+let allowCaptureEvidence = false;
+let captureEvidenceAvailable = true;
+let refreshCount = 0;
 let getFails = false;
 let putFails = false;
 let persistFailedPut = false;
@@ -41,7 +47,25 @@ const server = Bun.serve({
   port: 0,
   async fetch(request) {
     if (request.method === "PUT") {
-      const body = (await request.json()) as { enabled: boolean };
+      const body = (await request.json()) as {
+        enabled: boolean;
+        allowCaptureEvidence?: boolean;
+      };
+      if (body.allowCaptureEvidence !== undefined) {
+        if (
+          Object.keys(body).length !== 1 ||
+          request.headers.get("X-ContextDepot-Management") !== "web"
+        )
+          return new Response(null, { status: 400 });
+        if (!putFails || persistFailedPut)
+          allowCaptureEvidence = body.allowCaptureEvidence;
+        if (putFails) return new Response(null, { status: 503 });
+        return Response.json({
+          enabled,
+          allowCaptureEvidence,
+          captureEvidenceAvailable,
+        });
+      }
       puts.push(body.enabled);
       await putGate;
       if (!putFails || persistFailedPut) enabled = body.enabled;
@@ -51,7 +75,11 @@ const server = Bun.serve({
       await getGate;
       if (getFails) return new Response(null, { status: 503 });
     }
-    return Response.json({ enabled });
+    return Response.json({
+      enabled,
+      allowCaptureEvidence,
+      captureEvidenceAvailable,
+    });
   },
 });
 const baseURL = httpClient.defaults.baseURL;
@@ -102,7 +130,10 @@ afterEach(async () => {
   if (root) await act(() => root.unmount());
   container?.remove();
   enabled = true;
+  allowCaptureEvidence = false;
   getFails = false;
+  captureEvidenceAvailable = true;
+  refreshCount = 0;
   putFails = false;
   persistFailedPut = false;
   puts = [];
@@ -126,7 +157,20 @@ async function mount(lang: "en" | "zh" = "en") {
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
-  await act(() => root.render(<SessionMemorySettings />));
+  await act(() =>
+    root.render(
+      <Summary.Provider
+        value={{
+          failed: false,
+          refresh: () => {
+            refreshCount++;
+          },
+        }}
+      >
+        <SessionMemorySettings />
+      </Summary.Provider>,
+    ),
+  );
 }
 async function until(check: () => boolean) {
   for (let i = 0; i < 100; i++) {
@@ -148,6 +192,21 @@ const retry = () =>
   )!;
 
 describe("Session memory settings", () => {
+  test("route placeholder reserves both switches without exposing interactive controls", async () => {
+    await language("zh");
+    const placeholder = document.createElement("section");
+    placeholder.innerHTML = renderToStaticMarkup(
+      <SessionMemoryFields placeholder />,
+    );
+    expect(
+      placeholder.querySelectorAll(".settings-session-memory-toggle"),
+    ).toHaveLength(2);
+    expect(
+      placeholder.querySelector("#review-evidence-label")?.textContent,
+    ).toContain("允许在知识审核中查看捕获证据");
+    expect(placeholder.querySelector("button,a[href]")).toBeNull();
+  });
+
   test("waits for the authoritative initial enabled value instead of guessing a default", async () => {
     holdGet();
     await mount();
@@ -196,6 +255,60 @@ describe("Session memory settings", () => {
     expect(link?.querySelector('svg[aria-hidden="true"]')).not.toBeNull();
     expect(disabled?.querySelector("a")).toBeNull();
     expect(container.querySelector(".settings-inline-note")).toBeNull();
+  });
+
+  test("saves review evidence independently and restores both settings on reload", async () => {
+    await mount("zh");
+    const evidence = () =>
+      container.querySelector<HTMLButtonElement>("#review-evidence-enabled");
+    await until(() => !!evidence());
+    expect(evidence()!.getAttribute("aria-checked")).toBe("false");
+    await click(evidence()!);
+    await until(() => evidence()?.getAttribute("aria-checked") === "true");
+    expect(puts).toEqual([]);
+    await click(control()!);
+    await until(() => control()?.getAttribute("aria-checked") === "false");
+    await act(() => root.unmount());
+    container.remove();
+    await mount("en");
+    await until(() => evidence()?.getAttribute("aria-checked") === "true");
+    expect(control()?.getAttribute("aria-checked")).toBe("false");
+    await click(evidence()!);
+    await until(() => evidence()?.getAttribute("aria-checked") === "false");
+    expect(puts).toEqual([false]);
+  });
+
+  test("keeps revocation and session memory available when the key cannot be opened", async () => {
+    allowCaptureEvidence = true;
+    captureEvidenceAvailable = false;
+    await mount();
+    const evidence = () =>
+      container.querySelector<HTMLButtonElement>("#review-evidence-enabled");
+    await until(() => !!evidence());
+    expect(container.querySelector("#review-evidence-state")?.textContent).toBe(
+      "Evidence unavailable",
+    );
+    expect(evidence()!.disabled).toBe(false);
+    await click(evidence()!);
+    await until(() => evidence()?.getAttribute("aria-checked") === "false");
+    expect(evidence()!.disabled).toBe(true);
+    expect(control()!.disabled).toBe(false);
+  });
+
+  test("refreshes review counts after reconciling a lost evidence response", async () => {
+    allowCaptureEvidence = true;
+    await mount();
+    const evidence = () =>
+      container.querySelector<HTMLButtonElement>("#review-evidence-enabled");
+    await until(() => !!evidence());
+    putFails = true;
+    persistFailedPut = true;
+    await click(evidence()!);
+    await until(
+      () =>
+        getCount === 2 && evidence()?.getAttribute("aria-checked") === "false",
+    );
+    expect(refreshCount).toBe(1);
   });
 
   test("auto-saves both toggles and blocks duplicate input while saving", async () => {

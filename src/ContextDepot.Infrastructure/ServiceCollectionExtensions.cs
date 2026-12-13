@@ -85,6 +85,7 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<TelemetryRuntimeState>();
         services.AddScoped<ITelemetrySettingsRepository, TelemetrySettingsRepository>();
         services.AddSingleton<ITelemetrySettingsPublisher>(sp => sp.GetRequiredService<DatabaseApplicationSettingsSnapshotLoader>());
+        services.AddSingleton<IAgentSessionSettingsPublisher>(sp => sp.GetRequiredService<DatabaseApplicationSettingsSnapshotLoader>());
         services.AddSingleton<IActivityCollectionSettingsPublisher>(sp => sp.GetRequiredService<DatabaseApplicationSettingsSnapshotLoader>());
         services.AddSingleton<InferenceRuntimeSnapshotAccessor>();
         services.AddScoped(sp => new ScopedInferenceRuntimeSnapshot(
@@ -170,10 +171,8 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IDocumentRepository, DocumentRepository>();
         services.AddScoped<IDocumentManagementRepository, DocumentManagementRepository>();
         services.AddScoped<Application.Reviews.Contracts.IReviewRepository, ReviewRepository>();
-        services.AddOptions<KnowledgeReviewOptions>()
-            .Bind(configuration.GetSection("KnowledgeReview"))
-            .Validate(x => x.Valid, "KnowledgeReview:FingerprintKey must contain at least 32 characters when capture evidence is enabled.")
-            .ValidateOnStart();
+        services.AddSingleton<ReviewFingerprintKey>();
+        services.AddSingleton<ReviewEvidenceSettings>();
         services.AddScoped<ReviewCapture>();
         services.AddScoped<IContextManagementRepository, ContextManagementRepository>();
         services.AddScoped<IIndexRepairRepository, PostgreSqlIndexRepairRepository>();

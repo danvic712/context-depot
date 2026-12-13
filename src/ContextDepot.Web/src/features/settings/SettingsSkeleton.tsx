@@ -1,13 +1,10 @@
 import { useTranslation } from "react-i18next";
-import { ChevronRightIcon } from "lucide-react";
+import { SessionMemoryFields } from "./SessionMemoryFields";
 import { PageHeaderSkeleton } from "@/components/content/PageHeader";
 import { Skeleton } from "@/components/ui/skeleton";
 import { SettingsSection } from "@/pages/settings/SettingsSection";
 import { SettingsAppearance } from "./SettingsAppearance";
-import {
-  SettingsBodySkeleton,
-  SettingsSwitchSkeleton,
-} from "./SettingsBodySkeleton";
+import { SettingsBodySkeleton } from "./SettingsBodySkeleton";
 import { SettingsLayout } from "./SettingsLayout";
 import { settingsSections } from "./settings-sections";
 import { SettingsRetrieval, SettingsStorage } from "./SettingsOverviewSections";
@@ -74,58 +71,7 @@ export function SettingsSkeleton() {
                 }
               >
                 {id === "session-memory" ? (
-                  <>
-                    <div className="settings-session-memory-toggle">
-                      <section>
-                        <div className="settings-session-memory-label">
-                          <span className="settings-placeholder-text">
-                            {t("settingsSessionMemoryEnable")}
-                          </span>
-                          <span className="settings-session-memory-state settings-placeholder-text">
-                            {t("settingsSessionMemoryUnknown")}
-                          </span>
-                        </div>
-                        <p className="settings-session-memory-scope">
-                          <span className="settings-placeholder-text">
-                            {t("settingsSessionMemoryScope")}
-                          </span>
-                        </p>
-                      </section>
-                      <SettingsSwitchSkeleton />
-                    </div>
-                    <div className="settings-session-memory-guidance">
-                      <section>
-                        <h3>
-                          <span className="settings-placeholder-text">
-                            {t("settingsSessionMemoryDisabledTitle")}
-                          </span>
-                        </h3>
-                        <p>
-                          <span className="settings-placeholder-text">
-                            {t("settingsSessionMemoryDisabledWhy")}
-                          </span>
-                        </p>
-                      </section>
-                      <section>
-                        <h3>
-                          <span className="settings-placeholder-text">
-                            {t("settingsSessionMemoryRequirementsTitle")}
-                          </span>
-                        </h3>
-                        <p>
-                          <span className="settings-placeholder-text">
-                            {t("settingsSessionMemoryRequirements")}
-                          </span>
-                        </p>
-                        <span className="settings-text-link settings-session-memory-link">
-                          <span className="settings-placeholder-text">
-                            {t("settingsSessionMemoryInference")}
-                          </span>
-                          <ChevronRightIcon aria-hidden="true" />
-                        </span>
-                      </section>
-                    </div>
-                  </>
+                  <SessionMemoryFields placeholder />
                 ) : id === "connections" ? (
                   <section className="settings-connections-grid">
                     <section>
