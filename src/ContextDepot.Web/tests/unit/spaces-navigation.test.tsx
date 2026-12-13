@@ -5,6 +5,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { initializeI18n } from "../../src/lib/i18n";
 import { normalizeKnowledgeParams } from "../../src/features/knowledge/query-params";
+import { Summary } from "../../src/features/reviews/summary-context";
 import { WorkspaceRow } from "../../src/features/spaces/WorkspaceRow";
 import { SpaceNavigation } from "../../src/features/spaces/SpaceBrowser";
 import type { useSpaceDirectory } from "../../src/features/spaces/use-space-directory";
@@ -70,6 +71,33 @@ describe("Space browser navigation", () => {
     const html = await render("/spaces?page=3", <WorkspaceRow space={space} />);
     expect(html).toContain('href="/spaces/research?directoryPage=3"');
     expect(html).toContain("1 subspace");
+    expect(html).not.toContain("review-space");
+  });
+  test("pending reviews have a separate title badge linking to the filtered queue", async () => {
+    const html = await render(
+      "/spaces",
+      <Summary.Provider
+        value={{
+          failed: false,
+          refresh: () => {},
+          summary: {
+            openCount: 120,
+            highPriorityCount: 0,
+            expiringWithin24hCount: 0,
+            previewItems: [],
+            workspaces: [{ workspaceId: space.id, openCount: 120 }],
+          },
+        }}
+      >
+        <WorkspaceRow space={space} />
+      </Summary.Provider>,
+    );
+    expect(html).toContain('href="/reviews?workspaceId=research"');
+    expect(html).toContain(
+      'aria-label="View pending reviews for Research (120)"',
+    );
+    expect(html).toContain("99+ to review");
+    expect(html.indexOf("</a>")).toBeLessThan(html.indexOf("review-space"));
   });
   test("space switcher links preserve the directory page and omit the previous knowledge selection", async () => {
     const html = await render(

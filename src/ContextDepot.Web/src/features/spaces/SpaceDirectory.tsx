@@ -152,11 +152,11 @@ export function SpaceDirectory({
               if (event.altKey || event.ctrlKey || event.metaKey) return;
               const link = (
                 event.target as HTMLElement
-              ).closest<HTMLAnchorElement>("a.workspace-row");
+              ).closest<HTMLAnchorElement>("a.workspace-row-link");
               if (!link) return;
               const links = Array.from(
                 event.currentTarget.querySelectorAll<HTMLAnchorElement>(
-                  "a.workspace-row",
+                  "a.workspace-row-link",
                 ),
               );
               const index = links.indexOf(link);
