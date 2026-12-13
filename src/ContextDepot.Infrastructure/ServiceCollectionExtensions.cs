@@ -52,6 +52,7 @@ public static class ServiceCollectionExtensions
                 MaxStateHistoryLength = 10
             }));
         services.AddSingleton<SessionCaptureJob>();
+        services.AddSingleton<KnowledgeReviewJob>();
         services.AddSingleton<IndexRepairJob>();
         services.AddSingleton<ApplicationSettingsRefreshJob>();
         services.AddSingleton<InferenceRuntimeRefreshJob>();
@@ -168,13 +169,13 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IContextQueryRepository, ContextQueryRepository>();
         services.AddScoped<IDocumentRepository, DocumentRepository>();
         services.AddScoped<IDocumentManagementRepository, DocumentManagementRepository>();
-        services.AddScoped<IContextManagementRepository, ContextManagementRepository>();
         services.AddScoped<Application.Reviews.Contracts.IReviewRepository, ReviewRepository>();
         services.AddOptions<KnowledgeReviewOptions>()
             .Bind(configuration.GetSection("KnowledgeReview"))
             .Validate(x => x.Valid, "KnowledgeReview:FingerprintKey must contain at least 32 characters when capture evidence is enabled.")
             .ValidateOnStart();
         services.AddScoped<ReviewCapture>();
+        services.AddScoped<IContextManagementRepository, ContextManagementRepository>();
         services.AddScoped<IIndexRepairRepository, PostgreSqlIndexRepairRepository>();
         services.AddScoped<ISemanticRetrievalRepository, VectorDataSemanticRetrievalRepository>();
         services.AddScoped<IBootstrapRepository, BootstrapRepository>();
