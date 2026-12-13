@@ -171,6 +171,8 @@ public sealed partial class SessionWorkspacePreparation(ContextDepotDbContext db
                 row.ExtractorVersion = plan.Version;
                 row.ProcessingStage = "persistence";
                 SessionCapturePolicy.TransferAttempts(route, row);
+                var reviews = scope.ServiceProvider.GetRequiredService<ReviewCapture>();
+                reviews.Attach(row, plan, outcomes, progress.Verdicts, [], storePlan: true);
                 CaptureBatch.Stage(store, evidenceProtector, turn, row, items, outcomes);
             }
             SessionCapturePolicy.Complete(row, "saved", SessionCaptureDisposition.Completed, 0, now);

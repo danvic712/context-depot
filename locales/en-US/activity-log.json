@@ -4,7 +4,7 @@
       "title": "Activity trace",
       "description": "See what each call did and what information it returned.",
       "statusLabel": "Collection status",
-      "enabled": "Collecting",
+      "enabled": "Collection enabled",
       "disabled": "Collection off",
       "settings": "Go to settings",
       "history": "Collection is off. Previously recorded activity is still available.",
@@ -24,7 +24,7 @@
     },
     "coverage": {
       "complete": "Full coverage",
-      "partial": "Partial coverage",
+      "partial": "Some of this period was not recorded",
       "unknown": "Coverage unknown",
       "disabled": "No collection in this range",
       "window": "Observed {{from}} – {{to}}",

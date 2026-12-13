@@ -72,7 +72,7 @@ export function ActivityToolSelect({
         </Button>
       </PopoverTrigger>
       <PopoverContent
-        align="end"
+        align="start"
         collisionPadding={8}
         aria-label={toolLabel}
         className="activity-tool-options p-0"

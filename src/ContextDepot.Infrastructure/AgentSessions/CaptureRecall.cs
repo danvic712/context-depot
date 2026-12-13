@@ -1,4 +1,5 @@
 using ContextDepot.Application.AgentSessions;
+using ContextDepot.Application.Reviews;
 using ContextDepot.Application.AgentSessions.Dtos;
 using ContextDepot.Application.SemanticRetrieval.Contracts;
 using ContextDepot.Domain.Contexts.Enums;
@@ -13,6 +14,8 @@ namespace ContextDepot.Infrastructure.AgentSessions;
 public sealed class CaptureRecall(ContextDepotDbContext db, ISemanticRetrievalRepository semantic,
     IOptions<PostgreSqlVectorStoreOptions> options, ILogger<CaptureRecall> logger)
 {
+    internal Dictionary<int, ReviewBasis> ReviewMatches { get; } = [];
+
     internal async Task<bool> CoveredAsync(Guid workspace, string profile, CancellationToken ct)
     {
         var table = PostgreSqlVectorSqlBuilder.QuoteQualifiedName(options.Value.Schema,
@@ -28,7 +31,7 @@ public sealed class CaptureRecall(ContextDepotDbContext db, ISemanticRetrievalRe
     }
 
     internal async Task<CaptureCandidateOutcome> CompareAsync(Guid workspace, ValidatedMemoryCandidate candidate,
-        float[]? vector, bool empty, DateTimeOffset now, CancellationToken ct)
+        float[]? vector, bool empty, DateTimeOffset now, CancellationToken ct, bool collectReview = false)
     {
         if (empty) return new(candidate.Index, "created");
         var active = db.ContextItems.AsNoTracking().Where(x => x.WorkspaceId == workspace && x.Status == ContextStatus.Active);
@@ -85,6 +88,24 @@ public sealed class CaptureRecall(ContextDepotDbContext db, ISemanticRetrievalRe
         }
         logger.LogDebug("Capture recall exact={Exact} properties={Properties} lexical={Lexical} semantic={Semantic} degraded={Degraded} truncated={Truncated}",
             exactCount, propertyCount, lexicalCount, semanticCount, vector is null, truncated);
-        return CaptureQualityPolicy.Compare(candidate, matches, truncated, degraded, false, now);
+        var result = CaptureQualityPolicy.Compare(candidate, matches, truncated, degraded, false, now);
+        if (collectReview && result.Outcome == "skipped")
+        {
+            try
+            {
+                var actual = matches.Where(x => Application.Reviews.ReviewPolicy.Current(x, now) &&
+                    CaptureQualityPolicy.Compare(candidate, [x], false, false, false, now).Reason == result.Reason)
+                    .OrderByDescending(x => x.Key == candidate.Key).ThenBy(x => x.Id).Take(6).ToArray();
+                ReviewMatches[candidate.Index] = new(candidate.Index, result.Reason!, null,
+                    actual.Take(5).ToDictionary(x => x.Id, Application.Reviews.ReviewPolicy.Snapshot), truncated || actual.Length > 5);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException and not OutOfMemoryException)
+            {
+                ReviewMatches.Remove(candidate.Index);
+                logger.LogWarning("Skipped optional review matching after {FailureType}", ex.GetType().Name);
+            }
+        }
+        else ReviewMatches.Remove(candidate.Index);
+        return result;
     }
 }

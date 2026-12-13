@@ -127,6 +127,7 @@ export function KnowledgeReadingSession({
     <KnowledgeReadingContext
       value={{
         open: follow,
+        invalidate: outer?.invalidate,
         revision: outer?.revision ?? 0,
         spaceId: target.spaceId,
       }}

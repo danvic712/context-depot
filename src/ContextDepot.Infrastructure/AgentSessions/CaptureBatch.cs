@@ -20,12 +20,13 @@ namespace ContextDepot.Infrastructure.AgentSessions;
 public sealed class CaptureBatch(ContextDepotDbContext db, SessionCapturePlanRepository plans,
     CaptureVerification verification, ISessionCaptureCallBudget budget, ScopedInferenceRuntimeSnapshot runtime, InferenceRuntimeSnapshotAccessor latest,
     EmbeddingGeneratorService embeddings, CaptureRecall recall, ICaptureEvidenceProtector evidenceProtector,
-    IOptionsMonitor<SessionCaptureOptions> options) : ICaptureBatch
+    IOptionsMonitor<SessionCaptureOptions> options, ReviewCapture reviews) : ICaptureBatch
 {
     /// <inheritdoc />
     public async Task<CaptureProcessingResult> ExecuteAsync(CapturedTurn turn,
         IReadOnlyDictionary<int, PreparedCaptureContext> items, CancellationToken ct)
     {
+        recall.ReviewMatches.Clear();
         var plan = turn.Plan!;
         var message = await db.SessionCaptureEvents.AsNoTracking().SingleAsync(x => x.Id == turn.UserEventId, ct);
         var hash = CapturePlanCodec.Hash(CapturePlanCodec.Serialize(plan));
@@ -60,8 +61,11 @@ public sealed class CaptureBatch(ContextDepotDbContext db, SessionCapturePlanRep
                 await verification.SaveAsync(lease, progress, ct);
             }
             catch (Exception ex) when (ex is HttpRequestException or
-                ContextDepotApplicationException { ErrorCode: ApplicationErrorCodes.EmbeddingGeneratorUnavailable or
-                    ApplicationErrorCodes.EmbeddingGeneratorInvalidResponse or ApplicationErrorCodes.EmbeddingDimensionMismatch })
+                ContextDepotApplicationException
+            {
+                ErrorCode: ApplicationErrorCodes.EmbeddingGeneratorUnavailable or
+                    ApplicationErrorCodes.EmbeddingGeneratorInvalidResponse or ApplicationErrorCodes.EmbeddingDimensionMismatch
+            })
             {
                 if (message.VerificationAttemptCount + 1 < options.CurrentValue.MaxAttempts)
                     return new(SessionCaptureDisposition.Retry, null, "embedding_unavailable");
@@ -76,7 +80,7 @@ public sealed class CaptureBatch(ContextDepotDbContext db, SessionCapturePlanRep
         return await CaptureTurnWorkflow.RunAsync(turn, items, progress.Verdicts, covered,
             message.VerificationAttemptCount + 1 >= options.CurrentValue.MaxAttempts,
             (candidate, useVectors) => recall.CompareAsync(workspace, candidate,
-                useVectors ? progress.Vectors![Array.IndexOf(slots, candidate.Index)] : null, empty, now, ct),
+                useVectors ? progress.Vectors![Array.IndexOf(slots, candidate.Index)] : null, empty, now, ct, reviews.Enabled),
             async pending =>
             {
                 await verification.SaveAsync(lease, progress, ct);
@@ -107,6 +111,7 @@ public sealed class CaptureBatch(ContextDepotDbContext db, SessionCapturePlanRep
                 await active.AnyAsync(x => x.ValidFrom > now && x.ValidFrom <= current ||
                 x.ValidUntil > now && x.ValidUntil <= current || x.ExpiresAt > now && x.ExpiresAt <= current, ct))
                 return new(SessionCaptureDisposition.Retry, null, "knowledge_changed");
+            reviews.Attach(user, plan, outcomes, progress.Verdicts, recall.ReviewMatches);
             var result = Stage(db, evidenceProtector, turn, user, items, outcomes);
             if (!await plans.IsCurrentAsync(turn, ct)) return new(SessionCaptureDisposition.Failed, null, "lease_lost");
             foreach (var row in db.SessionCaptureEvents.Local.Where(x => x.Id == turn.UserEventId || x.Id == turn.AssistantEventId))

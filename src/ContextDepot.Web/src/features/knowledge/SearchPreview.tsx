@@ -1,3 +1,4 @@
+import { Report } from "@/features/reviews/Discovery";
 import { KnowledgeCopyButton } from "./KnowledgeCopyButton";
 import type { RefObject } from "react";
 import { Link, useLocation } from "react-router";
@@ -55,6 +56,15 @@ export function SearchPreview({
           <h2 id="search-preview-title">{t("searchReaderTitle")}</h2>
         </div>
         <div className="search-preview-actions">
+          {!resource.error &&
+            !resource.pending &&
+            resource.data?.type === "context" && (
+              <Report
+                key={resource.data.id}
+                id={resource.data.id}
+                workspace={resource.data.workspace}
+              />
+            )}
           <KnowledgeCopyButton
             detail={resource.error ? undefined : resource.data}
             pending={resource.pending || searchPending}
@@ -75,6 +85,10 @@ export function SearchPreview({
                   state={{
                     from: location.pathname + location.search,
                     navigation: "spaces",
+                    openContextId:
+                      resource.data.type === "context"
+                        ? resource.data.id
+                        : undefined,
                   }}
                 >
                   <LayersIcon data-icon="inline-start" aria-hidden="true" />

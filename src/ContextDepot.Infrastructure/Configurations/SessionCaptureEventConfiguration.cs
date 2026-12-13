@@ -10,6 +10,10 @@ public sealed class SessionCaptureEventConfiguration : IEntityTypeConfiguration<
 {
     public void Configure(EntityTypeBuilder<SessionCaptureEvent> entity)
     {
+        entity.Property(x => x.ReviewBasis).HasColumnName("review_basis");
+        entity.Property(x => x.ReviewCheckedAt).HasColumnName("review_checked_at");
+        entity.Property(x => x.ReviewRetryAt).HasColumnName("review_retry_at");
+        entity.HasIndex(x => new { x.ProcessedAt, x.Id }).HasFilter("review_basis IS NOT NULL AND review_checked_at IS NULL");
         entity.Property(x => x.ProcessingStage).HasColumnName("processing_stage");
         entity.Property(x => x.VerificationAttemptCount).HasColumnName("verification_attempt_count").HasDefaultValue(0);
         entity.Property(x => x.EncryptedProgress).HasColumnName("encrypted_progress");

@@ -37,7 +37,7 @@ export function getKnowledge(signal?: AbortSignal) {
   return httpRequest({
     method: "GET",
     url: "/knowledge",
-    params: { sort: "-updatedAt", limit: 3 },
+    params: { sort: "-updatedAt", limit: 5 },
     signal,
     parse: (data) => collection(data, parseKnowledge),
   });

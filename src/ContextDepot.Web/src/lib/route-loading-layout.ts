@@ -1,5 +1,6 @@
 /** Uses the destination's outer page layout for initial and in-app loading states. */
 export function routeLoadingLayout(pathname: string): string {
+  if (/^\/reviews(?:\/[^/]+)?\/?$/.test(pathname)) return "reviews";
   switch (pathname) {
     case "/":
       return "home";

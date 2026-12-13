@@ -3,6 +3,9 @@ namespace ContextDepot.Domain.AgentSessions;
 /// <summary>An encrypted, idempotent visible message awaiting paired-turn processing.</summary>
 public sealed class SessionCaptureEvent
 {
+    public string? ReviewBasis { get; set; }
+    public DateTimeOffset? ReviewCheckedAt { get; set; }
+    public DateTimeOffset? ReviewRetryAt { get; set; }
     public DateTimeOffset? CaptureExpiresAt { get; set; }
     public Guid? LeaseToken { get; set; }
     public DateTimeOffset? ContentPurgedAt { get; set; }

@@ -1,3 +1,4 @@
+import { Report } from "@/features/reviews/Discovery";
 import { KnowledgeCopyButton } from "./KnowledgeCopyButton";
 import type { ReactNode } from "react";
 import { Link } from "react-router";
@@ -69,6 +70,15 @@ export function KnowledgeReaderView({
         : "knowledgeLoadError";
   const actions = (
     <>
+      {!resource.error &&
+        !resource.pending &&
+        resource.data?.type === "context" && (
+          <Report
+            key={resource.data.id}
+            id={resource.data.id}
+            workspace={resource.data.workspace}
+          />
+        )}
       <KnowledgeCopyButton
         detail={resource.error ? undefined : resource.data}
         pending={resource.pending}

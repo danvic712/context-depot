@@ -10,8 +10,9 @@
   block-size: auto;
   padding: var(--space-2) var(--space-4);
   border-radius: 999px;
-  background: color-mix(in srgb, var(--selection) 76%, var(--primary));
-  color: var(--foreground);
+  --back-to-top-bg: var(--primary);
+  background: var(--back-to-top-bg);
+  color: #fff;
   opacity: 0;
   visibility: hidden;
   pointer-events: none;
@@ -50,8 +51,11 @@
 .back-to-top[data-slot="button"]:not(:focus-visible) {
   box-shadow: 0 6px 18px color-mix(in srgb, var(--canvas) 72%, transparent);
 }
+:root[data-theme="dark"] .back-to-top[data-slot="button"] {
+  --back-to-top-bg: color-mix(in srgb, var(--primary) 62%, var(--canvas));
+}
 .back-to-top[data-slot="button"]:hover {
-  background: color-mix(in srgb, var(--selection) 64%, var(--primary));
+  background: color-mix(in srgb, var(--back-to-top-bg) 90%, black);
 }
 
 @media (width <= 640px) {

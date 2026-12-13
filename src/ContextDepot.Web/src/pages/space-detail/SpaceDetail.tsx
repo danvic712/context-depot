@@ -29,7 +29,8 @@ export function SpaceDetail() {
   const workbench = useRef<HTMLDivElement>(null);
   const location = useLocation();
   const navigate = useNavigate();
-  const revision = useKnowledgeReading()?.revision ?? 0;
+  const reading = useKnowledgeReading();
+  const revision = reading?.revision ?? 0;
   const previousRevision = useRef(revision);
   const { detail, panel } = useLoaderData<SpaceRouteData>();
   const { revalidate, state } = useRevalidator();
@@ -49,6 +50,12 @@ export function SpaceDetail() {
   const directory = workspaceDirectoryParams(params, true);
   const data = detail.data;
   const space = data?.workspace;
+  const openReader = reading?.open;
+  const contextId = location.state?.openContextId;
+  useEffect(() => {
+    if (space?.id && typeof contextId === "string" && contextId)
+      openReader?.({ type: "context", id: contextId, spaceId: space.id });
+  }, [contextId, space?.id, openReader]);
   function childCreated() {
     if (readSpacePanelPage(params, "childrenPage") > 1) {
       const next = new URLSearchParams(params);

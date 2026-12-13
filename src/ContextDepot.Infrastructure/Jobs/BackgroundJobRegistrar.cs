@@ -13,6 +13,8 @@ public sealed class BackgroundJobRegistrar(IRecurringJobManager recurringJobs)
             MisfireHandling = MisfireHandlingMode.Ignorable
         };
 
+        recurringJobs.AddOrUpdate("cd:knowledge-review",
+            Job.FromExpression<KnowledgeReviewJob>(job => job.ExecuteAsync(CancellationToken.None)), "* * * * *", options);
         recurringJobs.AddOrUpdate("cd:session-capture",
             Job.FromExpression<SessionCaptureJob>(job => job.ExecuteAsync(CancellationToken.None)), "* * * * *", options);
         recurringJobs.AddOrUpdate("cd:index-repair",

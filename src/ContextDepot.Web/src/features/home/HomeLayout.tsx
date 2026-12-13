@@ -12,6 +12,7 @@ export function HomeHeroLayout({
     <section className="home-hero">
       {children}
       {search}
+      <span className="home-hero-art" aria-hidden="true" />
     </section>
   );
 }

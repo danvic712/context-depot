@@ -121,6 +121,9 @@ public sealed class ContextDepotDbContext(
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
+        modelBuilder.Entity<Domain.Reviews.ReviewIssue>().HasQueryFilter(x => HasUnrestrictedWorkspaceAccess);
+        modelBuilder.Entity<Domain.Reviews.ReviewAction>().HasQueryFilter(x => HasUnrestrictedWorkspaceAccess);
+        modelBuilder.Entity<Domain.Reviews.ReviewTarget>().HasQueryFilter(x => HasUnrestrictedWorkspaceAccess);
         modelBuilder.HasDefaultSchema("public");
         modelBuilder.ApplyConfigurationsFromAssembly(typeof(ContextDepotDbContext).Assembly);
         modelBuilder.Entity<Workspace>()

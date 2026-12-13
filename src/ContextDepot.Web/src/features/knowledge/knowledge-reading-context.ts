@@ -13,6 +13,7 @@ export interface ReadingTarget {
 export const KnowledgeReadingContext = createContext<{
   open: (target: ReadingTarget) => void;
   revision: number;
+  invalidate?: () => void;
   spaceId?: string;
 } | null>(null);
 

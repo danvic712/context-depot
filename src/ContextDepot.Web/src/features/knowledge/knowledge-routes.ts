@@ -5,10 +5,13 @@ export function knowledgePath(
   id: string,
   spaceId?: string,
 ) {
+  // Contexts open in the shared reader. Modified clicks fall back to the owning space.
+  if (type === "context")
+    return spaceId ? spaceContentsPath(spaceId) : "/search";
   const base = spaceId
     ? `/spaces/${encodeURIComponent(spaceId)}`
     : "/knowledge";
-  return `${base}/${type === "context" ? "contexts" : "documents"}/${encodeURIComponent(id)}`;
+  return `${base}/documents/${encodeURIComponent(id)}`;
 }
 
 export function spaceContentsPath(spaceId: string, archived = false) {

@@ -1,3 +1,4 @@
+import { knowledgePath } from "../../src/features/knowledge/knowledge-routes";
 import { lazyPage } from "../../src/lib/lazy-page";
 import { describe, expect, test } from "bun:test";
 import { Glob } from "bun";
@@ -67,26 +68,44 @@ async function english() {
 describe("Application routes", () => {
   test("scoped content addresses retain space navigation and a deterministic page return", async () => {
     await english();
-    for (const type of ["documents", "contexts"]) {
-      const router = createMemoryRouter(appRoutes, {
-        initialEntries: [`/spaces/projects/${type}/record?knowledgePage=2`],
-      });
-      try {
-        await ready(router);
-        expect(router.state.errors).toBeNull();
-        expect(router.state.matches.at(-1)?.route.id).toBe(
-          type === "documents" ? "space-document" : "space-context",
-        );
-        const html = renderToStaticMarkup(<RouterProvider router={router} />);
+
+    const router = createMemoryRouter(appRoutes, {
+      initialEntries: ["/spaces/projects/documents/record?knowledgePage=2"],
+    });
+    try {
+      await ready(router);
+      expect(router.state.errors).toBeNull();
+      expect(router.state.matches.at(-1)?.route.id).toBe("space-document");
+      const html = renderToStaticMarkup(<RouterProvider router={router} />);
+      expect(
+        router.state.matches.some((match) => match.route.id === "space"),
+      ).toBe(true);
+      expect(html).toContain("spaces-workbench");
+      expect(router.state.location.search).toBe("?knowledgePage=2");
+      expect(selected(html, "/spaces")).toBe(true);
+    } finally {
+      router.dispose();
+    }
+  });
+  test("context links use the existing space and removed addresses do not resolve", async () => {
+    await english();
+    expect(knowledgePath("context", "id", "space/a")).toBe("/spaces/space%2Fa");
+    expect(knowledgePath("context", "id")).toBe("/search");
+    const router = createMemoryRouter(appRoutes, { initialEntries: ["/"] });
+    try {
+      await ready(router);
+      for (const path of [
+        "/knowledge/contexts/decision",
+        "/spaces/projects/contexts/decision",
+      ]) {
+        await router.navigate(path);
+        expect(router.state.matches.at(-1)?.route.id).toBe("not-found");
         expect(
-          router.state.matches.some((match) => match.route.id === "space"),
-        ).toBe(true);
-        expect(html).toContain("spaces-workbench");
-        expect(router.state.location.search).toBe("?knowledgePage=2");
-        expect(selected(html, "/spaces")).toBe(true);
-      } finally {
-        router.dispose();
+          renderToStaticMarkup(<AppLoading pathname={path} />),
+        ).not.toContain("knowledge-reader");
       }
+    } finally {
+      router.dispose();
     }
   });
   test("archive is a distinct space address and old content addresses are not retained", async () => {
@@ -147,12 +166,6 @@ describe("Application routes", () => {
       expect(router.state.location.state).toEqual({
         from: "/search?q=notes",
       });
-      await router.navigate("/knowledge/contexts/decision");
-      expect(router.state.matches.at(-1)?.route.id).toBe("context");
-      const context = renderToStaticMarkup(<RouterProvider router={router} />);
-      expect(context).toContain('href="/search"');
-      expect(context).toContain('class="knowledge-reader" aria-busy="true"');
-      expect(context).not.toContain("Recent knowledge needs a Web read API.");
     } finally {
       router.dispose();
     }
@@ -177,7 +190,7 @@ describe("Home collection states", () => {
         const html = renderToStaticMarkup(<RouterProvider router={router} />);
         expect(html).toContain('role="status">Loading');
         expect(html.match(/aria-busy="true"/g)).toHaveLength(2);
-        expect(html.match(/space-card-skeleton/g)).toHaveLength(4);
+        expect(html.match(/space-card-skeleton/g)).toHaveLength(3);
         expect(html).not.toContain("Create your first space");
         expect(html).not.toContain("Start with your first piece of knowledge.");
         expect(html).not.toContain(
@@ -277,7 +290,6 @@ describe("Sidebar navigation", () => {
         "/spaces",
         "/spaces/projects",
         "/knowledge/documents/notes",
-        "/knowledge/contexts/decision",
         "/settings",
       ]) {
         await router.navigate(
@@ -354,18 +366,13 @@ describe("Sidebar navigation", () => {
           "/spaces",
         ),
       ).toBe(true);
-      for (const path of [
-        "/knowledge/documents/notes",
-        "/knowledge/contexts/decision",
-      ]) {
-        await router.navigate(`${path}`);
-        expect(
-          selected(
-            renderToStaticMarkup(<RouterProvider router={router} />),
-            "/search",
-          ),
-        ).toBe(true);
-      }
+      await router.navigate("/knowledge/documents/notes");
+      expect(
+        selected(
+          renderToStaticMarkup(<RouterProvider router={router} />),
+          "/search",
+        ),
+      ).toBe(true);
       await router.navigate("/knowledge/documents/notes", {
         state: { from: "/spaces/personal", navigation: "spaces" },
       });
@@ -461,6 +468,20 @@ describe("Sidebar navigation", () => {
     }
   });
 
+  test("review routes reserve the queue and only show editor placeholders for a detail", () => {
+    for (const pathname of ["/reviews", "/reviews/issue"]) {
+      const html = renderToStaticMarkup(<AppLoading pathname={pathname} />);
+      expect(html).toContain("page reviews");
+      expect(html).toContain("review-rows-skeleton");
+      expect(html.includes("review-detail-skeleton")).toBe(
+        pathname !== "/reviews",
+      );
+      expect(html).not.toContain("review-empty-surface");
+      expect(html).toContain("review-columns");
+      expect(html).not.toContain("review-hint");
+    }
+  });
+
   test("startup skeleton provides navigation and page placeholders", () => {
     const html = renderToStaticMarkup(<AppLoading pathname="/" />);
     expect(html).toContain('class="rail"');
@@ -470,11 +491,12 @@ describe("Sidebar navigation", () => {
     expect(html).toContain('class="frame frame-home"');
     expect(html).toContain('class="page home"');
     expect(html).toContain('class="home-hero"');
+    expect(html).toContain('class="home-hero-art" aria-hidden="true"');
     expect(html).toContain('class="home-dashboard"');
     expect(html).toContain('class="home-guide-content"');
     expect(html).toContain("header-search-skeleton");
     expect(html).toContain('class="rail-status"');
-    expect(html.match(/space-card-skeleton/g)).toHaveLength(4);
+    expect(html.match(/space-card-skeleton/g)).toHaveLength(3);
     expect(html).not.toContain("<button");
   });
 
@@ -486,7 +508,6 @@ describe("Sidebar navigation", () => {
 
   test("direct knowledge startup shows a reading skeleton before translations initialize", () => {
     for (const pathname of [
-      "/knowledge/contexts/record",
       "/knowledge/documents/record",
       "/knowledge/documents/record/link",
     ]) {
@@ -500,7 +521,6 @@ describe("Sidebar navigation", () => {
 
   test("scoped reader startup preserves the space and drawer mode", () => {
     for (const pathname of [
-      "/spaces/project/contexts/record",
       "/spaces/project/documents/record",
       "/spaces/project/documents/record/link",
     ]) {

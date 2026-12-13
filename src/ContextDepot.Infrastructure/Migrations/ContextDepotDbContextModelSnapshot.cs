@@ -347,6 +347,18 @@ namespace ContextDepot.Infrastructure.Migrations
                         .HasColumnType("character varying(60)")
                         .HasColumnName("result_code");
 
+                    b.Property<string>("ReviewBasis")
+                        .HasColumnType("text")
+                        .HasColumnName("review_basis");
+
+                    b.Property<DateTimeOffset?>("ReviewCheckedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("review_checked_at");
+
+                    b.Property<DateTimeOffset?>("ReviewRetryAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("review_retry_at");
+
                     b.Property<Guid?>("SessionId")
                         .HasColumnType("uuid")
                         .HasColumnName("session_id");
@@ -378,6 +390,9 @@ namespace ContextDepot.Infrastructure.Migrations
                     b.HasIndex("WorkspaceId");
 
                     b.HasIndex("AccessKeyId", "LastProviderCallAt");
+
+                    b.HasIndex("ProcessedAt", "Id")
+                        .HasFilter("review_basis IS NOT NULL AND review_checked_at IS NULL");
 
                     b.HasIndex("Status", "NextAttemptAt")
                         .HasDatabaseName("ix_session_capture_pending");
@@ -1185,6 +1200,200 @@ namespace ContextDepot.Infrastructure.Migrations
                         });
                 });
 
+            modelBuilder.Entity("ContextDepot.Domain.Reviews.ReviewAction", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("ActedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("acted_at");
+
+                    b.Property<string>("Action")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("action");
+
+                    b.Property<string>("Actor")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("actor");
+
+                    b.Property<string>("CommandHash")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("command_hash");
+
+                    b.Property<Guid>("IssueId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("issue_id");
+
+                    b.Property<DateTimeOffset?>("RemindAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("remind_at");
+
+                    b.Property<Guid>("RequestId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("request_id");
+
+                    b.Property<Guid?>("ResultContextId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("result_context_id");
+
+                    b.Property<string>("ResultStatus")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("result_status");
+
+                    b.Property<int>("ResultVersion")
+                        .HasColumnType("integer")
+                        .HasColumnName("result_version");
+
+                    b.Property<Guid?>("TargetId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("target_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("IssueId", "ActedAt");
+
+                    b.HasIndex("IssueId", "RequestId")
+                        .IsUnique();
+
+                    b.ToTable("knowledge_review_actions", "public");
+                });
+
+            modelBuilder.Entity("ContextDepot.Domain.Reviews.ReviewIssue", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.PrimitiveCollection<int[]>("CandidateIndices")
+                        .HasColumnType("integer[]")
+                        .HasColumnName("candidate_indices");
+
+                    b.Property<DateTimeOffset?>("ClosedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("closed_at");
+
+                    b.Property<string>("ComparisonStatus")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("comparison_status");
+
+                    b.Property<string>("ConflictOrigin")
+                        .HasColumnType("text")
+                        .HasColumnName("conflict_origin");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<DateTimeOffset?>("EvidenceExpiresAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("evidence_expires_at");
+
+                    b.Property<string>("Fingerprint")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("fingerprint");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("kind");
+
+                    b.Property<string>("ObsoleteReason")
+                        .HasColumnType("text")
+                        .HasColumnName("obsolete_reason");
+
+                    b.Property<string>("Priority")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("priority");
+
+                    b.Property<DateTimeOffset?>("RemindAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("remind_at");
+
+                    b.Property<string>("Source")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("source");
+
+                    b.Property<Guid?>("SourceAccessKeyId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("source_access_key_id");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("status");
+
+                    b.Property<Guid?>("UserEventId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_event_id");
+
+                    b.Property<int>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("integer")
+                        .HasColumnName("version");
+
+                    b.Property<Guid>("WorkspaceId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("workspace_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("WorkspaceId", "Fingerprint")
+                        .IsUnique();
+
+                    b.HasIndex("WorkspaceId", "Status", "RemindAt", "Id");
+
+                    b.ToTable("knowledge_review_issues", "public");
+                });
+
+            modelBuilder.Entity("ContextDepot.Domain.Reviews.ReviewTarget", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("ContextId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("context_id");
+
+                    b.Property<Guid>("IssueId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("issue_id");
+
+                    b.Property<string>("SnapshotHash")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("snapshot_hash");
+
+                    b.Property<Guid>("WorkspaceId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("workspace_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ContextId", "WorkspaceId");
+
+                    b.HasIndex("IssueId", "ContextId")
+                        .IsUnique();
+
+                    b.HasIndex("IssueId", "WorkspaceId");
+
+                    b.HasIndex("WorkspaceId", "ContextId");
+
+                    b.ToTable("knowledge_review_targets", "public");
+                });
+
             modelBuilder.Entity("ContextDepot.Domain.Settings.ApplicationSetting", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1788,6 +1997,45 @@ namespace ContextDepot.Infrastructure.Migrations
                     b.Navigation("Provider");
                 });
 
+            modelBuilder.Entity("ContextDepot.Domain.Reviews.ReviewAction", b =>
+                {
+                    b.HasOne("ContextDepot.Domain.Reviews.ReviewIssue", null)
+                        .WithMany("Actions")
+                        .HasForeignKey("IssueId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("ContextDepot.Domain.Reviews.ReviewIssue", b =>
+                {
+                    b.HasOne("ContextDepot.Domain.Workspaces.Workspace", "Workspace")
+                        .WithMany()
+                        .HasForeignKey("WorkspaceId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Workspace");
+                });
+
+            modelBuilder.Entity("ContextDepot.Domain.Reviews.ReviewTarget", b =>
+                {
+                    b.HasOne("ContextDepot.Domain.Contexts.ContextItem", "Context")
+                        .WithMany()
+                        .HasForeignKey("ContextId", "WorkspaceId")
+                        .HasPrincipalKey("Id", "WorkspaceId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("ContextDepot.Domain.Reviews.ReviewIssue", null)
+                        .WithMany("Targets")
+                        .HasForeignKey("IssueId", "WorkspaceId")
+                        .HasPrincipalKey("Id", "WorkspaceId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Context");
+                });
+
             modelBuilder.Entity("ContextDepot.Domain.Setup.InstallationState", b =>
                 {
                     b.HasOne("ContextDepot.Domain.Workspaces.Workspace", null)
@@ -1862,6 +2110,13 @@ namespace ContextDepot.Infrastructure.Migrations
             modelBuilder.Entity("ContextDepot.Domain.Inferences.InferenceProvider", b =>
                 {
                     b.Navigation("Routes");
+                });
+
+            modelBuilder.Entity("ContextDepot.Domain.Reviews.ReviewIssue", b =>
+                {
+                    b.Navigation("Actions");
+
+                    b.Navigation("Targets");
                 });
 
             modelBuilder.Entity("ContextDepot.Domain.Workspaces.Workspace", b =>

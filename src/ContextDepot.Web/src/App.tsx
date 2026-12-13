@@ -132,7 +132,8 @@ export default function App() {
   const spaceRouteKey = matched?.params.spaceId
     ? `/spaces/${matched.params.spaceId}`
     : undefined;
-  const routeKey = spaceRouteKey ?? location.pathname;
+  const routeKey =
+    page === "reviews" ? "/reviews" : (spaceRouteKey ?? location.pathname);
   const navigation = useNavigation();
   const changingPage =
     navigation.state === "loading" &&
@@ -154,7 +155,11 @@ export default function App() {
     : page;
   useEffect(() => {
     // Activity owns its shareable query and validates it independently.
-    if (page !== "activity" && params.toString() !== rawParams.toString()) {
+    if (
+      page !== "activity" &&
+      page !== "reviews" &&
+      params.toString() !== rawParams.toString()
+    ) {
       setParams(params, {
         replace: true,
         state: location.state,
@@ -165,7 +170,7 @@ export default function App() {
   const activeLang: Lang = i18n.resolvedLanguage === "zh" ? "zh" : "en";
   useEffect(() => {
     document.documentElement.lang = activeLang === "zh" ? "zh-CN" : "en";
-    if (page !== "context" && page !== "document")
+    if (page !== "document")
       document.title = `ContextDepot · ${t(handle.title)}`;
   }, [activeLang, handle.title, page, t]);
   useEffect(() => {

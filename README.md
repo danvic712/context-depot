@@ -307,6 +307,12 @@ Use `session_capture_status` to check `processingStage` and, when available, `ca
 
 The CaptureQuality migration adds indexes and a revision trigger. Back up before upgrading and allow time for indexing. New turns can use an extra verification request and a batch embedding request within the existing budget. Finish outstanding v2 plans with a compatible server before downgrading.
 
+## Review knowledge
+
+Open **Knowledge review** from the home page, flag a record from search or its reader, or scan one workspace for likely duplicates and conflicts. Preview changes before confirming. Replacing a record keeps its previous version in history.
+
+Capture evidence is off by default. Only on a trusted management deployment, set `KnowledgeReview__AllowCaptureEvidence=true` and supply `KnowledgeReview__FingerprintKey` as a stable random secret of at least 32 characters in the server environment. Keep the secret outside source control. When capture evidence is enabled, the server will not start if the key is missing or shorter than 32 characters after trimming whitespace. Eligible new captures can then appear in the queue while their evidence is retained and the source key still has access. Manual reports and scans work without these settings.
+
 ## Background processing
 
 Run **one application instance**. Session capture, index repair, application settings refresh and inference refresh use Hangfire.InMemory in the same process, once per minute. A category skips overlapping invocations rather than running concurrently with itself. Capture throughput is bounded by the existing per-cycle limits; changes may take multiple minute cycles to reach all background tasks.
