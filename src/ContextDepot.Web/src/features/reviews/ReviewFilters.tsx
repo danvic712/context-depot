@@ -1,6 +1,11 @@
 import { useState, type ReactNode } from "react";
 import { Search, X } from "lucide-react";
-import { useNavigate, useSearchParams } from "react-router";
+import {
+  useLocation,
+  useParams,
+  useNavigate,
+  useSearchParams,
+} from "react-router";
 import { FilterPopover } from "@/components/content/FilterPopover";
 import { Button } from "@/components/ui/button";
 import { AppSelect } from "@/components/ui/AppSelect";
@@ -33,7 +38,9 @@ export function ReviewFilters({
   const t = useReviewText();
   const closed = status === "closed";
   const [params] = useSearchParams();
+  const { contextId } = useParams();
   const navigate = useNavigate();
+  const { state } = useLocation();
   const [q, setQ] = useState(params.get("q") ?? "");
   const [open, setOpen] = useState(false);
   const current = Object.fromEntries(
@@ -43,7 +50,9 @@ export function ReviewFilters({
   const active = extraKeys.filter((key) => params.has(key));
   function apply(changes: Record<string, string> = {}) {
     setOpen(false);
-    void navigate(reviewSearchPath(params, { q, ...changes }));
+    void navigate(reviewSearchPath(params, { q, ...changes }, contextId), {
+      state,
+    });
   }
   function select(key: string, label: string, values: string[]) {
     const value = params.get(key);
@@ -116,18 +125,20 @@ export function ReviewFilters({
           label: t(value),
         }))}
       />
-      <AppSelect
-        label={t("space")}
-        value={workspace || "all"}
-        onChange={(workspaceId) => apply({ workspaceId })}
-        options={[
-          { value: "all", label: t("space") },
-          ...(workspace && !spaces.some((x) => x.id === workspace)
-            ? [{ value: workspace, label: t("selectedSpace") }]
-            : []),
-          ...spaces.map((x) => ({ value: x.id, label: x.name })),
-        ]}
-      />
+      {(!contextId || workspace) && (
+        <AppSelect
+          label={t("space")}
+          value={workspace || "all"}
+          onChange={(workspaceId) => apply({ workspaceId })}
+          options={[
+            { value: "all", label: t("space") },
+            ...(workspace && !spaces.some((x) => x.id === workspace)
+              ? [{ value: workspace, label: t("selectedSpace") }]
+              : []),
+            ...spaces.map((x) => ({ value: x.id, label: x.name })),
+          ]}
+        />
+      )}{" "}
       {select("kind", "kind", kinds)}
       {select("source", "allSources", ["report", "scan", "capture"])}
       {select("priority", "priority", ["high", "normal"])}
@@ -185,18 +196,8 @@ export function ReviewFilters({
           </Field>
         ))}
       </FilterPopover>
-      {(active.length > 0 || params.has("contextId") || clear) && (
+      {(active.length > 0 || clear) && (
         <section className="review-actions review-applied">
-          {params.has("contextId") && (
-            <Button
-              variant="secondary"
-              size="sm"
-              onClick={() => apply({ contextId: "" })}
-            >
-              {t("linkedOnly")}
-              <X data-icon="inline-end" />
-            </Button>
-          )}
           {active.map((key) => (
             <Button
               key={key}

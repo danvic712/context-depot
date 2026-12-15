@@ -645,3 +645,26 @@ export function validateInferenceDraft(
     errors.push("apiKey");
   return errors;
 }
+
+/** Validate a queue snapshot without treating missing counts as zero. */
+export function parseProcessing(data: unknown) {
+  const row = object(data);
+  const asOf = date(row.asOf);
+  if (!boolean(row.enabled)) return { asOf, enabled: false as const };
+  return {
+    asOf,
+    enabled: true as const,
+    queued: number(row.queued),
+    processing: number(row.processing),
+    deferred: number(row.deferred),
+  };
+}
+
+/** Read aggregate counts only on demand. */
+export function getProcessing(signal: AbortSignal) {
+  return httpRequest({
+    url: "/settings/agent-sessions/processing",
+    signal,
+    parse: parseProcessing,
+  });
+}

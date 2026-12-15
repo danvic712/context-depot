@@ -1,4 +1,6 @@
+import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { useKnowledgeReading } from "@/features/knowledge/knowledge-reading-context";
+import { reviewIssuePath } from "./review-filters";
 import { Difference } from "./Difference";
 import { useEffect, useRef, useState } from "react";
 import { Link, useLocation } from "react-router";
@@ -6,6 +8,7 @@ import { useTranslation } from "react-i18next";
 import {
   Clock,
   Ellipsis,
+  Expand,
   ArrowRight,
   Pencil,
   CircleAlert,
@@ -14,7 +17,7 @@ import {
 } from "lucide-react";
 import { Separator } from "@/components/ui/separator";
 import { Field, FieldLabel, FieldError } from "@/components/ui/field";
-import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -66,6 +69,7 @@ type Props = {
   workspace: (id: string) => string | undefined;
   refresh: () => void;
   next?: string;
+  queue?: string;
   standalone: boolean;
 };
 /** Keep sensitive state scoped to the selected issue. Renew while visible and discard late replies. */
@@ -74,14 +78,19 @@ export function ReviewEditor({
   workspace,
   refresh,
   next,
+  queue,
   standalone,
 }: Props) {
   const t = useReviewText();
-  const { search } = useLocation();
+  const { state } = useLocation();
   const invalidate = useKnowledgeReading()?.invalidate;
   const [target, choose] = useState<string>();
   const [epoch, reload] = useState(0);
   const [detail, set] = useState<ReviewDetail>();
+  const [selecting, setSelecting] = useState(false);
+  const accessDeadline = useRef<number | undefined>(undefined);
+  const editor = useRef<HTMLElement>(null);
+  const [reservedHeight, reserve] = useState<number>();
   const [error, fail] = useState("");
   const [result, finish] = useState<ReviewResult>();
   const [pending, confirm] = useState<Pending>();
@@ -96,9 +105,8 @@ export function ReviewEditor({
   const [mode, change] = useState<"correct" | "supplement">("correct");
   const { t: common } = useTranslation();
   const unresolved = useRef<string | null>(null);
-  function clear(keepDraft = false) {
+  function resetDecision(keepDraft = false) {
     work.current?.abort();
-    set(undefined);
     confirm(undefined);
     start(false);
     if (!keepDraft) {
@@ -108,6 +116,12 @@ export function ReviewEditor({
     check(false);
     agree(false);
     finish(undefined);
+  }
+  function clear(keepDraft = false) {
+    accessDeadline.current = undefined;
+    set(undefined);
+    setSelecting(false);
+    resetDecision(keepDraft);
   }
   useEffect(() => {
     let timer: number | undefined, deadline: number | undefined;
@@ -155,6 +169,7 @@ export function ReviewEditor({
           return;
         }
         clearTimeout(deadline);
+        const expires = d.accessValidUntil ? Date.now() + ttl : undefined;
         if (d.accessValidUntil)
           deadline = window.setTimeout(() => {
             hide();
@@ -198,7 +213,10 @@ export function ReviewEditor({
           } else if (!work.current || work.current.signal.aborted)
             fail("unknownReceipt");
         }
+        accessDeadline.current = expires;
         previous = d;
+        reserve(undefined);
+        setSelecting(false);
         set(d);
         timer = window.setTimeout(load, d.accessValidUntil ? 15000 : 30000);
       } catch (e) {
@@ -210,12 +228,26 @@ export function ReviewEditor({
       }
     }
     function blur() {
+      // Keep only the geometry while sensitive content and pending writes are cleared.
+      const height = editor.current?.getBoundingClientRect().height;
+      if (height) reserve(height);
       hide(true);
     }
     function refocus() {
-      hide(true);
+      blur();
+      if (document.hidden) return;
       fail("");
       void load();
+    }
+    // Switching records must never renew the previous evidence lease.
+    if (accessDeadline.current !== undefined) {
+      const remaining = accessDeadline.current - Date.now();
+      if (remaining <= 0) hide();
+      else
+        deadline = window.setTimeout(() => {
+          hide();
+          fail("unavailable");
+        }, remaining);
     }
     void load();
     window.addEventListener("blur", blur);
@@ -246,14 +278,23 @@ export function ReviewEditor({
   }, [pending]);
 
   function select(value?: string) {
-    clear();
+    if (busy) return;
+    resetDecision();
+    setSelecting(true);
     choose(value);
     fail("");
     reload((n) => n + 1);
   }
   if (!detail)
     return (
-      <section className="review-loading">
+      <section
+        className="review-loading"
+        style={
+          !error && reservedHeight
+            ? { height: reservedHeight, overflow: "hidden" }
+            : undefined
+        }
+      >
         {error ? (
           <section role="alert" className="review-state">
             <CircleAlert size={28} />
@@ -287,12 +328,18 @@ export function ReviewEditor({
     targets.find((x) => x.id === target) ??
     (!requiresTargetConfirmation ? targets[0] : undefined);
   const closed = !["open", "snoozed"].includes(issue.status);
+  const choosing =
+    !closed && !result && requiresTargetConfirmation && targets.length > 0;
+  const duplicate =
+    choosing && issue.kind === "duplicate" && targets.length > 1;
+  const recordName = (x: ReviewRecord) =>
+    x.title || x.key || x.content.slice(0, 60);
   const text =
     drafts[mode] ?? (mode === "correct" ? (item?.content ?? "") : "");
   const unchanged = item && sameReviewContent(item.content, text);
   const option = (name: string) => allowedActions.find((a) => a.name === name);
   async function execute(action: string, submit?: Pending, days?: number) {
-    if (!detail || busy) return;
+    if (!detail || busy || selecting) return;
     const writing = writesKnowledge(action);
     const cmd: ReviewCommand = {
       version: issue.version,
@@ -371,7 +418,11 @@ export function ReviewEditor({
     return (
       <Button
         key={name}
-        variant={name === mode || name === "adopt" ? "default" : "outline"}
+        variant={
+          name === mode || name === "adopt" || name === "archive"
+            ? "default"
+            : "outline"
+        }
         size="sm"
         disabled={disabled}
         title={
@@ -390,7 +441,11 @@ export function ReviewEditor({
               ? "previewSupplement"
               : name === "adopt"
                 ? "previewAdopt"
-                : name,
+                : name === "archive"
+                  ? "previewArchive"
+                  : name === "keep" && duplicate
+                    ? "keepAll"
+                    : name,
         )}
         {(name === mode || name === "adopt") && (
           <ArrowRight data-icon="inline-end" />
@@ -417,9 +472,20 @@ export function ReviewEditor({
       ? new Date(x.validFrom).toLocaleString() + " – " + until
       : until;
   }
+  const detailLink = queue && (
+    <Button asChild variant="ghost" className="review-expand-link">
+      <Link
+        to={reviewIssuePath(id)}
+        state={{ queue, searchReturn: state?.searchReturn }}
+      >
+        <Expand />
+        {t("issueDetail")}
+      </Link>
+    </Button>
+  );
   const p = pending?.preview;
   return (
-    <section className="review-editor">
+    <section ref={editor} className="review-editor">
       {standalone && (
         <header className="review-heading">
           <section className="review-actions">
@@ -462,98 +528,168 @@ export function ReviewEditor({
             <TargetSearch workspace={path} onSelect={select} />
           </>
         )}
-      <section className="review-compare">
-        {targets.map((x) => (
-          <article
-            key={x.id}
-            data-chosen={requiresTargetConfirmation && item?.id === x.id}
-          >
-            <header className="review-record-title">
-              <h3>
-                {t("current")} · {t(x.kind)}
-              </h3>
-              {record(x.id, "original")}
-            </header>
-            <small>
-              <code>{x.key}</code> {x.title !== issue.displayTitle && x.title}
-            </small>
-            <p>
-              <Difference
-                text={x.content}
-                other={
-                  targets.length === 1 &&
-                  evidence.candidates.length === 1 &&
-                  evidence.candidates[0]?.kind !== "saved"
-                    ? evidence.candidates[0]?.summary
-                    : targets.length === 2
-                      ? targets.find((y) => y.id !== x.id)?.content
-                      : undefined
-                }
-              />
-            </p>
-            <footer className="review-actions review-facts">
+      {!closed &&
+        !result &&
+        issue.source === "capture" &&
+        evidence.state === "available" &&
+        evidence.candidates.length > 0 && (
+          <Alert variant="soft-warning" role="status">
+            <CircleAlert aria-hidden="true" />
+            {detail.timeoutChange && (
+              <AlertTitle>{detail.timeoutChange}</AlertTitle>
+            )}
+            <AlertDescription>{t("captureNotApplied")}</AlertDescription>
+          </Alert>
+        )}
+      {choosing && (
+        <header className="review-choice-heading">
+          <h3>{t("pickRecord")}</h3>
+          {detailLink}
+          <p>{t(duplicate ? "duplicateHint" : "pickHint")}</p>
+        </header>
+      )}
+      {!choosing && !targets.length && detailLink}
+      <RadioGroup
+        asChild
+        value={target ?? ""}
+        disabled={busy}
+        onValueChange={select}
+        aria-label={choosing ? t("pickRecord") : undefined}
+      >
+        <section
+          className="review-compare"
+          data-choosing={choosing}
+          role={choosing ? "radiogroup" : "group"}
+        >
+          {targets.map((x) => (
+            <article
+              key={x.id}
+              data-chosen={choosing && item?.id === x.id}
+              data-option={choosing}
+            >
+              <header className="review-record-title">
+                {choosing ? (
+                  <Field
+                    orientation="horizontal"
+                    className="review-choice"
+                    data-disabled={busy || !x.retrievalEligible}
+                  >
+                    <RadioGroupItem
+                      className="border-current text-muted-foreground data-[state=checked]:text-primary"
+                      id={id + "-target-" + x.id}
+                      value={x.id}
+                      disabled={busy || !x.retrievalEligible}
+                    />
+                    <FieldLabel htmlFor={id + "-target-" + x.id}>
+                      <strong>{recordName(x)}</strong>
+                    </FieldLabel>
+                  </Field>
+                ) : (
+                  <h3>
+                    {t("current")} · {t(x.kind)}
+                  </h3>
+                )}
+                {record(x.id, "original")}
+                {!choosing && x === targets[0] && detailLink}
+              </header>
               <small>
-                {t("match")} ·{" "}
-                {t(
-                  x.matchReason === "capture"
-                    ? "verifiedTarget"
-                    : x.matchReason,
+                {choosing ? (
+                  <>
+                    {t(x.kind)} {x.title && x.key && <code> · {x.key}</code>}
+                  </>
+                ) : (
+                  <>
+                    <code>{x.key}</code>{" "}
+                    {x.title !== issue.displayTitle && x.title}
+                  </>
                 )}
               </small>
-              <small>
-                {validity(x)} ·{" "}
-                {t(x.retrievalEligible ? "available" : "ineligible")}
-              </small>
-            </footer>
-            {!closed && requiresTargetConfirmation && (
-              <Button
-                variant={target === x.id ? "default" : "outline"}
-                size="sm"
-                onClick={() => select(x.id)}
-              >
-                {t(target === x.id ? "selected" : "choose")}
-              </Button>
-            )}
-            {detail.obsoleteReason === "evidenceExpired" &&
-              x.retrievalEligible && (
-                <Report id={x.id} workspace={path} independent />
+              <p>
+                <Difference
+                  text={x.content}
+                  other={
+                    targets.length === 1 &&
+                    evidence.candidates.length === 1 &&
+                    evidence.candidates[0]?.kind !== "saved"
+                      ? evidence.candidates[0]?.summary
+                      : targets.length === 2
+                        ? targets.find((y) => y.id !== x.id)?.content
+                        : undefined
+                  }
+                />
+              </p>
+              <footer className="review-actions review-facts">
+                <small>
+                  {t("match")} ·{" "}
+                  {t(
+                    x.matchReason === "capture"
+                      ? "verifiedTarget"
+                      : x.matchReason,
+                  )}
+                </small>
+                <small>
+                  {validity(x)} ·{" "}
+                  {t(x.retrievalEligible ? "available" : "ineligible")}
+                </small>
+              </footer>
+              {choosing && (
+                <small className="review-choice-state">
+                  {target === x.id ? (
+                    <>
+                      <CheckCircle size={15} />
+                      {t("chosenRecord")}
+                    </>
+                  ) : !x.retrievalEligible ? (
+                    t("ineligible")
+                  ) : duplicate && item ? (
+                    t("notAffected")
+                  ) : (
+                    t("chooseRecord")
+                  )}
+                </small>
               )}
-          </article>
-        ))}
-        {evidence.candidates.map((x, i) => (
-          <article key={i} className="review-evidence">
-            {x.kind !== "saved" && (
-              <>
-                <h3>
-                  {evidence.candidates.length === 1
-                    ? t("evidenceTitle")
-                    : t("candidate") + " " + (i + 1)}
-                </h3>
-                {x.key !== item?.key && <small>{x.key}</small>}
-                <p>
-                  <Difference text={x.summary} other={item?.content} />
-                </p>
-              </>
-            )}
-            {x.fragments.length > 0 && x.kind === "saved" && (
-              <small>{t("quote")}</small>
-            )}
-            {x.kind === "saved" && record(x.key, "original")}
-            {x.fragments.map((s, j) => (
-              <blockquote key={j}>
-                {x.kind !== "saved" && <>{t("quote")} · </>}
-                {s}
-              </blockquote>
-            ))}
-            {i === 0 && evidence.expiresAt && (
-              <small className="urgent review-expiry">
-                <Clock size={14} />
-                {t("expires")} · {new Date(evidence.expiresAt).toLocaleString()}
-              </small>
-            )}
-          </article>
-        ))}
-      </section>
+              {detail.obsoleteReason === "evidenceExpired" &&
+                x.retrievalEligible && (
+                  <Report id={x.id} workspace={path} independent />
+                )}
+            </article>
+          ))}
+          {evidence.candidates.map((x, i) => (
+            <article key={i} className="review-evidence">
+              {x.kind !== "saved" && (
+                <>
+                  <h3>
+                    {evidence.candidates.length === 1
+                      ? t("evidenceTitle")
+                      : t("candidate") + " " + (i + 1)}
+                  </h3>
+                  {x.key !== item?.key && <small>{x.key}</small>}
+                  <p>
+                    <Difference text={x.summary} other={item?.content} />
+                  </p>
+                </>
+              )}
+              {x.fragments.length > 0 && x.kind === "saved" && (
+                <small>{t("quote")}</small>
+              )}
+              {x.kind === "saved" && record(x.key, "original")}
+              {x.fragments.map((s, j) => (
+                <blockquote key={j}>
+                  {x.kind !== "saved" && <>{t("quote")} · </>}
+                  {s}
+                </blockquote>
+              ))}
+              {i === 0 && evidence.expiresAt && (
+                <small className="urgent review-expiry">
+                  <Clock size={14} />
+                  {t("expires")} ·{" "}
+                  {new Date(evidence.expiresAt).toLocaleString()}
+                </small>
+              )}
+            </article>
+          ))}
+        </section>
+      </RadioGroup>
       {(detail.conflictOrigin || (issue.source === "capture" && !closed)) && (
         <small>
           {[
@@ -582,17 +718,28 @@ export function ReviewEditor({
       {!closed && !result && (
         <>
           <Separator />
-          {requiresTargetConfirmation && item && (
-            <label>
+          {choosing && (
+            <Field
+              orientation="horizontal"
+              data-disabled={selecting || !item || busy}
+              className="review-verification"
+              aria-busy={selecting}
+            >
               <Checkbox
+                id={id + "-verify"}
+                disabled={selecting || !item || busy}
                 checked={checked}
                 onCheckedChange={(v) => {
                   invalidatePreview();
                   check(v === true);
                 }}
               />
-              {t("verify")}
-            </label>
+              <FieldLabel htmlFor={id + "-verify"}>
+                {item
+                  ? t("verifyRecord", { record: recordName(item) })
+                  : t("verify")}
+              </FieldLabel>
+            </Field>
           )}
           {editing && (
             <Field
@@ -658,7 +805,12 @@ export function ReviewEditor({
               )}
             </Field>
           )}
-          <footer className="review-actions review-footer">
+          {/* Lock interactions during target verification without dimming every action. */}
+          <footer
+            className="review-actions review-footer"
+            inert={selecting}
+            aria-busy={selecting}
+          >
             <section className="review-actions">
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
@@ -697,31 +849,35 @@ export function ReviewEditor({
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="start">
                   <DropdownMenuGroup>
-                    {["dismiss", "archive"].map((name) => (
-                      <DropdownMenuItem
-                        key={name}
-                        disabled={
-                          !option(name)?.enabled ||
-                          (name === "archive" &&
-                            (!item || (requiresTargetConfirmation && !checked)))
-                        }
-                        onSelect={() => void execute(name)}
-                      >
-                        {t(name)}
-                      </DropdownMenuItem>
-                    ))}
+                    {(duplicate ? ["dismiss"] : ["dismiss", "archive"]).map(
+                      (name) => (
+                        <DropdownMenuItem
+                          key={name}
+                          disabled={
+                            !option(name)?.enabled ||
+                            (name === "archive" &&
+                              (!item ||
+                                (requiresTargetConfirmation && !checked)))
+                          }
+                          onSelect={() => void execute(name)}
+                        >
+                          {t(name)}
+                        </DropdownMenuItem>
+                      ),
+                    )}
                   </DropdownMenuGroup>
                 </DropdownMenuContent>
               </DropdownMenu>
             </section>
             <section className="review-actions">
               {action("keep")}
+              {duplicate && action("archive")}
               <Button
                 size="sm"
                 variant={
                   editing
                     ? "ghost"
-                    : option("adopt")?.enabled
+                    : duplicate || option("adopt")?.enabled
                       ? "outline"
                       : "default"
                 }
@@ -761,7 +917,9 @@ export function ReviewEditor({
       )}
       {(closed || result) && next && (
         <Button asChild>
-          <Link to={"/reviews/" + next + search}>{t("next")}</Link>
+          <Link state={{ ...state, queue }} to={reviewIssuePath(next)}>
+            {t("next")}
+          </Link>
         </Button>
       )}
       {pending && p && (
@@ -781,8 +939,15 @@ export function ReviewEditor({
             </AlertDialogTitle>
             <AlertDialogDescription>
               {issue.workspaceName} ·{" "}
-              {item?.key || item?.title || issue.displayTitle}{" "}
-              {item && t(item.kind)} {item && validity(item)}
+              {pending.command.targetId && item ? (
+                <>
+                  {recordName(item)}{" "}
+                  {item.title && item.key && <code> · {item.key}</code>} ·{" "}
+                  {t(item.kind)} {validity(item)}
+                </>
+              ) : (
+                t(duplicate ? "allRecords" : "title")
+              )}
             </AlertDialogDescription>
             {p.before && (
               <p>

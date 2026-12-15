@@ -74,6 +74,7 @@ export function KnowledgeReaderView({
         !resource.pending &&
         resource.data?.type === "context" && (
           <Report
+            recordTitle={resource.data.title}
             key={resource.data.id}
             id={resource.data.id}
             workspace={resource.data.workspace}

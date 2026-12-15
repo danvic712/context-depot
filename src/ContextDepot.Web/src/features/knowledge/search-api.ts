@@ -12,7 +12,36 @@ import type {
 import { httpRequest } from "@/lib/http-client";
 import { parseKnowledge } from "./knowledge-summary";
 
+const kinds = [
+  "key",
+  "title",
+  "document_path",
+  "content",
+  "environment",
+  "semantic",
+] as const;
+type ReasonKind = (typeof kinds)[number];
+/** Ignore unknown signals and never display free-form explanations from the service. */
+function reasons(value: unknown) {
+  if (!Array.isArray(value)) return undefined;
+  return value
+    .flatMap((item: unknown) => {
+      if (!item || typeof item !== "object" || !("kind" in item)) return [];
+      const kind = kinds.find((k) => k === item.kind);
+      if (!kind) return [];
+      const text =
+        "text" in item &&
+        typeof item.text === "string" &&
+        item.text.length <= 32
+          ? item.text
+          : undefined;
+      return [{ kind, text }];
+    })
+    .slice(0, 2);
+}
 export interface SearchHit {
+  contentHash?: string;
+  matchReasons?: { kind: ReasonKind; text?: string }[];
   id: string;
   type: KnowledgeType;
   title: string;
@@ -54,7 +83,13 @@ export function parseSearch(data: unknown): SearchResponse {
       title: text(item.title),
       workspace: text(item.workspace),
       excerpt: text(item.excerpt),
+      ...(item.contentHash == null
+        ? {}
+        : { contentHash: text(item.contentHash) }),
       kind: text(item.kind),
+      ...(item.matchReasons
+        ? { matchReasons: reasons(item.matchReasons) }
+        : {}),
     };
   });
   // A document can match several chunks. Keep one result per resource, preserving relevance order.
@@ -80,6 +115,9 @@ export function parsePreview(data: unknown): KnowledgePreview {
     title: text(item.title),
     workspace: text(item.workspace),
     content: text(item.content),
+    ...(item.contentHash == null
+      ? {}
+      : { contentHash: text(item.contentHash) }),
     workspaceName:
       item.workspaceName == null ? undefined : text(item.workspaceName),
     updatedAt,

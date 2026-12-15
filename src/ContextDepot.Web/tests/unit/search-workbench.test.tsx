@@ -265,6 +265,46 @@ describe("Search workbench", () => {
     expect(html).toContain('title="Linux 运维"');
     expect(html).not.toContain('title="ops/linux"');
   });
+  test("matching explanations are limited to the displayed version", () => {
+    const hit: SearchHit = {
+      ...hits[0]!,
+      type: "context",
+      excerpt: "Unique phrase",
+      matchReasons: [{ kind: "content", text: "Unique phrase" }],
+    };
+    const render = (content: string, contentHash?: string) =>
+      renderToStaticMarkup(
+        <MemoryRouter>
+          <SearchPreview
+            item={hit}
+            resource={{
+              data: {
+                ...hit,
+                content,
+                contentHash,
+                updatedAt: "2026-12-14T00:00:00Z",
+              },
+              pending: false,
+            }}
+            onBack={() => {}}
+            onRetry={() => {}}
+            paneRef={createRef<HTMLElement>()}
+          />
+        </MemoryRouter>,
+      );
+    expect(render("Unique phrase")).toContain("memory-reasons");
+    expect(render("Unique phrase added restriction")).not.toContain(
+      "memory-reasons",
+    );
+    expect(render("Changed")).not.toContain("memory-reasons");
+    hit.type = "document";
+    hit.contentHash = "indexed";
+    expect(render("Unique phrase ...", "indexed")).toContain("memory-reasons");
+    expect(render("Unique phrase ...", "changed")).not.toContain(
+      "memory-reasons",
+    );
+    expect(render("Unique phrase ...")).not.toContain("memory-reasons");
+  });
   test("the preview offers only copy and its matching workspace link outside the body", () => {
     const detail = {
       ...hits[0]!,

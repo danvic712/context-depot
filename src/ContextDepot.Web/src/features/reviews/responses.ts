@@ -60,6 +60,9 @@ export function parseReviewDetail(value: unknown): ReviewDetail {
   const x = responseRecord(value);
   return {
     issue: parseReviewRow(x.issue),
+    ...(x.timeoutChange == null
+      ? {}
+      : { timeoutChange: responseText(x.timeoutChange) }),
     reason: responseText(x.reason),
     targets: list(x.targets, parseReviewRecord),
     evidence: parseReviewEvidence(x.evidence),

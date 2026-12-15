@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import {
   reviewFilters,
+  reviewIssuePath,
   reviewSearchPath,
 } from "../../src/features/reviews/review-filters";
 
@@ -30,4 +31,15 @@ test("leaving closed history discards expired but retains literal keywords", () 
   expect(
     reviewSearchPath(params, { q: "", expiry: "all", status: "closed" }),
   ).toBe("/reviews?status=closed");
+});
+
+test("context filters remain scoped, issue URLs do not inherit the queue query", () => {
+  const filters = new URLSearchParams("contextId=stale&q=orders");
+  expect(reviewSearchPath(filters, { priority: "high" }, "record")).toBe(
+    "/reviews/context/record?q=orders&priority=high",
+  );
+  expect(reviewSearchPath(filters, { q: "" }, "record")).toBe(
+    "/reviews/context/record",
+  );
+  expect(reviewIssuePath("issue")).toBe("/reviews/issues/issue");
 });

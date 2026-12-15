@@ -11,6 +11,7 @@ export const contextKinds = [
 export type ContextKind = (typeof contextKinds)[number];
 
 export interface KnowledgePreview {
+  contentHash?: string;
   id: string;
   type: KnowledgeType;
   title: string;

@@ -1679,3 +1679,39 @@
   min-height: 1.75rem;
   flex: none;
 }
+
+.capture-processing {
+  border-block-start: 1px solid var(--border);
+  padding-block: 20px;
+}
+.capture-processing > section {
+  min-height: 15rem;
+}
+.capture-processing header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.capture-processing h3 {
+  margin-inline-end: auto;
+}
+.capture-processing p,
+.capture-processing time {
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+.capture-processing dl {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  font-variant-numeric: tabular-nums;
+}
+.capture-processing dt,
+.capture-processing dd {
+  padding-block: 12px;
+  border-bottom: 1px solid var(--border);
+  margin: 0;
+}
+.capture-processing dd {
+  font-weight: 600;
+}

@@ -55,9 +55,13 @@ export const appRoutes: RouteObject[] = [
           import("./pages/home/Home").then(({ Home }) => ({ Component: Home })),
         ),
       },
-      {
-        path: "reviews/:id?",
-        id: "reviews",
+      ...[
+        ["reviews", "reviews"],
+        ["reviews/context/:contextId", "context-reviews"],
+        ["reviews/issues/:issueId", "review-issue"],
+      ].map(([path, id]): PageRoute => ({
+        path,
+        id,
         ErrorBoundary: PageRouteError,
         handle: {
           page: "reviews",
@@ -69,7 +73,7 @@ export const appRoutes: RouteObject[] = [
             Component: Reviews,
           })),
         ),
-      },
+      })),
       {
         path: "search",
         id: "search",
