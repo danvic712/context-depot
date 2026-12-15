@@ -4,4 +4,5 @@ public sealed record BootstrapQuery(
     IReadOnlySet<Guid>? WorkspaceIds,
     DateTimeOffset Now,
     int CandidateLimit = 5_000,
-    string Query = "");
+    string Query = "",
+    Retrieval.RequestTimeout? Target = null);

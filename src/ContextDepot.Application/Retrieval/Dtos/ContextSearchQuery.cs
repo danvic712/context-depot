@@ -7,4 +7,5 @@ public sealed record ContextSearchQuery(
     IReadOnlyList<ContextKind>? Kinds,
     string Query,
     DateTimeOffset Now,
-    int CandidateLimit);
+    int CandidateLimit,
+    RequestTimeout? Target = null);

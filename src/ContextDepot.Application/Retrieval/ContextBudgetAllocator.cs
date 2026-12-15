@@ -19,7 +19,7 @@ public sealed class ContextBudgetAllocator
         IReadOnlyList<DocumentExcerptModel> documents,
         int maxTokens,
         IReadOnlyDictionary<Guid, double>? contextScores,
-        IReadOnlyDictionary<Guid, double>? documentScores)
+        IReadOnlyDictionary<Guid, double>? documentScores, RequestTimeout? target = null)
     {
         ArgumentNullException.ThrowIfNull(contexts);
         ArgumentNullException.ThrowIfNull(documents);
@@ -31,6 +31,7 @@ public sealed class ContextBudgetAllocator
         var selectedContexts = new List<ContextModel>();
         var selectedDocuments = new List<DocumentExcerptModel>();
         var usedTokens = 0;
+        var blocked = new HashSet<Guid>();
 
         var candidates = new List<(
             bool IsContext,
@@ -66,6 +67,13 @@ public sealed class ContextBudgetAllocator
                     candidate.Document!.Path,
                     candidate.Document.HeadingPath,
                     candidate.Document.Content);
+            if (candidate.Context is { } item && target != null && RequestTimeout.Parse(item.Content) is { } timeout &&
+                timeout.Subject == target.Subject)
+            {
+                if (timeout.Environment == target.Environment && usedTokens + cost > maxTokens)
+                    blocked.Add(item.WorkspaceId);
+                if (timeout.Environment != target.Environment && blocked.Contains(item.WorkspaceId)) continue;
+            }
             if (usedTokens + cost > maxTokens)
             {
                 continue;

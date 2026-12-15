@@ -237,7 +237,7 @@ When upgrading, update the server and database. Existing `session_capture` rules
 
 Restart Codex to load the configuration, then open a new chat. For project hooks, open the chat in that trusted project. Use `/mcp` to confirm that ContextDepot is connected and exposes `session_capture`. Review and trust both rules in **Settings → Hooks** in the desktop app or `/hooks` in the CLI.
 
-State a clear decision you want to keep and include the project name. To test child space creation, also name an existing parent space. After the turn ends, search for the decision in the destination space in ContextDepot. Processing runs once per minute and can take several cycles.
+State a clear decision you want to keep and include the project name. To test child space creation, also name an existing parent space. After the turn ends, search for the decision in the destination space in ContextDepot. Newly paired turns wake the background processor. A scheduled scan runs every minute to recover missed work. Check Settings → Session Memory for counts of paired turns still waiting or processing.
 
 If you have a `receiptId` or `turnReceiptId` from the MCP result's structured content, query `session_capture_status` with one of them. `accepted` means queued. `saved` means the memory was saved. Use `context_get` with the returned Context ID to inspect the space, summary, and supporting user quote.
 
@@ -319,9 +319,9 @@ No manual fingerprint key configuration is required. The database migration defa
 
 ## Background processing
 
-Run **one application instance**. Session capture, index repair, application settings refresh and inference refresh use Hangfire.InMemory in the same process, once per minute. A category skips overlapping invocations rather than running concurrently with itself. Capture throughput is bounded by the existing per-cycle limits; changes may take multiple minute cycles to reach all background tasks.
+Run **one application instance**. Session capture recovery, knowledge review, index repair, application settings refresh and inference refresh use Hangfire.InMemory in the same process, once per minute. A category skips overlapping invocations rather than running concurrently with itself. Capture throughput is bounded by the existing per-cycle limits; changes may take multiple minute cycles to reach all background tasks.
 
-Hangfire definitions, queued jobs and execution history are held only in memory. Restarting clears them and registers the four schedules again; the next cycle scans the existing business queues in PostgreSQL. Interrupted business work may wait for its lease to expire. Missed minutes are not replayed. PostgreSQL remains required for business data, but no Hangfire schema or additional database permissions are needed. There is no Hangfire Dashboard.
+Hangfire definitions, queued jobs and execution history are held only in memory. Restarting clears them and registers the schedules again; the next cycle scans the existing business queues in PostgreSQL. Interrupted business work may wait for its lease to expire. Missed minutes are not replayed. PostgreSQL remains required for business data, but no Hangfire schema or additional database permissions are needed. There is no Hangfire Dashboard.
 
 When upgrading, stop the old application process before starting the new one. The startup migration deletes the obsolete `IndexRepair:PollIntervalSeconds` database setting. The application ignores `ContextDepot:IndexRepair:PollIntervalSeconds` in JSON and `ContextDepot__IndexRepair__PollIntervalSeconds` in the environment; neither affects scheduling or needs to be removed before startup. The old `AgentSessions:PollIntervalSeconds` / `AgentSessions__PollIntervalSeconds` settings are also ignored. These obsolete entries can be removed from deployment configuration. Other index setting names remain strictly checked, and batch, timeout and business retry limits remain unchanged.
 

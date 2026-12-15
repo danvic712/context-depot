@@ -43,7 +43,7 @@ public sealed class ContextQueryRepository(
         }
 
         var candidates = await contexts
-            .OrderForQuery(query.Query, workspacePaths)
+            .OrderForQuery(query.Query, query.Target)
             .Take(query.CandidateLimit)
             .Select(context => new BootstrapContextCandidate(
                 context.Id,
@@ -90,7 +90,7 @@ public sealed class ContextQueryRepository(
         }
 
         var candidates = await documents
-            .OrderForQuery(query.Query, workspacePaths)
+            .OrderForQuery(query.Query)
             .Take(query.CandidateLimit)
             .Select(chunk => new BootstrapDocumentChunkCandidate(
                 chunk.Id,

@@ -17,9 +17,10 @@ public sealed partial class RetrievalDeduplicator
 
         var retained = new List<RankedContextCandidate>();
         var tokens = new Dictionary<Guid, IReadOnlySet<string>>();
+        var durations = new Dictionary<Guid, RequestTimeout?>();
         foreach (var candidate in OrderContexts(rankedCandidates))
         {
-            if (retained.Any(existing => ShouldSuppressContext(existing, candidate, options, tokens)))
+            if (retained.Any(existing => ShouldSuppressContext(existing, candidate, options, tokens, durations)))
             {
                 continue;
             }
@@ -56,15 +57,21 @@ public sealed partial class RetrievalDeduplicator
         RankedContextCandidate retained,
         RankedContextCandidate candidate,
         SemanticRetrievalOptions options,
-        Dictionary<Guid, IReadOnlySet<string>> tokens)
+        Dictionary<Guid, IReadOnlySet<string>> tokens,
+        Dictionary<Guid, RequestTimeout?> durations)
     {
+        RequestTimeout? Duration(BootstrapContextCandidate value) =>
+            durations.TryGetValue(value.Id, out var parsed) ? parsed :
+                durations[value.Id] = RequestTimeout.Parse(value.Content);
+
         var retainedContext = retained.Context;
         var context = candidate.Context;
         if (retainedContext.WorkspaceId != context.WorkspaceId ||
             retainedContext.Kind != context.Kind ||
             retainedContext.Kind == ContextKind.Event ||
             !string.IsNullOrWhiteSpace(retainedContext.Key) ||
-            !string.IsNullOrWhiteSpace(context.Key))
+            !string.IsNullOrWhiteSpace(context.Key) ||
+            Duration(context) != Duration(retainedContext))
         {
             return false;
         }

@@ -96,6 +96,9 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<ContextDepotStartupInitializer>();
         services.AddSingleton<IndexRepairCycleRunner>();
         services.AddSingleton<SessionCaptureCycleRunner>();
+        services.AddSingleton<CaptureWakeup>();
+        services.AddSingleton<ICaptureWakeup>(sp => sp.GetRequiredService<CaptureWakeup>());
+        services.AddHostedService(sp => sp.GetRequiredService<CaptureWakeup>());
         services.AddSingleton<ISessionContentProtector,
             SessionContentProtector>();
         services.AddScoped<ISessionRepository, SessionRepository>();

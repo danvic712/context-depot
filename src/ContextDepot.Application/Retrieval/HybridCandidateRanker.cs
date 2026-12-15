@@ -33,11 +33,10 @@ public sealed class HybridCandidateRanker
         return candidates
             .Select(candidate =>
             {
-                var workspacePath = workspacePaths.GetValueOrDefault(candidate.WorkspaceId, string.Empty);
                 var rawLexicalScore = lexicalScores?.TryGetValue(candidate.Id, out var knownScore) == true
                     ? knownScore
-                    : lexicalRanker.ScoreContext(candidate, workspacePath, query, tokens);
-                var exactScore = GetContextExactScore(candidate, workspacePath, query);
+                    : lexicalRanker.ScoreContext(candidate, query, tokens);
+                var exactScore = GetContextExactScore(candidate, query);
                 var semanticScore = ClampScore(semanticScores?.GetValueOrDefault(candidate.Id) ?? 0);
                 var qualityScore = GetContextQualityScore(candidate);
                 var verificationScore = GetContextVerificationScore(candidate);
@@ -80,7 +79,7 @@ public sealed class HybridCandidateRanker
                 var workspacePath = workspacePaths.GetValueOrDefault(candidate.WorkspaceId, string.Empty);
                 var rawLexicalScore = lexicalScores?.TryGetValue(candidate.Id, out var knownScore) == true
                     ? knownScore
-                    : lexicalRanker.ScoreDocument(candidate, workspacePath, query, tokens);
+                    : lexicalRanker.ScoreDocument(candidate, query, tokens);
                 var exactScore = GetDocumentExactScore(candidate, workspacePath, query);
                 var semanticScore = ClampScore(semanticScores?.GetValueOrDefault(candidate.Id) ?? 0);
                 const double qualityScore = 0.50;
@@ -107,18 +106,12 @@ public sealed class HybridCandidateRanker
 
     private static double GetContextExactScore(
         BootstrapContextCandidate candidate,
-        string workspacePath,
         string query)
     {
         var exactScore = 0d;
         if (ContainsQuery(query, candidate.Key))
         {
             exactScore = Math.Max(exactScore, ExactKeyScore);
-        }
-
-        if (ContainsQuery(query, workspacePath))
-        {
-            exactScore = Math.Max(exactScore, ExactPathScore);
         }
 
         if (ContainsQuery(query, candidate.Title))

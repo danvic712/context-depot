@@ -11,6 +11,10 @@ public sealed class AgentSessionSettingsAppService(
     IValidator<SaveAgentSessionSettingsRequest> validator,
     IAgentSessionSettingsPublisher publisher)
 {
+    /// <summary>Read the current paired-turn queue without identifying conversations.</summary>
+    public Task<CaptureProcessingSnapshot> GetProcessingAsync(CancellationToken cancellationToken) =>
+        repository.GetProcessingAsync(cancellationToken);
+
     /// <summary>Read stored switches and local evidence readiness without disclosing the key.</summary>
     public Task<AgentSessionSettingsDto> GetAsync(CancellationToken cancellationToken) =>
         repository.GetAsync(cancellationToken);

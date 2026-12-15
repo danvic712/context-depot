@@ -27,6 +27,19 @@ namespace ContextDepot.Controllers;
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
 public sealed class SettingsController(IAccessKeyAppService accessKeys, InferenceSettingsAppService inference, SettingsOverviewAppService overview, AgentSessionSettingsAppService agentSessions) : ControllerBase
 {
+    /// <summary>Reads processing counts for paired, still-authorized session turns.</summary>
+    /// <param name="cancellationToken">Cancels the query.</param>
+    /// <returns>The snapshot time, capture status and, when enabled, counts for the three turn states.</returns>
+    /// <response code="200">The current processing snapshot without conversation content.</response>
+    /// <response code="403">The request does not satisfy management access restrictions.</response>
+    /// <response code="503">The service or database is temporarily unavailable.</response>
+    [HttpGet("agent-sessions/processing")]
+    [ProducesResponseType<CaptureProcessingSnapshot>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status503ServiceUnavailable)]
+    public async Task<ActionResult<CaptureProcessingSnapshot>> GetProcessingAsync(CancellationToken cancellationToken) =>
+        Ok(await agentSessions.GetProcessingAsync(cancellationToken));
+
     /// <summary>Reads the global OTLP Traces and Metrics settings.</summary>
     /// <param name="telemetry">The telemetry settings service.</param>
     /// <param name="cancellationToken">Cancels the read.</param>

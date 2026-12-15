@@ -67,6 +67,18 @@ public sealed class SessionCaptureCycleRunnerTests
         Assert.Equal("cleanup", queue.Calls[^1]);
     }
 
+    [Fact]
+    public async Task Wakeup_skips_cleanup_and_bounds_backlog()
+    {
+        var options = new MutableMonitor { CurrentValue = new() { Enabled = true } };
+        var queue = new Queue { Turn = Turn("example") };
+        using var provider = Provider(queue, new EmptyInbox(), () => new MemoryCaptureProcessor(new NoAccess(), null!, null!, null!, null!, null!, null!));
+        await Runner(provider, options).WakeAsync(default);
+        Assert.DoesNotContain("cleanup", queue.Calls);
+        Assert.Equal(8, queue.Calls.Count(x => x == "claim"));
+        Assert.Equal(8, queue.Calls.Count(x => x.StartsWith("finish:")));
+    }
+
     private static CapturedTurn Turn(string quote) => new(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(),
         DateTimeOffset.UtcNow.AddMinutes(1), quote, "好的。", LeaseToken: Guid.NewGuid());
     private static ServiceProvider Provider(Queue queue, EmptyInbox inbox, Func<MemoryCaptureProcessor>? processor = null)
@@ -137,7 +149,7 @@ public sealed class SessionCaptureCycleRunnerTests
         public Action? OnClaim { get; init; }
         public Task CleanupAsync(CancellationToken cancellationToken) { Calls.Add("cleanup"); return Task.CompletedTask; }
         public Task<CapturedTurn?> ClaimAsync(CancellationToken cancellationToken)
-        { Assert.Equal("cleanup", Calls[^1]); Calls.Add("claim"); OnClaim?.Invoke(); return Task.FromResult(Turn); }
+        { Calls.Add("claim"); OnClaim?.Invoke(); return Task.FromResult(Turn); }
         public Task<SessionCaptureReceipt> EnqueueAsync(SessionCaptureEvent message, CancellationToken cancellationToken) => throw new NotSupportedException();
         public Task<SessionCaptureReceipt> EnqueueTurnAsync(SessionCaptureEvent user, SessionCaptureEvent assistant, CancellationToken cancellationToken) => throw new NotSupportedException();
         public Task FinishAsync(CapturedTurn turn, CaptureProcessingResult result, CancellationToken cancellationToken)

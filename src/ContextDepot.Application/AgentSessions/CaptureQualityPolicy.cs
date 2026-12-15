@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using ContextDepot.Application.Retrieval;
 using ContextDepot.Application.AgentSessions.Dtos;
 using ContextDepot.Application.Bootstrap;
 using ContextDepot.Domain.Contexts;
@@ -60,9 +61,10 @@ public static partial class CaptureQualityPolicy
         ExtractionPlanValidator.ReviewVocabulary.IsMatch(item.Summary) ||
         Values(item.Summary).Length > 1 || item.Summary.Contains('?') || item.Summary.Contains('？');
 
-    /// <summary>Only whitespace may differ between same-kind duplicate statements.</summary>
+    /// <summary>Same-kind reuse requires literal equivalence or a grounded, same-key timeout conversion.</summary>
     public static bool Equivalent(ValidatedMemoryCandidate a, ValidatedMemoryCandidate b) =>
-        a.Kind == b.Kind && Normalize(a.Summary) == Normalize(b.Summary);
+        a.Kind == b.Kind && (Normalize(a.Summary) == Normalize(b.Summary) ||
+            a.Key == b.Key && RequestTimeout.Supported(a) is { } value && value == RequestTimeout.Supported(b));
 
     /// <summary>Only explicit, evidence-backed subject identifiers can rule out an unrelated namespace.</summary>
     public static string? Subject(ValidatedMemoryCandidate candidate)
@@ -186,7 +188,9 @@ public static partial class CaptureQualityPolicy
                 continue;
             }
             if (old.Kind.ToString().Equals(item.Kind, StringComparison.OrdinalIgnoreCase) &&
-                Normalize(item.Summary) == Normalize(old.Content))
+                (Normalize(item.Summary) == Normalize(old.Content) ||
+                 !degraded && old.Key == item.Key && RequestTimeout.Supported(item) is { } timeout &&
+                 timeout == RequestTimeout.Parse(old.Content)))
             {
                 equivalent.Add(old);
                 continue;

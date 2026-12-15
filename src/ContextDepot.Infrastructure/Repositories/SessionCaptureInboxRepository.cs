@@ -84,7 +84,10 @@ public sealed class SessionCaptureInboxRepository(ContextDepotDbContext db, ISes
         await db.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         var receipt = all.Single(e => e.Phase == first.Phase);
-        return new(route.State is "skipped" or "failed" ? "skipped" : "accepted", receipt.Id, route.Id, route.ResultCode);
+        return new(route.State is "skipped" or "failed" ? "skipped" : "accepted", receipt.Id, route.Id, route.ResultCode)
+        {
+            BecameReady = additions.Length > 0 && all.Length == 2 && route.State == "pending"
+        };
     }
 
     public async Task<IReadOnlyList<RouteLocator>> FindRoutingCandidatesAsync(int limit, CancellationToken cancellationToken)

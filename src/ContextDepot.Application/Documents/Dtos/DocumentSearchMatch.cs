@@ -23,6 +23,10 @@ public sealed record DocumentSearchMatch(
     SearchMatchType MatchType,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? Ordinal = null)
 {
+    /// <summary>Internal signal for the authorized Web projection only.</summary>
+    [JsonIgnore]
+    public bool SemanticMatch { get; init; }
+
     /// <summary>The owning workspace identifier used for internal delivery attribution.</summary>
     [JsonIgnore]
     public Guid WorkspaceId { get; init; }

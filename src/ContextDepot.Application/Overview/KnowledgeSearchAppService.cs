@@ -74,9 +74,13 @@ public sealed class KnowledgeSearchAppService(
             IncludeResultOrder: true), cancellationToken);
         var hits = result.Contexts.Select(item => (item.Ordinal, Hit: new KnowledgeSearchHit(item.ContextId, "context",
                 string.IsNullOrWhiteSpace(item.Title) ? item.Key ?? item.Kind.ToString() : item.Title,
-                item.Workspace, item.Content, item.Kind.ToString().ToLowerInvariant())))
+                item.Workspace, item.Content, item.Kind.ToString().ToLowerInvariant(),
+                SearchReason.Explain(query, item.Title, item.Content, item.Key, null, item.SemanticMatch, workspace))))
             .Concat(result.Documents.Select(item => (item.Ordinal, Hit: new KnowledgeSearchHit(item.DocumentId, "document",
-                string.IsNullOrWhiteSpace(item.Title) ? item.Path : item.Title, item.Workspace, item.Excerpt, "document"))))
+                string.IsNullOrWhiteSpace(item.Title) ? item.Path : item.Title, item.Workspace, item.Excerpt, "document",
+                SearchReason.Explain(query, item.Title, item.Excerpt, null,
+                    item.Path.StartsWith(item.Workspace + "/", StringComparison.Ordinal)
+                        ? item.Path[(item.Workspace.Length + 1)..] : item.Path, item.SemanticMatch), item.IndexedContentHash))))
             .OrderBy(item => item.Ordinal)
             .Select(item => item.Hit)
             .DistinctBy(item => (item.Type, item.Id))
@@ -153,7 +157,7 @@ public sealed class KnowledgeSearchAppService(
             var owner = await workspaces.GetAsync(document.Metadata.WorkspaceId, cancellationToken);
             return new(document.Metadata.Id, type,
                 string.IsNullOrWhiteSpace(document.Metadata.Title) ? document.Metadata.Path : document.Metadata.Title,
-                document.Metadata.Workspace, document.Content, document.Metadata.UpdatedAt, owner?.Name);
+                document.Metadata.Workspace, document.Content, document.Metadata.UpdatedAt, owner?.Name, document.ContentHash);
         }
 
         throw new ContextDepotApplicationException(ApplicationErrorCodes.InvalidResourceQuery);

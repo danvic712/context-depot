@@ -9,6 +9,22 @@ namespace ContextDepot.Application.Tests.AgentSessions;
 
 public sealed class CaptureQualityTests
 {
+    [Fact]
+    public void Unit_reuse_requires_full_evidence_and_complete_recall()
+    {
+        const string key = "orders.prod.timeout";
+        var old = Item("orders 生产环境请求超时为 60 秒。", key);
+        var next = Candidate(0, "orders 生产环境请求超时为 60000 毫秒。", key);
+        var now = DateTimeOffset.UtcNow;
+        Assert.Equal(old.Id, CaptureQualityPolicy.Compare(next, [old], false, false, false, now).ContextId);
+        Assert.Equal("skipped", CaptureQualityPolicy.Compare(next, [old], false, true, false, now).Outcome);
+        Assert.Equal("recall_incomplete", CaptureQualityPolicy.Compare(next, [old], true, false, false, now).Reason);
+        Assert.Equal("conflict", CaptureQualityPolicy.Compare(next, [old, Item("orders 生产环境请求超时为 90 秒。", key)], false, false, false, now).Reason);
+        Assert.False(CaptureQualityPolicy.Equivalent(next, Candidate(1, "orders 生产环境请求超时为 60 秒，仅限批处理。", key)));
+        Assert.False(CaptureQualityPolicy.Equivalent(next, Candidate(1, "orders 生产环境请求超时为 60 秒。", "other")));
+        Assert.True(CaptureQualityPolicy.Equivalent(next, Candidate(1, old.Content, key)));
+    }
+
     private static readonly ExtractionPlanValidator Validator = new(new HighConfidenceSecretDetector());
     private static ValidatedMemoryCandidate Candidate(int index, string text, string key = "production.deploy") =>
         new(index, "fact", key, text, [new(0, text.Length, text)]);
