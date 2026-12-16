@@ -3,6 +3,7 @@ using ContextDepot.Application.Documents.Dtos;
 using ContextDepot.Application.Shared.Dtos;
 using ContextDepot.Application.Shared.Exceptions;
 using ContextDepot.Domain.Documents.Enums;
+using ContextDepot.Infrastructure.Markdown;
 using ContextDepot.Infrastructure.VectorStore;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
@@ -96,8 +97,6 @@ public sealed class DocumentManagementRepository(ContextDepotDbContext db, IMark
         DateTimeOffset expectedUpdatedAt, CancellationToken cancellationToken)
     {
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
-        MarkdownDocument? original = null;
-        var sourceDeleted = false;
         try
         {
             var removed = await db.Documents.Where(x => x.Id == documentId &&
@@ -107,19 +106,15 @@ public sealed class DocumentManagementRepository(ContextDepotDbContext db, IMark
             // The document deletion cascades to its chunks. Clear every embedding profile,
             // including profiles that are no longer configured, in this same transaction.
             await KnowledgeVectorDeletion.DeleteDocumentAsync(db, vectorOptions.Value.Schema, workspaceId, documentId, transaction, cancellationToken);
-            original = await markdown.GetAsync(relativePath, cancellationToken);
-            await markdown.DeleteAsync(relativePath, cancellationToken);
-            sourceDeleted = true;
             // Once the source is removed, finish the commit even if the client disconnects.
-            await transaction.CommitAsync(CancellationToken.None);
+            await MarkdownSourceRemoval.DeleteThenCommitAsync(markdown, [relativePath],
+                () => transaction.CommitAsync(CancellationToken.None), cancellationToken);
         }
         catch
         {
             // Provider disposal rolls back only when a transaction is still pending.
             // A rejected COMMIT may already have rolled back on the PostgreSQL side.
             await transaction.DisposeAsync();
-            if (sourceDeleted && original is not null)
-                await markdown.WriteAtomicAsync(relativePath, original.Content, CancellationToken.None);
             throw;
         }
     }

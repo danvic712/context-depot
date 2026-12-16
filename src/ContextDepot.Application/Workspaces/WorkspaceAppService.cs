@@ -1,4 +1,6 @@
+using ContextDepot.Application.Documents;
 using ContextDepot.Application.Shared.Exceptions;
+using ContextDepot.Application.Shared.Runtime;
 using ContextDepot.Application.Shared.Runtime.Contracts;
 using ContextDepot.Application.Shared.Safety.Contracts;
 using ContextDepot.Application.Shared.Validation;
@@ -12,8 +14,45 @@ public sealed class WorkspaceAppService(
     IWorkspaceRepository repository,
     TimeProvider timeProvider,
     ISourceSafetyService sourceSafety,
-    WorkspaceWriter writer) : IWorkspaceAppService
+    WorkspaceWriter writer,
+    IWorkspaceAccessContext access,
+    DocumentWriteCoordinator coordinator) : IWorkspaceAppService
 {
+    /// <inheritdoc />
+    public Task<WorkspaceDeletionPreview> PreviewDeletionAsync(Guid workspaceId, CancellationToken cancellationToken)
+    {
+        ManagementAccess.RequireManagement(access);
+        return repository.PreviewDeletionAsync(workspaceId, cancellationToken);
+    }
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// Document write leases are taken before the database snapshot, matching document deletion.
+    /// The repository then verifies the revision inside its transaction, so any change after preview is rejected.
+    /// </remarks>
+    public async Task DeleteAsync(Guid workspaceId, string revision, CancellationToken cancellationToken)
+    {
+        ManagementAccess.RequireManagement(access);
+        if (string.IsNullOrWhiteSpace(revision))
+            throw new ContextDepotApplicationException(ApplicationErrorCodes.InvalidResourceQuery);
+        var leases = new List<IAsyncDisposable>();
+        try
+        {
+            foreach (var key in await repository.ListDocumentWriteKeysAsync(workspaceId, cancellationToken))
+                leases.Add(await coordinator.AcquireAsync(key, cancellationToken));
+            await repository.DeleteAsync(workspaceId, revision, cancellationToken);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or AggregateException)
+        {
+            throw new ContextDepotApplicationException(ApplicationErrorCodes.WorkspaceWriteFailed);
+        }
+        finally
+        {
+            for (var index = leases.Count - 1; index >= 0; index--)
+                await leases[index].DisposeAsync();
+        }
+    }
+
     public async Task<WorkspaceModel?> GetAsync(Guid workspaceId, CancellationToken cancellationToken)
     {
         var lookup = await repository.GetByIdWithPathAsync(workspaceId, cancellationToken);

@@ -1,7 +1,6 @@
 import "@/styles/knowledge-delete.css";
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { isAxiosError } from "axios";
 import { toast } from "sonner";
 import { Trash2Icon } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -17,6 +16,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { SubmitButton } from "@/components/content/SubmitButton";
 import { RequestFeedback } from "@/components/feedback/RequestFeedback";
+import { useRequestScope } from "@/lib/request-scope";
 import { type KnowledgePreview } from "@/features/knowledge/knowledge-models";
 import { deleteKnowledge } from "./knowledge-management-api";
 
@@ -40,33 +40,31 @@ export function DeleteKnowledgeDialog({
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string>();
   const [changed, setChanged] = useState(false);
-  const request = useRef<AbortController>(null);
-  useEffect(() => () => request.current?.abort(), []);
+  const request = useRequestScope({
+    goneMessage: t("spacesDocumentAlreadyDeleted"),
+    onGone: () => {
+      setOpen(false);
+      onDeleted();
+    },
+  });
   async function remove() {
     if (pending || changed) return;
-    const controller = new AbortController();
-    request.current = controller;
     setPending(true);
     setError(undefined);
-    try {
-      await deleteKnowledge(item, controller.signal);
-      if (controller.signal.aborted) return;
+    const outcome = await request.run((signal) =>
+      deleteKnowledge(item, signal),
+    );
+    if (outcome.status === "cancelled") return;
+    setPending(false);
+    if (outcome.status === "done") {
       setOpen(false);
       toast.success(t("spacesDocumentDeleted"));
       onDeleted();
-    } catch (error) {
-      if (controller.signal.aborted) return;
-      if (isAxiosError(error) && error.response?.status === 404) {
-        setOpen(false);
-        toast.info(t("spacesDocumentAlreadyDeleted"));
-        onDeleted();
-      } else {
-        const conflict = isAxiosError(error) && error.response?.status === 409;
-        setChanged(conflict);
-        setError(t(conflict ? "spacesDeleteChanged" : "spacesDeleteFailedWhy"));
-      }
-    } finally {
-      if (!controller.signal.aborted) setPending(false);
+    } else if (outcome.status === "conflict") {
+      setChanged(true);
+      setError(t("spacesDeleteChanged"));
+    } else if (outcome.status === "failed") {
+      setError(t("spacesDeleteFailedWhy"));
     }
   }
   return (

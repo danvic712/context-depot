@@ -66,6 +66,17 @@ public sealed class DocumentManagementAppServiceTests
         archived.VerifyNoOtherCalls();
     }
 
+    [Fact]
+    public async Task Failed_restore_after_canonical_removal_is_reported_as_document_delete_failure()
+    {
+        var document = new Document(Guid.CreateVersion7(), spaceId, "docs/old.md", "Old", now);
+        documents.Setup(x => x.GetByIdAsync(document.Id, default)).ReturnsAsync(document);
+        archived.Setup(x => x.DeleteAsync(document.Id, spaceId, $"workspaces/{spaceId:N}/docs/old.md", now, default))
+            .ThrowsAsync(new AggregateException(new IOException("File in use"), new IOException("Restore failed")));
+        var error = await Assert.ThrowsAsync<ContextDepotApplicationException>(() => Service().DeleteAsync(document.Id, now, default));
+        Assert.Equal(ApplicationErrorCodes.DocumentDeleteFailed, error.ErrorCode);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
