@@ -189,7 +189,7 @@ public sealed class FileSystemMarkdownStore(IHostEnvironment environment, IOptio
         }
     }
 
-    private string ResolvePath(string relativePath)
+    internal string ResolvePath(string relativePath)
     {
         var normalized = relativePath.Replace('\\', '/').Trim();
         if (normalized.Length == 0 || Path.IsPathRooted(relativePath) || normalized.StartsWith('/') || normalized.Split('/').Any(segment => segment is "." or ".." or ""))

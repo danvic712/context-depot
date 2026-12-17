@@ -1,4 +1,5 @@
 using ContextDepot.Infrastructure.AgentSessions;
+using ContextDepot.Infrastructure.Markdown;
 using ContextDepot.Application.Shared.Exceptions;
 using ContextDepot.Infrastructure.RuntimeConfiguration;
 using ContextDepot.Infrastructure.VectorStore;
@@ -54,6 +55,9 @@ public sealed class ContextDepotStartupInitializer(
         {
             var db = scope.ServiceProvider.GetRequiredService<ContextDepotDbContext>();
             await db.Database.MigrateAsync(cancellationToken);
+            var removal = new WorkspaceFileRemoval(scope.ServiceProvider.GetRequiredService<FileSystemMarkdownStore>());
+            await removal.RecoverAsync(id => db.Workspaces.IgnoreQueryFilters().AnyAsync(x => x.Id == id, cancellationToken),
+                cancellationToken);
             await scope.ServiceProvider.GetRequiredService<ReviewFingerprintKey>()
                 .InitializeAsync(db, cancellationToken);
             await BackfillCaptureTermsAsync(db, cancellationToken);

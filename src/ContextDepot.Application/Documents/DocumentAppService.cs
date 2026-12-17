@@ -41,6 +41,9 @@ public sealed class DocumentAppService(
         sourceSafety.EnsureSafe(command.Title);
         var relativePath = workspace.StoragePath + "/" + normalizedPath;
         var incomingHash = DocumentContentHasher.Compute(command.Content);
+        await using var workspaceLock = await coordinator.AcquireAsync(DocumentWriteCoordinator.WorkspaceKey(workspace.Id), cancellationToken);
+        if (!await repository.WorkspaceExistsAsync(workspace.Id, cancellationToken))
+            throw new ContextDepotApplicationException(ApplicationErrorCodes.WorkspaceNotFound);
         await using var writeLock = await coordinator.AcquireAsync(workspace.Id + ":" + normalizedPath, cancellationToken);
 
         // Re-read both stores after acquiring the per-document lock. This prevents a stale

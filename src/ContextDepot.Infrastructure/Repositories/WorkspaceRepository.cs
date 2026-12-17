@@ -1,5 +1,5 @@
 using System.Data;
-using ContextDepot.Application.Documents.Contracts;
+using ContextDepot.Infrastructure.Markdown;
 using ContextDepot.Application.Shared.Runtime.Contracts;
 using ContextDepot.Application.Workspaces;
 using ContextDepot.Application.Workspaces.Contracts;
@@ -17,7 +17,7 @@ public sealed partial class WorkspaceRepository(
     IIdGenerator idGenerator,
     IWorkspaceAccessContext workspaceAccess,
     VisibleWorkspaceTopologyProvider topologyProvider,
-    IMarkdownStore markdown,
+    FileSystemMarkdownStore markdown,
     IOptions<PostgreSqlVectorStoreOptions> vectorOptions) : IWorkspaceRepository
 {
     public async Task<WorkspaceTopology> LoadVisibleTopologyAsync(CancellationToken cancellationToken) =>

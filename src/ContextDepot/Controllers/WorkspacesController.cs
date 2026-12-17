@@ -161,7 +161,7 @@ public sealed class WorkspacesController(OverviewAppService service, WorkspaceBr
         return Created($"/api/workspaces/{result.Id}", result);
     }
 
-    /// <summary>Counts all data in a workspace subtree before irreversible deletion.</summary>
+    /// <summary>Counts workspaces, contexts and documents in a workspace subtree before irreversible deletion.</summary>
     /// <param name="id">The root of the subtree.</param>
     /// <param name="workspaces">The workspace management service.</param>
     /// <param name="cancellationToken">Cancels the preview.</param>
@@ -169,6 +169,10 @@ public sealed class WorkspacesController(OverviewAppService service, WorkspaceBr
     /// <response code="200">The current deletion preview.</response>
     /// <response code="403">Trusted management access is required.</response>
     /// <response code="404">The workspace does not exist.</response>
+    /// <response code="500">The server could not process the workspace or its Markdown files.</response>
+    /// <response code="503">The database or installation is unavailable.</response>
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status500InternalServerError)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status503ServiceUnavailable)]
     [HttpGet("{id:guid}/deletion-preview")]
     [ProducesResponseType<WorkspaceDeletionPreview>(StatusCodes.Status200OK)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
@@ -186,16 +190,22 @@ public sealed class WorkspacesController(OverviewAppService service, WorkspaceBr
     /// <param name="workspaces">The workspace management service.</param>
     /// <param name="cancellationToken">Cancels request processing.</param>
     /// <returns>No content after deletion.</returns>
+    /// <response code="400">The required revision is missing or blank.</response>
     /// <response code="204">The workspace was deleted.</response>
     /// <response code="403">Trusted management access is required.</response>
     /// <response code="404">The workspace does not exist.</response>
     /// <response code="409">The subtree changed after preview.</response>
+    /// <response code="500">The server could not process the workspace or its Markdown files.</response>
+    /// <response code="503">The database or installation is unavailable.</response>
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status500InternalServerError)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status503ServiceUnavailable)]
     [HttpDelete("{id:guid}")]
+    [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
-    public async Task<IActionResult> DeleteAsync(Guid id, [FromQuery] string revision,
+    public async Task<IActionResult> DeleteAsync(Guid id, [FromQuery, System.ComponentModel.DataAnnotations.Required] string revision,
         [FromServices] IWorkspaceAppService workspaces,
         CancellationToken cancellationToken)
     {

@@ -22,6 +22,23 @@ public sealed class DocumentAppServiceTests
     private static readonly Guid WorkspaceId = Guid.CreateVersion7();
 
     [Fact]
+    public async Task New_path_waits_for_workspace_deletion_and_cannot_recreate_the_file()
+    {
+        var repository = new Mock<IDocumentRepository>();
+        var markdown = new Mock<IMarkdownStore>();
+        var coordinator = new DocumentWriteCoordinator();
+        var service = CreateService(repository, null, markdown, coordinator);
+        repository.Setup(x => x.WorkspaceExistsAsync(WorkspaceId, default)).ReturnsAsync(false);
+        var lease = await coordinator.AcquireAsync(DocumentWriteCoordinator.WorkspaceKey(WorkspaceId), default);
+        var write = service.UpsertAsync(new("projects/context-depot", "docs/new.md", "New", "content"), default);
+        Assert.False(write.IsCompleted);
+        await lease.DisposeAsync();
+        var error = await Assert.ThrowsAsync<ContextDepotApplicationException>(() => write);
+        Assert.Equal(ApplicationErrorCodes.WorkspaceNotFound, error.ErrorCode);
+        markdown.VerifyNoOtherCalls();
+    }
+
+    [Fact]
     public async Task Upsert_reconciles_an_archived_document_as_active()
     {
         var document = new Document(Guid.CreateVersion7(), WorkspaceId, "docs/readme.md", "Old title", DateTimeOffset.UtcNow);
@@ -75,6 +92,7 @@ public sealed class DocumentAppServiceTests
         Assert.Equal(chunk.Id, Assert.Single(result.Chunks).Id);
         Assert.Equal(now, result.UpdatedAt);
         repository.Verify(x => x.GetByPathAsync(WorkspaceId, "docs/readme.md", It.IsAny<CancellationToken>()), Times.Once);
+        repository.Verify(x => x.WorkspaceExistsAsync(WorkspaceId, default), Times.Once);
         repository.VerifyNoOtherCalls();
     }
 
@@ -177,10 +195,11 @@ public sealed class DocumentAppServiceTests
     }
 
     private static DocumentAppService CreateService(Mock<IDocumentRepository> repository, MarkdownDocument? canonical,
-        Mock<IMarkdownStore>? markdownStore = null)
+        Mock<IMarkdownStore>? markdownStore = null, DocumentWriteCoordinator? coordinator = null)
     {
 
 
+        repository.Setup(x => x.WorkspaceExistsAsync(WorkspaceId, It.IsAny<CancellationToken>())).ReturnsAsync(true);
         var workspaces = new Mock<IWorkspaceAppService>();
         workspaces.Setup(x => x.ResolveAsync("projects/context-depot", It.IsAny<CancellationToken>())).ReturnsAsync(new WorkspaceModel(WorkspaceId, "projects/context-depot", "ContextDepot", null, "{}", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow));
         workspaces.Setup(x => x.GetAsync(WorkspaceId, It.IsAny<CancellationToken>())).ReturnsAsync(new WorkspaceModel(WorkspaceId, "projects/context-depot", "ContextDepot", null, "{}", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow));
@@ -192,7 +211,7 @@ public sealed class DocumentAppServiceTests
         ids.Setup(x => x.NewId()).Returns(Guid.CreateVersion7());
         var timeProvider = new Mock<TimeProvider>();
         timeProvider.Setup(x => x.GetUtcNow()).Returns(DateTimeOffset.Parse("2026-09-19T00:00:00Z"));
-        return new DocumentAppService(workspaces.Object, repository.Object, markdown.Object, chunker, new DocumentWriteCoordinator(), safety.Object, ids.Object, timeProvider.Object);
+        return new DocumentAppService(workspaces.Object, repository.Object, markdown.Object, chunker, coordinator ?? new DocumentWriteCoordinator(), safety.Object, ids.Object, timeProvider.Object);
     }
 
     private static string Hash(string value) => Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(value))).ToLowerInvariant();

@@ -2,6 +2,9 @@ namespace ContextDepot.Application.Documents;
 
 public sealed class DocumentWriteCoordinator
 {
+    /// <summary>Orders workspace leases before individual paths, including paths not yet registered.</summary>
+    public static string WorkspaceKey(Guid id) => $"!workspace:{id:N}";
+
     private readonly Dictionary<string, DocumentWriteLockEntry> locks = new(StringComparer.Ordinal);
     private readonly object gate = new();
 

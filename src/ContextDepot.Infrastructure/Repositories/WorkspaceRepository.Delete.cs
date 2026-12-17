@@ -1,4 +1,5 @@
 using System.Data;
+using ContextDepot.Application.Documents;
 using System.Security.Cryptography;
 using System.Text.Json;
 using ContextDepot.Application.Shared.Exceptions;
@@ -19,10 +20,10 @@ public sealed partial class WorkspaceRepository
     private static readonly TimeSpan DeletionCommandTimeout = TimeSpan.FromMinutes(5);
 
     private sealed record DocumentFile(Guid WorkspaceId, Guid Id, string Path, string StoragePath, DateTimeOffset UpdatedAt);
-    private sealed record DeletionScope(WorkspaceDeletionPreview Preview, Guid[] Ids, DocumentFile[] Documents);
+    private sealed record DeletionScope(WorkspaceDeletionPreview Preview, Guid[] Ids, WorkspaceFileRemoval.Source[] Sources);
 
     /// <summary>
-    /// Reads the subtree and fingerprints every row that deletion removes, so a preview revision goes stale on any change to them.
+    /// Fingerprints subtree membership, knowledge revisions and canonical bytes, excluding retained activity history.
     /// </summary>
     private async Task<DeletionScope> LoadDeletionScopeAsync(Guid workspaceId, CancellationToken token)
     {
@@ -50,16 +51,18 @@ public sealed partial class WorkspaceRepository
             .Select(x => new { x.ContextId, x.CandidateIndex }).ToArrayAsync(token);
         var reviews = await db.Set<ReviewIssue>().Where(x => ids.Contains(x.WorkspaceId)).OrderBy(x => x.Id)
             .Select(x => x.Id).ToArrayAsync(token);
-        var daily = await db.KnowledgeDaily.Where(x => ids.Contains(x.WorkspaceId)).OrderBy(x => x.Id)
-            .Select(x => x.Id).ToArrayAsync(token);
         var grants = await db.WorkspaceAccessGrants.Where(x => ids.Contains(x.WorkspaceId))
             .OrderBy(x => x.WorkspaceId).ThenBy(x => x.AccessKeyId)
             .Select(x => new { x.WorkspaceId, x.AccessKeyId }).ToArrayAsync(token);
         var bindings = await db.WorkspaceSubjectBindings.Where(x => ids.Contains(x.WorkspaceId)).OrderBy(x => x.Id)
             .Select(x => x.Id).ToArrayAsync(token);
-        var fingerprint = new { spaces, contexts, documents, sessions, captureEvents, routeIds, inbox, evidence, reviews, daily, grants, bindings };
+        var files = new WorkspaceFileRemoval(markdown);
+        var sources = new WorkspaceFileRemoval.Source[documents.Length];
+        for (var i = 0; i < documents.Length; i++)
+            sources[i] = await files.InspectAsync(documents[i].StoragePath + "/" + documents[i].Path, token);
+        var fingerprint = new { spaces, contexts, documents, sources, sessions, captureEvents, routeIds, inbox, evidence, reviews, grants, bindings };
         var revision = Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(fingerprint)));
-        return new(new(path, ids.Length - 1, contexts.Length, documents.Length, revision), ids, documents);
+        return new(new(path, ids.Length - 1, contexts.Length, documents.Length, revision), ids, sources);
     }
 
     /// <inheritdoc />
@@ -67,9 +70,17 @@ public sealed partial class WorkspaceRepository
         (await LoadDeletionScopeAsync(workspaceId, cancellationToken)).Preview;
 
     /// <inheritdoc />
-    public async Task<string[]> ListDocumentWriteKeysAsync(Guid workspaceId, CancellationToken cancellationToken) =>
-        (await LoadDeletionScopeAsync(workspaceId, cancellationToken)).Documents
-            .Select(x => x.WorkspaceId + ":" + x.Path).Distinct().Order(StringComparer.Ordinal).ToArray();
+    public async Task<string[]> ListDocumentWriteKeysAsync(Guid workspaceId, CancellationToken cancellationToken)
+    {
+        var tree = await topologyProvider.ReadAsync(cancellationToken);
+        if (!tree.Topology.TryGetPath(workspaceId, out _))
+            throw new ContextDepotApplicationException(ApplicationErrorCodes.WorkspaceNotFound);
+        var ids = tree.Topology.AccessibleDescendants(workspaceId, _ => true).Append(workspaceId).ToArray();
+        var paths = await db.Documents.Where(x => ids.Contains(x.WorkspaceId))
+            .Select(x => new { x.WorkspaceId, x.Path }).ToArrayAsync(cancellationToken);
+        return ids.Select(DocumentWriteCoordinator.WorkspaceKey).Concat(paths.Select(x => x.WorkspaceId + ":" + x.Path))
+            .Distinct().Order(StringComparer.Ordinal).ToArray();
+    }
 
     /// <inheritdoc />
     public async Task DeleteAsync(Guid workspaceId, string revision, CancellationToken cancellationToken)
@@ -84,8 +95,25 @@ public sealed partial class WorkspaceRepository
             await RemoveOwnedRowsAsync(scope.Ids, cancellationToken);
             await KnowledgeVectorDeletion.DeleteWorkspacesAsync(db, vectorOptions.Value.Schema, scope.Ids, transaction,
                 DeletionCommandTimeout, cancellationToken);
-            await MarkdownSourceRemoval.DeleteThenCommitAsync(markdown, scope.Documents.Select(x => x.StoragePath + "/" + x.Path),
-                () => transaction.CommitAsync(CancellationToken.None), cancellationToken);
+            var files = new WorkspaceFileRemoval(markdown);
+            var staged = scope.Sources.Length == 0 ? null :
+                await files.StageAsync(workspaceId, scope.Sources, cancellationToken);
+            try
+            {
+                await transaction.CommitAsync(CancellationToken.None);
+            }
+            catch
+            {
+                // A lost acknowledgement can also mean success. Leave the manifest for startup if unavailable.
+                await transaction.DisposeAsync();
+                if (staged is not null)
+                {
+                    var exists = await db.Workspaces.IgnoreQueryFilters().AnyAsync(x => x.Id == workspaceId, CancellationToken.None);
+                    files.Finish(staged, scope.Sources, restore: exists);
+                }
+                throw;
+            }
+            if (staged is not null) files.Finish(staged, scope.Sources, restore: false);
             topologyProvider.Invalidate();
         }
         catch (PostgresException error) when (error.SqlState is PostgresErrorCodes.ForeignKeyViolation
@@ -108,7 +136,7 @@ public sealed partial class WorkspaceRepository
         await db.SessionCaptureEvents.Where(x => ids.Contains(x.WorkspaceId)).ExecuteDeleteAsync(token);
         await db.AgentSessions.Where(x => ids.Contains(x.WorkspaceId)).ExecuteDeleteAsync(token);
         await db.Set<ReviewIssue>().Where(x => ids.Contains(x.WorkspaceId)).ExecuteDeleteAsync(token);
-        await db.KnowledgeDaily.Where(x => ids.Contains(x.WorkspaceId)).ExecuteDeleteAsync(token);
+        // Keep activity history and its rebuildable daily aggregates together.
         await db.ContextItems.Where(x => ids.Contains(x.WorkspaceId)).ExecuteDeleteAsync(token);
         await db.Documents.Where(x => ids.Contains(x.WorkspaceId)).ExecuteDeleteAsync(token);
         if (await db.Workspaces.Where(x => ids.Contains(x.Id)).ExecuteDeleteAsync(token) != ids.Length)

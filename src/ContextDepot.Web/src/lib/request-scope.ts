@@ -8,7 +8,7 @@ export type RequestOutcome<T> =
   | { status: "cancelled" }
   | { status: "gone" }
   | { status: "conflict" }
-  | { status: "failed" };
+  | { status: "failed"; reason: "forbidden" | "unavailable" | "unknown" };
 
 /** Maps a request error to the shared dialog outcomes: 404 means the target is gone, 409 means it changed. */
 export function classifyRequestError(
@@ -18,6 +18,14 @@ export function classifyRequestError(
   if (error.response?.status === 404) return "gone";
   if (error.response?.status === 409) return "conflict";
   return "failed";
+}
+
+/** Transport failures cannot establish whether a destructive request committed. */
+export function requestFailureReason(error: unknown) {
+  const status = isAxiosError(error) ? error.response?.status : undefined;
+  if (status === 401 || status === 403) return "forbidden";
+  if (!status || [408, 502, 504].includes(status)) return "unknown";
+  return "unavailable";
 }
 
 /**
@@ -57,6 +65,8 @@ export function useRequestScope({
           toast.info(goneMessage);
           onGone();
         }
+        if (kind === "failed")
+          return { status: kind, reason: requestFailureReason(error) };
         return { status: kind };
       }
     },

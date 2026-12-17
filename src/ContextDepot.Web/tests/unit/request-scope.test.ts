@@ -1,5 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { classifyRequestError } from "../../src/lib/request-scope";
+import {
+  classifyRequestError,
+  requestFailureReason,
+} from "../../src/lib/request-scope";
 
 function httpError(status?: number) {
   return Object.assign(new Error("request failed"), {
@@ -20,4 +23,11 @@ describe("shared delete request outcomes", () => {
     expect(classifyRequestError(new Error("boom"))).toBe("failed");
     expect(classifyRequestError(undefined)).toBe("failed");
   });
+});
+
+test("deletion distinguishes access denial, service errors and uncertain delivery", () => {
+  expect(requestFailureReason(httpError(403))).toBe("forbidden");
+  expect(requestFailureReason(httpError(500))).toBe("unavailable");
+  for (const status of [undefined, 408, 502, 504])
+    expect(requestFailureReason(httpError(status))).toBe("unknown");
 });
