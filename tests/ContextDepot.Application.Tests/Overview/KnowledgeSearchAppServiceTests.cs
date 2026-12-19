@@ -59,6 +59,8 @@ public sealed class KnowledgeSearchAppServiceTests
         var result = await Create().SearchAsync("decision", null, default);
         Assert.Equal(new[] { "document", "context" }, result.Items.Select(x => x.Type));
         Assert.Equal("Best chunk", result.Items[0].Excerpt);
+        Assert.Null(result.Items[0].MatchReasons);
+        Assert.Equal("content", Assert.Single(result.Items[1].MatchReasons!).Kind);
         Assert.Equal("choice", result.Items[1].Title);
         Assert.True(result.Degraded);
     }

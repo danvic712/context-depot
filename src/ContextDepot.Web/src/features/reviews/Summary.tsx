@@ -21,6 +21,7 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import { reviews, title, useReviewText } from "./api";
 import type { ReviewRow, ReviewSummary } from "./contracts";
+import { reviewIssuePath } from "./review-filters";
 import "./reviews.css";
 
 import { Summary, useReviewSummary } from "./summary-context";
@@ -91,7 +92,11 @@ function ReviewLink({ row }: { row: ReviewRow }) {
     (row.targetCount > 1 ? " × " + row.targetCount : "");
   return (
     <Item asChild variant="default" size="sm">
-      <Link to={"/reviews/" + row.id} className="review-link">
+      <Link
+        to={reviewIssuePath(row.id)}
+        state={{ home: true }}
+        className="review-link"
+      >
         <Icon
           size={18}
           aria-label={t(row.kind)}

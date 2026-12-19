@@ -41,6 +41,9 @@ public sealed class DocumentAppService(
         sourceSafety.EnsureSafe(command.Title);
         var relativePath = workspace.StoragePath + "/" + normalizedPath;
         var incomingHash = DocumentContentHasher.Compute(command.Content);
+        await using var workspaceLock = await coordinator.AcquireAsync(DocumentWriteCoordinator.WorkspaceKey(workspace.Id), cancellationToken);
+        if (!await repository.WorkspaceExistsAsync(workspace.Id, cancellationToken))
+            throw new ContextDepotApplicationException(ApplicationErrorCodes.WorkspaceNotFound);
         await using var writeLock = await coordinator.AcquireAsync(workspace.Id + ":" + normalizedPath, cancellationToken);
 
         // Re-read both stores after acquiring the per-document lock. This prevents a stale
@@ -169,7 +172,12 @@ public sealed class DocumentAppService(
         var workspace = await workspaceAppService.GetAsync(document.WorkspaceId, cancellationToken)
             ?? throw new ContextDepotApplicationException(ApplicationErrorCodes.WorkspaceNotFound);
         await using var writeLock = await coordinator.AcquireAsync(workspace.Id + ":" + document.Path, cancellationToken);
-        var result = await repository.ArchiveAsync(documentId, timeProvider.GetUtcNow(), cancellationToken);
+        var current = await repository.GetByIdAsync(documentId, cancellationToken)
+            ?? throw new ContextDepotApplicationException(ApplicationErrorCodes.DocumentNotFound);
+        if (current.WorkspaceId != workspace.Id || current.Path != document.Path)
+            throw new ContextDepotApplicationException(ApplicationErrorCodes.DocumentConflict);
+        var result = await repository.ArchiveAsync(documentId, workspace.Id, document.Path,
+            timeProvider.GetUtcNow(), cancellationToken);
         if (result.Outcome == DocumentArchivePersistenceOutcome.NotFound)
         {
             throw new ContextDepotApplicationException(ApplicationErrorCodes.DocumentNotFound);

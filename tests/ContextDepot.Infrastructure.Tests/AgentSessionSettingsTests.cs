@@ -5,6 +5,7 @@ using ContextDepot.Application.Shared.Exceptions;
 using ContextDepot.Domain.Settings;
 using ContextDepot.Infrastructure.Access;
 using ContextDepot.Infrastructure.Migrations;
+using ContextDepot.Infrastructure.Repositories;
 using ContextDepot.Infrastructure.RuntimeConfiguration;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
@@ -18,6 +19,22 @@ namespace ContextDepot.Infrastructure.Tests;
 
 public sealed class AgentSessionSettingsTests
 {
+    [Fact]
+    public void Processing_and_timeout_queries_translate_without_reading_messages()
+    {
+        using var db = CreateDb();
+        var sql = AgentSessionSettingsRepository.ProcessingStates(db, new(), DateTimeOffset.UtcNow)
+            .GroupBy(x => x).Select(g => new { State = g.Key, Count = g.Count() }).ToQueryString();
+        Assert.Contains("GROUP BY", sql);
+        Assert.Contains("session_id IS NULL", sql);
+        Assert.Contains("workspace_access_grants", sql);
+        Assert.DoesNotContain("encrypted_content", sql);
+        var query = db.ContextItems.OrderForQuery("orders 生产环境请求超时")
+            .Take(10).Select(x => x.Id).ToQueryString();
+        Assert.Contains("ORDER BY", query);
+        Assert.Contains("LIMIT", query);
+    }
+
     private const string ActivityCollectionKey = "ActivityRecords:CollectionEnabled";
 
     private static ApplicationSetting[] Records(string? enabled = "false")

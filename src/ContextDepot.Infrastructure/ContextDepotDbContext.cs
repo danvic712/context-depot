@@ -95,6 +95,9 @@ public sealed class ContextDepotDbContext(
                 continue;
             affected.Add(entry.Entity.WorkspaceId);
             if (entry.State == EntityState.Deleted) continue;
+            if (entry.State == EntityState.Modified && entry.Properties.Any(p => p.IsModified &&
+                p.Metadata.Name is "Content" or "Title" or "Key" or "TagsJson" or "Kind" or "WorkspaceId"))
+                entry.Property("CaptureFingerprint").CurrentValue = null;
             if (entry.State == EntityState.Added || entry.Property(x => x.Content).IsModified)
                 entry.Property("CaptureText").CurrentValue = CaptureTerms.Split(entry.Entity.Content);
             if (entry.State == EntityState.Added || entry.Property(x => x.Title).IsModified ||

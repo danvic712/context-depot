@@ -5,6 +5,9 @@ namespace ContextDepot.Application.Settings.Contracts;
 /// <summary>Persists independent session capture and review switches.</summary>
 public interface IAgentSessionSettingsRepository
 {
+    /// <summary>Read aggregate processing counts without loading message content.</summary>
+    Task<CaptureProcessingSnapshot> GetProcessingAsync(CancellationToken cancellationToken);
+
     /// <summary>Read both flags and evidence availability.</summary>
     Task<AgentSessionSettingsDto> GetAsync(CancellationToken cancellationToken);
 

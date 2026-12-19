@@ -46,6 +46,18 @@ function holdPut() {
 const server = Bun.serve({
   port: 0,
   async fetch(request) {
+    if (
+      new URL(request.url).pathname ===
+      "/api/settings/agent-sessions/processing"
+    ) {
+      return Response.json({
+        enabled,
+        asOf: "2026-12-14T08:00:00Z",
+        queued: 2,
+        processing: 1,
+        deferred: 3,
+      });
+    }
     if (request.method === "PUT") {
       const body = (await request.json()) as {
         enabled: boolean;

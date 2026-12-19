@@ -107,7 +107,8 @@ public sealed class DocumentLinkValidator(IDocumentRepository repository, IMarkd
             return canonical is null ? ("target_content_unavailable", null) :
                 (null, MarkdownDocumentAnalysis.Parse(canonical.Content).HeadingIds);
         }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or
+            ContextDepotApplicationException { ErrorCode: ApplicationErrorCodes.KnowledgeMoveRecoveryPending })
         {
             return ("target_content_unavailable", null);
         }

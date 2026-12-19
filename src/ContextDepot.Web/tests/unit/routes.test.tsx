@@ -469,15 +469,18 @@ describe("Sidebar navigation", () => {
   });
 
   test("review routes reserve the queue and only show editor placeholders for a detail", () => {
-    for (const pathname of ["/reviews", "/reviews/issue"]) {
+    for (const pathname of [
+      "/reviews",
+      "/reviews/context/context-id",
+      "/reviews/issues/issue",
+    ]) {
       const html = renderToStaticMarkup(<AppLoading pathname={pathname} />);
       expect(html).toContain("page reviews");
-      expect(html).toContain("review-rows-skeleton");
-      expect(html.includes("review-detail-skeleton")).toBe(
-        pathname !== "/reviews",
-      );
+      const detail = pathname.includes("/issues/");
+      expect(html.includes("review-rows-skeleton")).toBe(!detail);
+      expect(html.includes("review-detail-skeleton")).toBe(detail);
       expect(html).not.toContain("review-empty-surface");
-      expect(html).toContain("review-columns");
+      expect(html.includes("review-columns")).toBe(!detail);
       expect(html).not.toContain("review-hint");
     }
   });

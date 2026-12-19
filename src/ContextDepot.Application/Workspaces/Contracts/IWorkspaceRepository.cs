@@ -5,6 +5,15 @@ namespace ContextDepot.Application.Workspaces.Contracts;
 
 public interface IWorkspaceRepository
 {
+    /// <summary>Previews the exact subtree managed by the current web caller.</summary>
+    Task<WorkspaceDeletionPreview> PreviewDeletionAsync(Guid workspaceId, CancellationToken cancellationToken);
+
+    /// <summary>Lists the document write-lock keys of the subtree, sorted and unique, for acquisition before deletion.</summary>
+    Task<string[]> ListDocumentWriteKeysAsync(Guid workspaceId, CancellationToken cancellationToken);
+
+    /// <summary>Removes the reviewed subtree and its owned data. The caller must hold the subtree's document write leases.</summary>
+    Task DeleteAsync(Guid workspaceId, string revision, CancellationToken cancellationToken);
+
     Task<Workspace?> GetByIdAsync(Guid workspaceId, CancellationToken cancellationToken);
 
     Task<WorkspacePathLookup?> GetByIdWithPathAsync(Guid workspaceId, CancellationToken cancellationToken);

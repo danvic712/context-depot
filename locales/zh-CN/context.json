@@ -1,4 +1,10 @@
 {
+  "KnowledgeMoveSourceChanged": "来源资料已变化，请刷新。",
+  "KnowledgeMoveSourceOutOfSync": "原文与登记内容不一致，请先同步来源文档。",
+  "KnowledgeMoveDestinationOccupied": "目标路径已被占用。",
+  "KnowledgeMoveDuplicate": "目标空间存在重复知识或同键记录。",
+  "KnowledgeMoveRecoveryPending": "文档正在等待移动恢复，请联系管理员核对。",
+  "KnowledgeMoveConflict": "目标已被占用或原资料已变更。",
   "ContextNotFound": "没有找到这条 Context，请刷新后重试。",
   "ContextConcurrencyConflict": "这条 Context 刚刚被其他操作更新，请刷新后再试。",
   "ContextWriteFailed": "无法保存这条 Context，请稍后重试。",

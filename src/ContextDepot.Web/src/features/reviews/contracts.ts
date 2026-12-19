@@ -34,6 +34,7 @@ export interface ReviewCount {
 }
 /** ReviewDetail management payload. */
 export interface ReviewDetail {
+  timeoutChange?: string;
   issue: ReviewRow;
   reason: string;
   targets: ReviewRecord[];

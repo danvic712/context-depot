@@ -1,3 +1,4 @@
+import { CaptureProcessing } from "./CaptureProcessing";
 import { ChevronRightIcon } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Switch } from "@/components/ui/switch";
@@ -98,6 +99,10 @@ export function SessionMemoryFields(props: Props) {
           </section>
         );
       })}
+      {data &&
+        !props.placeholder &&
+        !props.busy &&
+        (data.enabled ? <CaptureProcessing /> : <p>{t("memoryOff")}</p>)}
       <section className="settings-session-memory-guidance">
         <section aria-labelledby="session-memory-disabled-title">
           <h3 id="session-memory-disabled-title">

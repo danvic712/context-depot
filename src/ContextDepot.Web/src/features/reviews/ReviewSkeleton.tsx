@@ -52,6 +52,17 @@ export function ReviewDetailSkeleton() {
 
 /** Match the responsive queue and inline comparison during route navigation. */
 export function ReviewRouteSkeleton({ detail }: { detail: boolean }) {
+  if (detail)
+    return (
+      <section className="review-workbench" aria-hidden="true">
+        <PageHeaderSkeleton actions={<Skeleton className="h-10 w-28" />} />
+        <Card className="review-card review-single">
+          <section className="review-loading">
+            <ReviewDetailSkeleton />
+          </section>
+        </Card>
+      </section>
+    );
   return (
     <section className="review-workbench" aria-hidden="true">
       <PageHeaderSkeleton actions={<Skeleton className="h-10 w-28" />} />
@@ -64,14 +75,6 @@ export function ReviewRouteSkeleton({ detail }: { detail: boolean }) {
       <Card className="review-card review-queue">
         <section className="review-rows">
           <Skeleton className="review-columns h-11" />
-          {detail && (
-            <>
-              <ReviewRowsSkeleton count={1} />
-              <section className="review-loading">
-                <ReviewDetailSkeleton />
-              </section>
-            </>
-          )}
           <ReviewRowsSkeleton />
         </section>
       </Card>

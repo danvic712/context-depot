@@ -44,12 +44,7 @@ public sealed partial class ContextAppService(
         }
         else
         {
-            var duplicatePolicy = command.Kind switch
-            {
-                ContextKind.Fact or ContextKind.Preference or ContextKind.Decision or ContextKind.Goal => UnkeyedDuplicatePolicy.ExactContent,
-                ContextKind.Event when !string.IsNullOrWhiteSpace(context.SourceRef) => UnkeyedDuplicatePolicy.SourceIdentity,
-                _ => UnkeyedDuplicatePolicy.None
-            };
+            var duplicatePolicy = KnowledgeMovePolicy.Identity(context);
             result = await repository.SaveUnkeyedAsync(context, duplicatePolicy, now, cancellationToken);
         }
 

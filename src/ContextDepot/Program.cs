@@ -89,6 +89,17 @@ try
         return Task.CompletedTask;
     }).AddOperationTransformer((operation, context, _) =>
     {
+        if (context.Description.ActionDescriptor is Microsoft.AspNetCore.Mvc.Controllers.ControllerActionDescriptor action &&
+            action.ControllerTypeInfo.AsType() == typeof(ContextDepot.Controllers.KnowledgeMoveController))
+        {
+            operation.Parameters ??= [];
+            operation.Parameters.Add(new OpenApiParameter
+            {
+                Name = "X-ContextDepot-Management", In = ParameterLocation.Header, Required = true,
+                Description = "Set to web for trusted same-origin management requests.",
+                Schema = new OpenApiSchema { Type = JsonSchemaType.String }
+            });
+        }
         // MVC flattens query DTOs; these properties do not go through the JSON schema transform.
         foreach (var parameter in context.Description.ParameterDescriptions)
         {

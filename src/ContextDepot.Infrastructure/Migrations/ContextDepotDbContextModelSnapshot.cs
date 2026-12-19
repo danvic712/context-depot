@@ -783,6 +783,10 @@ namespace ContextDepot.Infrastructure.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
+                    b.Property<string>("CaptureFingerprint")
+                        .HasColumnType("text")
+                        .HasColumnName("capture_fingerprint");
+
                     b.PrimitiveCollection<string[]>("CaptureProperties")
                         .HasColumnType("text[]")
                         .HasColumnName("capture_properties");

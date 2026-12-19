@@ -13,6 +13,7 @@ public sealed class ContextItemConfiguration : IEntityTypeConfiguration<ContextI
             table.HasCheckConstraint("ck_context_items_importance", "importance BETWEEN 0 AND 100");
             table.HasCheckConstraint("ck_context_items_confidence", "confidence IS NULL OR (confidence >= 0 AND confidence <= 1)");
         });
+        entity.Property<string>("CaptureFingerprint").HasColumnName("capture_fingerprint").IsRequired(false);
         entity.Property<string[]>("CaptureProperties").HasColumnName("capture_properties").HasColumnType("text[]").IsRequired(false);
         entity.Property<string[]>("CaptureText").HasColumnName("capture_text").HasColumnType("text[]").IsRequired(false);
         entity.HasIndex("CaptureProperties").HasDatabaseName("ix_capture_properties").HasMethod("gin").HasFilter("status = 'Active'");

@@ -75,6 +75,7 @@ public sealed class ContextBootstrapAppService : IContextBootstrapAppService
         }
 
         var query = request.Query?.Trim() ?? string.Empty;
+        var target = RequestTimeout.Query(query);
         var queryTokens = BootstrapQueryTokenizer.Tokenize(query);
         var permittedWorkspaceIds = workspaceAccess.HasUnrestrictedAccess
             ? null
@@ -95,10 +96,17 @@ public sealed class ContextBootstrapAppService : IContextBootstrapAppService
 
             scopeResolution = new ScopeResolution(ScopeResolutionStatus.Resolved, resolvedPaths);
         }
+        if (scopeResolution is { Status: ScopeResolutionStatus.Resolved, Workspaces.Count: 1 })
+        {
+            var path = scopeResolution.Workspaces.Single();
+            query = ContentQuery(query, path);
+            target ??= RequestTimeout.ScopedQuery(query, path);
+            queryTokens = BootstrapQueryTokenizer.Tokenize(query);
+        }
         var bootstrapQuery = new BootstrapQuery(
             scopeIds ?? permittedWorkspaceIds,
             timeProvider.GetUtcNow(),
-            Query: query);
+            Query: query, Target: target);
         // Keep the full visible topology for canonical paths, but constrain knowledge
         // before candidate limits when the caller has supplied an explicit scope.
         var workspaces = await repository.FindScopeCandidatesAsync(
@@ -128,7 +136,8 @@ public sealed class ContextBootstrapAppService : IContextBootstrapAppService
         var semanticUsed = false;
         var retrievalDegraded = false;
         var hasExplicitScope = request.Workspaces is { Count: > 0 };
-        if (semanticFallbackDecider.ShouldUseForScope(query, hasExplicitScope, scopeResolution))
+        var usedScopeQuery = semanticFallbackDecider.ShouldUseForScope(query, hasExplicitScope, scopeResolution);
+        if (usedScopeQuery)
         {
             var semantic = await semanticSearcher.SearchAsync(
                 new SemanticCandidateQuery(
@@ -158,6 +167,23 @@ public sealed class ContextBootstrapAppService : IContextBootstrapAppService
             }
         }
 
+        // Scope discovery can exhaust a global candidate limit. Retrieve again inside the resolved scope.
+        var embeddingQuery = query;
+        if (!hasExplicitScope && scopeResolution.Status == ScopeResolutionStatus.Resolved &&
+            scopeIds is { Count: 1 } && workspacePaths.TryGetValue(scopeIds.Single(), out var resolvedPath))
+        {
+            query = ContentQuery(query, resolvedPath);
+            queryTokens = BootstrapQueryTokenizer.Tokenize(query);
+            var scoped = bootstrapQuery with { WorkspaceIds = scopeIds, Query = query };
+            contexts = await repository.FindContextCandidatesAsync(scoped, cancellationToken);
+            chunks = await repository.FindDocumentCandidatesAsync(scoped, cancellationToken);
+            if (query.Length == 0)
+            {
+                semanticContexts = [];
+                semanticDocuments = [];
+            }
+        }
+
         var lexical = RetrievalCandidateComposer.AnalyzeLexical(
             contexts,
             chunks,
@@ -165,7 +191,7 @@ public sealed class ContextBootstrapAppService : IContextBootstrapAppService
             query,
             queryTokens,
             scopeIds);
-        var shouldUseSemanticRetrieval = scopeIds is not { Count: 0 } &&
+        var shouldUseSemanticRetrieval = query.Length > 0 && scopeIds is not { Count: 0 } &&
             (semanticUsed || semanticFallbackDecider.ShouldUseForRetrieval(
                 queryTokens.Count > 0,
                 lexical.HasCandidates,
@@ -180,7 +206,7 @@ public sealed class ContextBootstrapAppService : IContextBootstrapAppService
                     retrievalSettings.Semantic.CandidateTopKPerSource,
                     bootstrapQuery.Now,
                     retrievalSettings.Semantic.OversampleFactor),
-                query,
+                usedScopeQuery ? embeddingQuery : query,
                 queryEmbeddingCache,
                 logger,
                 cancellationToken);
@@ -207,7 +233,7 @@ public sealed class ContextBootstrapAppService : IContextBootstrapAppService
                     queryTokens.Count > 0),
                 scopeIds,
                 semanticUsed,
-                retrievalDegraded),
+                retrievalDegraded, target),
             hybridCandidateRanker,
             retrievalDeduplicator);
         var rankedContexts = composed.Contexts
@@ -222,7 +248,7 @@ public sealed class ContextBootstrapAppService : IContextBootstrapAppService
             rankedDocuments,
             request.MaxTokens,
             composed.Contexts.ToDictionary(x => x.Context.Id, x => x.Score),
-            composed.Documents.ToDictionary(x => x.Document.Id, x => x.Score));
+            composed.Documents.ToDictionary(x => x.Document.Id, x => x.Score), target);
         return new BootstrapResult(
             scopeResolution,
             selection.Contexts,
@@ -231,4 +257,12 @@ public sealed class ContextBootstrapAppService : IContextBootstrapAppService
             selection.EstimatedTokens);
     }
 
+    private static string ContentQuery(string query, string path)
+    {
+        if (string.Equals(path, query, StringComparison.OrdinalIgnoreCase)) return string.Empty;
+        // A single slug may be the service name itself.
+        if (!path.Contains('/')) return query;
+        return string.Join(' ', query.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)
+            .Where(token => !token.Equals(path, StringComparison.OrdinalIgnoreCase)));
+    }
 }

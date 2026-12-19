@@ -34,11 +34,11 @@ internal sealed class WorkspaceScopeResolver(ScopeCandidateRanker ranker)
             var pathTokens = BootstrapQueryTokenizer.Tokenize($"{path} {workspace.Name}");
             var pathScore = BootstrapQueryTokenizer.CountMatches(queryTokens, pathTokens);
             var contextScore = contextsByWorkspace[workspace.Id]
-                .Select(x => ranker.ScoreContext(x, path, string.Empty, queryTokens) - x.Importance / 100d)
+                .Select(x => ranker.ScoreContext(x, string.Empty, queryTokens) - x.Importance / 100d)
                 .DefaultIfEmpty(0)
                 .Max();
             var documentScore = chunksByWorkspace[workspace.Id]
-                .Select(x => ranker.ScoreDocument(x, path, string.Empty, queryTokens))
+                .Select(x => ranker.ScoreDocument(x, string.Empty, queryTokens))
                 .DefaultIfEmpty(0)
                 .Max();
             var score = pathScore * 5 + contextScore + documentScore;

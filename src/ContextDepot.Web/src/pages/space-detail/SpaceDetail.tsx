@@ -17,7 +17,11 @@ import { SpaceDetailHeading } from "@/features/spaces/SpaceDetailHeading";
 import { SpaceContents } from "@/features/spaces/SpaceContents";
 import { SpaceSwitcher } from "@/features/spaces/SpaceBrowser";
 import "@/styles/spaces.css";
-import { workspaceDirectoryParams } from "@/features/spaces/directory-query";
+import { DeleteWorkspaceDialog } from "@/features/spaces/DeleteWorkspaceDialog";
+import {
+  workspaceDetailTarget,
+  workspaceDirectoryParams,
+} from "@/features/spaces/directory-query";
 import { SpaceBreadcrumbs } from "@/features/spaces/SpaceBreadcrumbs";
 import {
   readSpacePanelPage,
@@ -92,6 +96,20 @@ export function SpaceDetail() {
           <span>{t("spacesSearchAction")}</span>
         </Link>
       </Button>
+      <DeleteWorkspaceDialog
+        key={space.id}
+        space={space}
+        onRefresh={() => void revalidate()}
+        onDeleted={() => {
+          const parent = data.ancestors.at(-1);
+          void navigate(
+            parent
+              ? workspaceDetailTarget(parent.id, directory, "children")
+              : `/spaces${directory.size ? `?${directory}` : ""}`,
+            { replace: true },
+          );
+        }}
+      />
     </>
   );
   return (

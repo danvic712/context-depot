@@ -11,6 +11,10 @@ namespace ContextDepot.Infrastructure.Repositories;
 
 public sealed class DocumentRepository(ContextDepotDbContext db) : IDocumentRepository
 {
+    /// <inheritdoc />
+    public Task<bool> WorkspaceExistsAsync(Guid workspaceId, CancellationToken cancellationToken) =>
+        db.Workspaces.AnyAsync(x => x.Id == workspaceId, cancellationToken);
+
     public Task<Document?> GetByIdAsync(Guid documentId, CancellationToken cancellationToken) =>
         db.Documents.AsNoTracking().Include(x => x.Chunks).SingleOrDefaultAsync(x => x.Id == documentId, cancellationToken);
 
@@ -86,10 +90,11 @@ public sealed class DocumentRepository(ContextDepotDbContext db) : IDocumentRepo
         }
     }
 
-    public async Task<DocumentArchivePersistenceResult> ArchiveAsync(Guid documentId, DateTimeOffset now, CancellationToken cancellationToken)
+    public async Task<DocumentArchivePersistenceResult> ArchiveAsync(Guid documentId, Guid workspaceId, string path, DateTimeOffset now, CancellationToken cancellationToken)
     {
         await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken);
-        var document = await db.Documents.SingleOrDefaultAsync(x => x.Id == documentId, cancellationToken);
+        var document = await db.Documents.SingleOrDefaultAsync(x => x.Id == documentId &&
+            x.WorkspaceId == workspaceId && x.Path == path, cancellationToken);
         if (document is null)
         {
             return new DocumentArchivePersistenceResult(DocumentArchivePersistenceOutcome.NotFound);

@@ -17,12 +17,45 @@ using Npgsql;
 namespace ContextDepot.Infrastructure.AgentSessions;
 
 public sealed class SessionCaptureCycleRunner(IServiceScopeFactory scopes,
-    IOptionsMonitor<SessionCaptureOptions> options, ILogger<SessionCaptureCycleRunner> logger)
+    IOptionsMonitor<SessionCaptureOptions> options, ILogger<SessionCaptureCycleRunner> logger, TimeProvider? timeProvider = null)
 {
-    public async Task RunAsync(CancellationToken cancellationToken)
+    private readonly TimeProvider clock = timeProvider ?? TimeProvider.System;
+    private readonly SemaphoreSlim serial = new(1);
+    private bool routeNext;
+
+    /// <summary>Run scheduled maintenance and bounded processing.</summary>
+    public Task RunAsync(CancellationToken cancellationToken) => RunBatchAsync(true, cancellationToken);
+
+    /// <summary>Process a coalesced notification without repeating retention cleanup.</summary>
+    public Task WakeAsync(CancellationToken cancellationToken) => RunBatchAsync(false, cancellationToken);
+
+    private async Task RunBatchAsync(bool maintenance, CancellationToken cancellationToken)
     {
-        await using (var cleanupScope = InternalScope())
+        await serial.WaitAsync(cancellationToken);
+        try
         {
+            await PrepareAsync(maintenance, cancellationToken);
+            var started = clock.GetTimestamp();
+            var empty = 0;
+            var claimed = 0;
+            while (options.CurrentValue.Enabled && empty < 2 && claimed < 8 && clock.GetElapsedTime(started) < TimeSpan.FromSeconds(20))
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var routing = routeNext;
+                routeNext = !routing;
+                var worked = routing ? await RouteAsync(cancellationToken) : await ExtractAsync(cancellationToken);
+                if (worked) { claimed++; empty = 0; }
+                else empty++;
+            }
+        }
+        finally { serial.Release(); }
+    }
+
+    private async Task PrepareAsync(bool maintenance, CancellationToken cancellationToken)
+    {
+        if (maintenance)
+        {
+            await using var cleanupScope = InternalScope();
             await cleanupScope.ServiceProvider.GetRequiredService<ISessionCaptureRepository>().CleanupAsync(cancellationToken);
             await cleanupScope.ServiceProvider.GetRequiredService<ISessionCaptureInboxRepository>().CleanupAsync(256, cancellationToken);
         }
@@ -35,16 +68,14 @@ public sealed class SessionCaptureCycleRunner(IServiceScopeFactory scopes,
             await using var promoteScope = InternalScope();
             await promoteScope.ServiceProvider.GetRequiredService<ISessionCaptureInboxRepository>().PromoteAsync(locator, cancellationToken);
         }
-        await ExtractAsync(cancellationToken);
-        if (options.CurrentValue.Enabled) await RouteAsync(cancellationToken);
     }
 
-    private async Task ExtractAsync(CancellationToken cancellationToken)
+    private async Task<bool> ExtractAsync(CancellationToken cancellationToken)
     {
         await using var queueScope = InternalScope();
         var queue = queueScope.ServiceProvider.GetRequiredService<ISessionCaptureRepository>();
         var turn = await queue.ClaimAsync(cancellationToken);
-        if (turn is null) return;
+        if (turn is null) return false;
         try
         {
             await using var processingScope = scopes.CreateAsyncScope();
@@ -73,9 +104,10 @@ public sealed class SessionCaptureCycleRunner(IServiceScopeFactory scopes,
             };
             await queue.FinishAsync(turn, new(disposition, disposition == SessionCaptureDisposition.Retry ? null : code, code), cancellationToken);
         }
+        return true;
     }
 
-    private async Task RouteAsync(CancellationToken cancellationToken)
+    private async Task<bool> RouteAsync(CancellationToken cancellationToken)
     {
         RouteLocator[] locators;
         await using (var scan = InternalScope())
@@ -105,7 +137,7 @@ public sealed class SessionCaptureCycleRunner(IServiceScopeFactory scopes,
                 {
                     var preparation = workScope.ServiceProvider.GetRequiredService<SessionWorkspacePreparation>();
                     var started = await preparation.BeginAsync(lease, decision, cancellationToken);
-                    if (started is null) continue;
+                    if (started is null) return true;
                     lease = started;
                     decision = await preparation.PrepareAsync(lease, decision, cancellationToken);
                 }
@@ -120,11 +152,12 @@ public sealed class SessionCaptureCycleRunner(IServiceScopeFactory scopes,
                     exception is System.Text.Json.JsonException ? "invalid_routing_response" : "routing_unavailable");
                 logger.LogWarning("Session routing failed for turn receipt {ReceiptId}; transient={Transient}.", locator.RouteId, transient);
             }
-            if (decision.Decision == "committed") break;
+            if (decision.Decision == "committed") return true;
             await inbox.CompleteRouteAsync(lease, decision, cancellationToken);
             if (decision.Decision == "resolved") await inbox.PromoteAsync(locator, cancellationToken);
-            if (decision.Decision != "budget_deferred") break;
+            return true;
         }
+        return false;
     }
 
     private static async Task<AuthorizedWorkspaceSnapshot> SnapshotAsync(ContextDepotDbContext db, RouteLocator locator, CancellationToken ct)

@@ -1,7 +1,34 @@
 import { useState, useEffect, useRef } from "react";
 import { Link, useNavigate } from "react-router";
-import { Flag, ScanSearch } from "lucide-react";
+import { contextReviewsPath, reviewIssuePath } from "./review-filters";
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@/components/ui/collapsible";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import {
+  Flag,
+  ScanSearch,
+  ChevronRight,
+  Link2,
+  Check,
+  CircleAlert,
+  Scan as ScopeIcon,
+  FileQuestion,
+  History,
+  FolderInput,
+  Languages,
+  X,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { FieldSet, FieldLegend } from "@/components/ui/field";
+import {
+  Item,
+  ItemContent,
+  ItemTitle,
+  ItemActions,
+} from "@/components/ui/item";
 import { AppSelect } from "@/components/ui/AppSelect";
 import { Spinner } from "@/components/ui/spinner";
 import { Input } from "@/components/ui/input";
@@ -31,7 +58,7 @@ export function TargetSearch({
 }: {
   workspace: string;
   exclude?: string;
-  onSelect: (id: string) => void;
+  onSelect: (id: string, title: string) => void;
 }) {
   const t = useReviewText();
   const [query, set] = useState("");
@@ -84,7 +111,8 @@ export function TargetSearch({
           key={h.id}
           variant="outline"
           onClick={() => {
-            onSelect(h.id);
+            onSelect(h.id, h.title);
+            show(undefined);
             set("");
           }}
         >
@@ -95,25 +123,43 @@ export function TargetSearch({
   );
 }
 
+const reportIcons = [
+  CircleAlert,
+  ScopeIcon,
+  FileQuestion,
+  History,
+  FolderInput,
+  Languages,
+];
+
+/** Report a knowledge issue without changing the saved record. */
 export function Report({
+  recordTitle,
   id,
   workspace,
+  searchReturn,
+  relatedCount,
   independent = false,
 }: {
   id: string;
   workspace?: string;
+  searchReturn?: string;
+  relatedCount?: number;
+  recordTitle?: string;
   independent?: boolean;
 }) {
   const t = useReviewText();
   const [open, toggle] = useState(false),
     [kind, choose] = useState(reports[0]),
-    [related, select] = useState<string>();
+    [related, select] = useState<{ id: string; title: string }>();
   const [busy, set] = useState(false),
     [error, fail] = useState(""),
-    [count, total] = useState(0);
+    [ownCount, total] = useState(0);
+  const count = relatedCount ?? ownCount;
   const navigate = useNavigate();
   const { refresh } = useReviewSummary();
   useEffect(() => {
+    if (searchReturn) return;
     const c = new AbortController();
     reviews
       .summary(c.signal, id)
@@ -122,15 +168,15 @@ export function Report({
       })
       .catch(() => {});
     return () => c.abort();
-  }, [id]);
+  }, [id, searchReturn]);
   async function submit() {
     set(true);
     fail("");
     try {
-      const r = await reviews.report(id, kind, related);
+      const r = await reviews.report(id, kind, related?.id);
       refresh();
       toggle(false);
-      navigate("/reviews/" + r.id);
+      navigate(reviewIssuePath(r.id), { state: { searchReturn } });
     } catch (e) {
       fail(failure(e));
     } finally {
@@ -138,7 +184,18 @@ export function Report({
     }
   }
   return (
-    <Dialog open={open} onOpenChange={toggle}>
+    <Dialog
+      open={open}
+      onOpenChange={(value) => {
+        if (busy) return;
+        toggle(value);
+        if (!value) {
+          choose(reports[0]);
+          fail("");
+          select(undefined);
+        }
+      }}
+    >
       <DialogTrigger asChild>
         <Button
           variant="outline"
@@ -150,39 +207,99 @@ export function Report({
           {independent && t("independent")}
         </Button>
       </DialogTrigger>
-      <DialogContent>
-        <DialogTitle>{t("flag")}</DialogTitle>
-        <DialogDescription>{t("choose")}</DialogDescription>
-        {count > 0 && (
-          <Link to={"/reviews?contextId=" + id}>
-            {t("related")} ({count})
-          </Link>
-        )}
-        <AppSelect
-          label={t("kind")}
-          options={reports.map((value) => ({ value, label: t(value) }))}
-          value={kind}
-          onChange={choose}
-        />
-        {workspace && (
-          <details>
-            <summary>{t("relatedRecord")}</summary>
-            <TargetSearch
-              workspace={workspace}
-              exclude={id}
-              onSelect={select}
-            />
-            {related && (
-              <Button variant="ghost" onClick={() => select(undefined)}>
-                {related} ×
+      <DialogContent
+        className="report-dialog"
+        closeLabel={t("close")}
+        closeDisabled={busy}
+      >
+        <DialogHeader>
+          <DialogTitle>
+            <Flag size={19} />
+            {t("flag")}
+          </DialogTitle>
+          <DialogDescription>{t("reportHint")}</DialogDescription>
+        </DialogHeader>
+        <Item variant="muted" size="sm" className="report-record">
+          <ItemContent className="min-w-0 basis-40">
+            <ItemTitle className="line-clamp-2 break-words">
+              {recordTitle || workspace}
+            </ItemTitle>
+          </ItemContent>
+          {count > 0 && (
+            <ItemActions>
+              <Button variant="ghost" asChild>
+                <Link to={contextReviewsPath(id)} state={{ searchReturn }}>
+                  {t("related")} ({count})<ChevronRight />
+                </Link>
               </Button>
-            )}
-          </details>
+            </ItemActions>
+          )}
+        </Item>
+        <FieldSet disabled={busy} className="min-w-0">
+          <FieldLegend variant="label">{t("reportType")}</FieldLegend>
+          <ToggleGroup
+            type="single"
+            variant="outline"
+            spacing={2}
+            value={kind}
+            onValueChange={(v) => {
+              if (v) choose(v);
+            }}
+            aria-label={t("reportType")}
+          >
+            {reports.map((value, index) => {
+              const Icon = reportIcons[index]!;
+              return (
+                <ToggleGroupItem key={value} value={value}>
+                  <Icon />
+                  {t(value)}
+                  {kind === value && <Check className="report-check" />}
+                </ToggleGroupItem>
+              );
+            })}
+          </ToggleGroup>
+        </FieldSet>
+        {workspace && (
+          <Collapsible className="report-compare">
+            <CollapsibleTrigger asChild>
+              <Button disabled={busy} variant="ghost">
+                <Link2 />
+                {t("relatedRecord")}
+                <ChevronRight />
+              </Button>
+            </CollapsibleTrigger>
+            <CollapsibleContent>
+              {related ? (
+                <Button
+                  disabled={busy}
+                  variant="outline"
+                  onClick={() => select(undefined)}
+                >
+                  <span>{related.title}</span>
+                  <X />
+                </Button>
+              ) : (
+                <TargetSearch
+                  workspace={workspace}
+                  exclude={id}
+                  onSelect={(id, title) => select({ id, title })}
+                />
+              )}
+            </CollapsibleContent>
+          </Collapsible>
         )}
         {error && <small role="alert">{t(error)}</small>}
-        <Button disabled={busy} onClick={submit}>
-          {t("flag")}
-        </Button>
+        <DialogFooter className="report-footer">
+          <DialogClose asChild>
+            <Button disabled={busy} variant="outline">
+              {t("cancelReport")}
+            </Button>
+          </DialogClose>
+          <Button disabled={busy} onClick={submit}>
+            {busy ? <Spinner /> : <Flag />}
+            {t("submitReport")}
+          </Button>
+        </DialogFooter>
       </DialogContent>
     </Dialog>
   );

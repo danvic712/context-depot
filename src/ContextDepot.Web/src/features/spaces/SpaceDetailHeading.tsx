@@ -3,7 +3,12 @@ import {
   PageHeaderSkeleton,
 } from "@/components/content/PageHeader";
 import type { ReactNode } from "react";
-import { ChevronDownIcon, FolderIcon, SearchIcon } from "lucide-react";
+import {
+  ChevronDownIcon,
+  FolderIcon,
+  SearchIcon,
+  Trash2Icon,
+} from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { SpaceActionSkeleton } from "./SpaceActionSkeleton";
 import type { WorkspaceSummary } from "./workspace-summary";
@@ -53,6 +58,13 @@ export function SpaceDetailHeadingSkeleton() {
             <span>
               {ready ? t("spacesSearchAction") : "\u00a0\u00a0\u00a0\u00a0"}
             </span>
+          </SpaceActionSkeleton>
+          <SpaceActionSkeleton
+            className="space-delete-action"
+            variant="outline"
+            size="icon"
+          >
+            <Trash2Icon />
           </SpaceActionSkeleton>
         </>
       }

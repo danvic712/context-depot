@@ -3,6 +3,7 @@ import { httpClient } from "../../src/lib/http-client";
 import {
   getAgentSessionSettings,
   parseAgentSessionSettings,
+  parseProcessing,
   saveAgentSessionSettings,
 } from "../../src/features/settings/settings-api";
 
@@ -155,4 +156,23 @@ describe("Session memory API", () => {
     controller.abort();
     await expect(getAgentSessionSettings(controller.signal)).rejects.toThrow();
   });
+});
+
+test("processing counts must be present and nonnegative when enabled", () => {
+  const snapshot = {
+    enabled: true,
+    asOf: "2026-12-14T08:00:00Z",
+    queued: 2,
+    processing: 1,
+    deferred: 0,
+  };
+  expect(parseProcessing(snapshot)).toEqual(snapshot);
+  expect(parseProcessing({ ...snapshot, enabled: false })).toEqual({
+    enabled: false,
+    asOf: snapshot.asOf,
+  });
+  expect(() => parseProcessing({ ...snapshot, queued: -1 })).toThrow();
+  expect(() =>
+    parseProcessing({ ...snapshot, processing: undefined }),
+  ).toThrow();
 });

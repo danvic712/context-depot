@@ -68,6 +68,24 @@ public sealed class KnowledgeReviewTests
     public void ConservativeComparison(string a, string b, string? expected) => Assert.Equal(expected, ReviewPolicy.Compare(a, b));
 
     [Fact]
+    public async Task Timeout_change_requires_a_single_verified_original_and_live_evidence()
+    {
+        var current = await service.DetailAsync(issue.Id, null, ct);
+        var detail = current with
+        {
+            Issue = current.Issue with { Source = "capture" },
+            Targets = [current.Targets.Single() with { MatchReason = "capture", Content = "orders 生产环境请求超时为 60 秒。" }],
+            Evidence = new("available", [new(0, "orders 生产环境请求超时为 90000 毫秒。", "prod.timeout", "decision", [])]),
+            AllowedActions = [new("adopt", true, null)],
+            RequiresTargetConfirmation = false
+        };
+        Assert.Equal("orders · 生产环境 · 60 s → 90 s", detail.TimeoutChange);
+        Assert.Null((detail with { RequiresTargetConfirmation = true }).TimeoutChange);
+        Assert.Null((detail with { Evidence = detail.Evidence with { State = "expired" } }).TimeoutChange);
+        Assert.Null((detail with { Targets = [detail.Targets.Single() with { MatchReason = "recommended" }] }).TimeoutChange);
+    }
+
+    [Fact]
     public async Task Correction_preserves_history_and_replays_without_writing_twice()
     {
         var cmd = new ReviewCommand(1, "correct", item.Id, "Timeout 45 seconds");

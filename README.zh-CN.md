@@ -227,7 +227,7 @@ env_http_headers = { "X-ContextDepot-Key" = "CONTEXTDEPOT_MCP_TOKEN" }
 
 重启 Codex 以加载配置，再开启新聊天。使用项目级 Hook 时，请在该受信任项目中开启。用 `/mcp` 确认 ContextDepot 已连接且提供 `session_capture`，并在桌面端**设置 → Hooks**或 CLI 的 `/hooks` 中审查并信任两条规则。
 
-说一条明确、希望长期保留的项目决策，带上项目名。若要验证创建子空间，也可以写明一个现有的父空间。完成一轮后，在 ContextDepot 网页的目标空间搜索该决策。处理任务每分钟运行一次，结果可能需要等待几个周期。
+说一条明确、希望长期保留的项目决策，带上项目名。若要验证创建子空间，也可以写明一个现有的父空间。完成一轮后，在 ContextDepot 网页的目标空间搜索该决策。新回合配对完成后会唤醒后台处理，每分钟另有定时扫描。在「设置 → 会话记忆」查看已配对回合的处理概况。
 
 如果从 MCP 调用的结构化结果中取到了 `receiptId` 或 `turnReceiptId`，可以任选其一用 `session_capture_status` 查询。`accepted` 表示已入队，`saved` 表示已保存。用返回的 Context ID 调用 `context_get` 可以检查空间、摘要和用户原文。
 
@@ -303,9 +303,9 @@ CaptureQuality 迁移会增加索引和修订号触发器。升级前请备份�
 
 ## 后台处理
 
-仅运行**一个应用实例**。会话捕获、索引修复、应用设置刷新和推理刷新通过同进程的 Hangfire.InMemory 每分钟执行一次。同类任务重叠时跳过，不并发执行。捕获吞吐仍受现有单轮处理上限限制，配置变更可能经过多个分钟周期才被所有后台任务使用。
+仅运行**一个应用实例**。会话捕获补扫、知识审核、索引修复、应用设置刷新和推理刷新通过同进程的 Hangfire.InMemory 每分钟执行一次。同类任务重叠时跳过，不并发执行。捕获吞吐仍受现有单轮处理上限限制，配置变更可能经过多个分钟周期才被所有后台任务使用。
 
-Hangfire 的定义、排队任务和执行历史只保存在内存中。重启会清空这些状态并重新注册四个定时任务；下一周期扫描 PostgreSQL 中已有的业务队列，中断的业务工作可能等待原租约到期后再继续。不补跑错过的分钟。PostgreSQL 仍用于业务数据，但不新增 Hangfire schema 或数据库权限，也不提供 Hangfire Dashboard。
+Hangfire 的定义、排队任务和执行历史只保存在内存中。重启会清空这些状态并重新注册定时任务；下一周期扫描 PostgreSQL 中已有的业务队列，中断的业务工作可能等待原租约到期后再继续。不补跑错过的分钟。PostgreSQL 仍用于业务数据，但不新增 Hangfire schema 或数据库权限，也不提供 Hangfire Dashboard。
 
 升级时先停止旧应用进程，再启动新版。启动迁移会删除数据库中废弃的 `IndexRepair:PollIntervalSeconds` 设置。应用忽略 JSON 中的 `ContextDepot:IndexRepair:PollIntervalSeconds` 和环境变量 `ContextDepot__IndexRepair__PollIntervalSeconds`，它们不再影响调度，也无需在启动前手动移除。旧的 `AgentSessions:PollIntervalSeconds` / `AgentSessions__PollIntervalSeconds` 同样被忽略。这些废弃项可从部署配置中清理；其他索引配置名仍严格校验，批次、超时和业务重试约束不变。
 

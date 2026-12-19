@@ -65,18 +65,21 @@ export function ReviewDisclosure({
   row,
   open,
   onOpenChange,
+  locating = false,
   children,
 }: {
   row?: ReviewRow;
   open: boolean;
+  /** Wait for the initial list to place a deep-linked issue before scrolling. */
+  locating?: boolean;
   onOpenChange: (open: boolean) => void;
   children: ReactNode;
 }) {
   const t = useReviewText();
   const trigger = useRef<HTMLButtonElement>(null);
-  const listed = !!row;
+
   useLayoutEffect(() => {
-    if (!open) return;
+    if (!open || locating) return;
     const frame = requestAnimationFrame(() => {
       const node = trigger.current;
       if (!node) return;
@@ -85,7 +88,7 @@ export function ReviewDisclosure({
         node.scrollIntoView({ block: "start", behavior: "instant" });
     });
     return () => cancelAnimationFrame(frame);
-  }, [open, listed]);
+  }, [open, locating]);
   return (
     <Collapsible
       className="review-disclosure"

@@ -2,6 +2,7 @@ using ContextDepot.Application.Overview;
 using ContextDepot.Application.Documents;
 using ContextDepot.Application.Documents.Dtos;
 using ContextDepot.Application.Workspaces;
+using ContextDepot.Application.Workspaces.Contracts;
 using ContextDepot.Application.Workspaces.Dtos;
 using ContextDepot.Application.Shared.Dtos;
 using Microsoft.AspNetCore.Mvc;
@@ -158,6 +159,59 @@ public sealed class WorkspacesController(OverviewAppService service, WorkspaceBr
     {
         var result = await service.CreateWorkspaceAsync(request, cancellationToken);
         return Created($"/api/workspaces/{result.Id}", result);
+    }
+
+    /// <summary>Counts workspaces, contexts and documents in a workspace subtree before irreversible deletion.</summary>
+    /// <param name="id">The root of the subtree.</param>
+    /// <param name="workspaces">The workspace management service.</param>
+    /// <param name="cancellationToken">Cancels the preview.</param>
+    /// <returns>Scope, totals and a revision required for deletion.</returns>
+    /// <response code="200">The current deletion preview.</response>
+    /// <response code="403">Trusted management access is required.</response>
+    /// <response code="404">The workspace does not exist.</response>
+    /// <response code="500">The server could not process the workspace or its Markdown files.</response>
+    /// <response code="503">The database or installation is unavailable.</response>
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status500InternalServerError)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status503ServiceUnavailable)]
+    [HttpGet("{id:guid}/deletion-preview")]
+    [ProducesResponseType<WorkspaceDeletionPreview>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<WorkspaceDeletionPreview>> PreviewDeletionAsync(Guid id,
+        [FromServices] IWorkspaceAppService workspaces, CancellationToken cancellationToken)
+    {
+        Middlewares.WebManagementRequestGuard.RequireManagementRequest(HttpContext);
+        return Ok(await workspaces.PreviewDeletionAsync(id, cancellationToken));
+    }
+
+    /// <summary>Permanently deletes the reviewed workspace subtree and its contents.</summary>
+    /// <param name="revision">The revision returned by the deletion preview.</param>
+    /// <param name="id">The workspace identifier.</param>
+    /// <param name="workspaces">The workspace management service.</param>
+    /// <param name="cancellationToken">Cancels request processing.</param>
+    /// <returns>No content after deletion.</returns>
+    /// <response code="400">The required revision is missing or blank.</response>
+    /// <response code="204">The workspace was deleted.</response>
+    /// <response code="403">Trusted management access is required.</response>
+    /// <response code="404">The workspace does not exist.</response>
+    /// <response code="409">The subtree changed after preview.</response>
+    /// <response code="500">The server could not process the workspace or its Markdown files.</response>
+    /// <response code="503">The database or installation is unavailable.</response>
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status500InternalServerError)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status503ServiceUnavailable)]
+    [HttpDelete("{id:guid}")]
+    [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
+    public async Task<IActionResult> DeleteAsync(Guid id, [FromQuery, System.ComponentModel.DataAnnotations.Required] string revision,
+        [FromServices] IWorkspaceAppService workspaces,
+        CancellationToken cancellationToken)
+    {
+        Middlewares.WebManagementRequestGuard.RequireManagementRequest(HttpContext);
+        await workspaces.DeleteAsync(id, revision, cancellationToken);
+        return NoContent();
     }
 
     /// <summary>Creates a child workspace directly under the specified parent workspace.</summary>

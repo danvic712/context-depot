@@ -43,7 +43,9 @@ function RouteSkeleton({
     );
   if (pathname === "/") return <HomeSkeleton />;
   if (routeLoadingLayout(pathname) === "reviews")
-    return <ReviewRouteSkeleton detail={!!pathname.split("/")[2]} />;
+    return (
+      <ReviewRouteSkeleton detail={pathname.startsWith("/reviews/issues/")} />
+    );
   if (pathname === "/activity") return <ActivityRouteSkeleton />;
   if (pathname === "/search") return <SearchPageSkeleton search={search} />;
   if (pathname === "/settings") return <SettingsSkeleton />;

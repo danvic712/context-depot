@@ -62,6 +62,55 @@ public sealed class HybridCandidateRankerTests
         Assert.True(Assert.Single(ranked).LexicalScore > 0);
     }
 
+    [Fact]
+    public void Scope_only_supplies_subject_for_an_unambiguous_question()
+    {
+        const string query = "生产环境请求超时";
+        Assert.Equal("orders", RequestTimeout.ScopedQuery(query, "projects/orders")?.Subject);
+        Assert.Null(RequestTimeout.ScopedQuery(query, null));
+        Assert.Null(RequestTimeout.ScopedQuery("生产环境和开发环境请求超时", "projects/orders"));
+        Assert.Equal("billing", RequestTimeout.ScopedQuery("billing 生产环境请求超时", "projects/orders")?.Subject);
+    }
+
+    [Theory]
+    [InlineData("projects/orders 生产环境请求超时", true)]
+    [InlineData("projects/orders 数据保留期限", false)]
+    [InlineData("projects/orders timeout", true)]
+    [InlineData("projects/orders vacuum", false)]
+    public void Path_only_noise_does_not_reach_final_results(string query, bool relevant)
+    {
+        var space = Guid.NewGuid();
+        var paths = new Dictionary<Guid, string> { [space] = "projects/orders" };
+        var expected = Context(space, "time.limit", "生产环境请求超时 timeout");
+        var candidates = new[] { Context(space, "db", "PostgreSQL"), expected };
+        var evidence = RetrievalCandidateComposer.AnalyzeLexical(candidates, [], paths, query,
+            ContextDepot.Application.Bootstrap.BootstrapQueryTokenizer.Tokenize(query));
+        var result = RetrievalCandidateComposer.Compose(new(candidates, [], [], []), evidence,
+            new(paths, query, new(), new(CandidateSelectionKind.Bootstrap, true)), new(), new());
+        if (relevant) Assert.Equal(expected.Id, Assert.Single(result.Contexts).Context.Id);
+        else Assert.Empty(result.Contexts);
+    }
+
+    [Theory]
+    [InlineData("生产环境", "开发环境", "projects/")]
+    [InlineData("生产环境", "开发环境", "")]
+    [InlineData("开发环境", "生产环境", "")]
+    public void Explicit_environment_survives_higher_semantic_score_and_path_noise(string wanted, string other, string prefix)
+    {
+        var space = Guid.NewGuid();
+        var paths = new Dictionary<Guid, string> { [space] = "projects/orders" };
+        var query = $"{prefix}orders {wanted}请求超时";
+        var expected = Context(space, "timeout.a", $"orders {wanted}请求超时为 60 秒。");
+        var wrong = Context(space, "timeout.b", $"orders {other}请求超时为 30 秒。");
+        var noise = Context(space, "deploy", "部署步骤");
+        var tokens = ContextDepot.Application.Bootstrap.BootstrapQueryTokenizer.Tokenize(query);
+        var evidence = RetrievalCandidateComposer.AnalyzeLexical([noise, wrong, expected], [], paths, query, tokens);
+        var result = RetrievalCandidateComposer.Compose(new([noise, wrong, expected], [], [new(wrong, .99)], []),
+            evidence, new(paths, query, new(), new(CandidateSelectionKind.Search, true)), new(), new());
+        Assert.Equal([expected.Id, wrong.Id], result.Contexts.OrderByDescending(x => x.Score).Select(x => x.Context.Id));
+        Assert.False(new HybridCandidateRanker().RankContexts([noise], paths[space], paths)[0].IsExactMatch);
+    }
+
     private static BootstrapContextCandidate Context(Guid workspaceId, string key, string content) => new(
         Guid.CreateVersion7(),
         workspaceId,

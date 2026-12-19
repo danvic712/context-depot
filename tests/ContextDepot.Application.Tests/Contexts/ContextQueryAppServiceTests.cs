@@ -349,13 +349,14 @@ public sealed class ContextQueryAppServiceTests
         else Assert.Equal(original, detail.CaptureEvidence.Fragments);
     }
 
-    private static ContextQueryAppService CreateService(
+    internal static ContextQueryAppService CreateService(
         Mock<IContextQueryRepository> repository,
         Mock<IWorkspaceAppService> workspaces,
         Mock<ISemanticRetrievalRepository>? semanticRepository = null,
         Mock<IEmbeddingGenerator<string, Embedding<float>>>? generator = null,
         Mock<IWorkspaceAccessContext>? workspaceAccess = null,
-        ICaptureEvidenceProtector? evidenceProtector = null)
+        ICaptureEvidenceProtector? evidenceProtector = null,
+        TimeProvider? clock = null)
     {
 
 
@@ -390,7 +391,7 @@ public sealed class ContextQueryAppServiceTests
             new HybridCandidateRanker(),
             new RetrievalDeduplicator(),
             options.Object,
-            TimeProvider.System,
+            clock ?? TimeProvider.System,
             NullLogger<ContextQueryAppService>.Instance, evidenceProtector);
     }
 

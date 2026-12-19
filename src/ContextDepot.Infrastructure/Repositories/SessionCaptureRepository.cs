@@ -63,7 +63,7 @@ public sealed class SessionCaptureRepository(ContextDepotDbContext db, ISessionC
                 return new("disabled");
             }
             await transaction.CommitAsync(cancellationToken);
-            return receipt;
+            return receipt with { BecameReady = receipt.BecameReady || assistantReceipt.BecameReady };
         }
         catch
         {
@@ -155,7 +155,10 @@ public sealed class SessionCaptureRepository(ContextDepotDbContext db, ISessionC
         }
         db.SessionCaptureEvents.Add(message);
         await db.SaveChangesAsync(cancellationToken);
-        return new("accepted", message.Id);
+        return new("accepted", message.Id)
+        {
+            BecameReady = message.Status == "pending" && partners.Any(p => p.Status == "pending" && p.Phase != message.Phase)
+        };
     }
 
     public async Task CleanupAsync(CancellationToken cancellationToken)
@@ -196,17 +199,12 @@ public sealed class SessionCaptureRepository(ContextDepotDbContext db, ISessionC
     {
         if (!options.CurrentValue.Enabled) return null;
         var now = clock.GetUtcNow();
-        var pending = db.SessionCaptureEvents.IgnoreQueryFilters().AsNoTracking()
-            .Where(SessionCapturePolicy.WithinRetention(options.CurrentValue, now))
-            .Where(e => (e.Status == "pending" && e.NextAttemptAt <= now) || (e.Status == "processing" && e.LeaseUntil <= now));
-        var candidates = await (from user in pending
-                                from assistant in pending
-                                where user.Phase == "user" && assistant.Phase == "assistant" && user.SessionId == assistant.SessionId && user.AccessKeyId == assistant.AccessKeyId && user.WorkspaceId == assistant.WorkspaceId &&
-                                    user.Agent == assistant.Agent && user.ClientSessionId == assistant.ClientSessionId && user.TurnId == assistant.TurnId &&
-                                    ((user.EncryptedExtractionPlan == null && user.AttemptCount < options.CurrentValue.MaxAttempts) ||
-                                     (user.EncryptedExtractionPlan != null && user.PersistenceAttemptCount < options.CurrentValue.PersistenceMaxAttempts &&
-                                      (user.Status != "processing" || user.ProcessingStage != "verification" ||
-                                       user.VerificationAttemptCount < options.CurrentValue.MaxAttempts)))
+        var pending = CapturePair.Eligible(db.SessionCaptureEvents.IgnoreQueryFilters(), options.CurrentValue, now);
+        var candidates = await (from pair in pending
+                                let user = pair.User
+                                let assistant = pair.Assistant
+                                where !pair.Running && (user.Status != "pending" || user.NextAttemptAt <= now) &&
+                                    (assistant.Status != "pending" || assistant.NextAttemptAt <= now)
                                 orderby user.NextAttemptAt, user.CreatedAt, user.Id
                                 select new { UserId = user.Id, AssistantId = assistant.Id, user.AccessKeyId }).Take(64).ToArrayAsync(cancellationToken);
         foreach (var candidate in candidates)

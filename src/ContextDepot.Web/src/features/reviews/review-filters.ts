@@ -26,7 +26,6 @@ export type ExtraFilter = keyof typeof extraFilters;
 export const extraKeys = Object.keys(extraFilters) as ExtraFilter[];
 const keys = [
   "workspaceId",
-  "contextId",
   "kind",
   "priority",
   "source",
@@ -47,6 +46,7 @@ export function reviewFilters(params: URLSearchParams) {
 export function reviewSearchPath(
   params: URLSearchParams,
   patch: Record<string, string>,
+  contextId?: string,
 ) {
   const next = new URLSearchParams(reviewFilters(params));
   for (const [key, raw] of Object.entries(patch)) {
@@ -65,5 +65,16 @@ export function reviewSearchPath(
     next.get("expiry") === "expired"
   )
     next.delete("expiry");
-  return next.size ? "/reviews?" + next : "/reviews";
+  const base = contextId ? contextReviewsPath(contextId) : "/reviews";
+  return next.size ? base + "?" + next : base;
+}
+
+/** A scoped queue retains its knowledge identity across filter changes. */
+export function contextReviewsPath(id: string) {
+  return "/reviews/context/" + encodeURIComponent(id);
+}
+
+/** Direct links carry only the issue identity. */
+export function reviewIssuePath(id: string) {
+  return "/reviews/issues/" + encodeURIComponent(id);
 }

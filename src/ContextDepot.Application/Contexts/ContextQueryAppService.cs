@@ -77,12 +77,14 @@ public sealed class ContextQueryAppService : IContextQueryAppService
         var options = retrievalOptions.CurrentValue;
         var query = ValidateAndNormalize(request, options, out var limit);
         var workspaceScope = await scopeResolver.ResolveAsync(request, cancellationToken);
+        var target = RequestTimeout.ScopedQuery(query, workspaceScope.Paths.Count == 1
+            ? workspaceScope.Paths.Values.Single() : null);
         var searchQuery = new ContextSearchQuery(
             workspaceScope.Ids,
             request.Kinds,
             query,
             timeProvider.GetUtcNow(),
-            Math.Min(1_000, Math.Max(limit * 10, 100)));
+            Math.Min(1_000, Math.Max(limit * 10, 100)), target);
         var lexicalContexts = await repository.FindLexicalContextCandidatesAsync(searchQuery, cancellationToken);
         var lexicalDocuments = request.IncludeDocuments
             ? await repository.FindLexicalDocumentCandidatesAsync(searchQuery, cancellationToken)
@@ -166,7 +168,7 @@ public sealed class ContextQueryAppService : IContextQueryAppService
                 options.Semantic,
                 new CandidateSelection(CandidateSelectionKind.Search, true),
                 SemanticUsed: semanticUsed,
-                RetrievalDegraded: retrievalDegraded),
+                RetrievalDegraded: retrievalDegraded, Target: target),
             hybridCandidateRanker,
             retrievalDeduplicator);
         var matches = new List<(double Score, ContextSearchMatch? Context, DocumentSearchMatch? Document)>();
@@ -262,6 +264,7 @@ public sealed class ContextQueryAppService : IContextQueryAppService
             candidate.Context.Content,
             GetMatchType(candidate))
         {
+            SemanticMatch = candidate.SemanticScore >= RetrievalCandidateComposer.SemanticAdmission,
             WorkspaceId = candidate.Context.WorkspaceId
         };
 
@@ -279,6 +282,7 @@ public sealed class ContextQueryAppService : IContextQueryAppService
             candidate.Document.Content,
             GetMatchType(candidate))
         {
+            SemanticMatch = candidate.SemanticScore >= RetrievalCandidateComposer.SemanticAdmission,
             WorkspaceId = candidate.Document.WorkspaceId,
             IndexedContentHash = candidate.Document.IndexedContentHash
         };

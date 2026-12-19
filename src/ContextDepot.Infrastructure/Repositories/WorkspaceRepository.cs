@@ -1,11 +1,14 @@
 using System.Data;
+using ContextDepot.Infrastructure.Markdown;
 using ContextDepot.Application.Shared.Runtime.Contracts;
 using ContextDepot.Application.Workspaces;
 using ContextDepot.Application.Workspaces.Contracts;
 using ContextDepot.Application.Workspaces.Dtos;
 using ContextDepot.Application.Workspaces.Enums;
 using ContextDepot.Domain.Workspaces;
+using ContextDepot.Infrastructure.VectorStore;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 
 namespace ContextDepot.Infrastructure.Repositories;
 
@@ -13,7 +16,9 @@ public sealed partial class WorkspaceRepository(
     ContextDepotDbContext db,
     IIdGenerator idGenerator,
     IWorkspaceAccessContext workspaceAccess,
-    VisibleWorkspaceTopologyProvider topologyProvider) : IWorkspaceRepository
+    VisibleWorkspaceTopologyProvider topologyProvider,
+    FileSystemMarkdownStore markdown,
+    IOptions<PostgreSqlVectorStoreOptions> vectorOptions) : IWorkspaceRepository
 {
     public async Task<WorkspaceTopology> LoadVisibleTopologyAsync(CancellationToken cancellationToken) =>
         (await topologyProvider.GetAsync(cancellationToken)).Topology;

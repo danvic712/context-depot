@@ -5,8 +5,10 @@ import {
   SearchX,
   CircleAlert,
   FilterX,
+  ArrowLeft,
+  ListChecks,
 } from "lucide-react";
-import { Link, useNavigate, useParams, useSearchParams } from "react-router";
+import { Link, useLocation, useParams, useSearchParams } from "react-router";
 import "@/styles/pagination.css";
 import { PageHeader } from "@/components/content/PageHeader";
 import { Button } from "@/components/ui/button";
@@ -21,7 +23,10 @@ import {
   EmptyContent,
 } from "@/components/ui/empty";
 import { ReviewFilters } from "@/features/reviews/ReviewFilters";
-import { reviewFilters } from "@/features/reviews/review-filters";
+import {
+  reviewFilters,
+  contextReviewsPath,
+} from "@/features/reviews/review-filters";
 import {
   getSearchWorkspaces,
   type SearchWorkspace,
@@ -33,13 +38,33 @@ import { ReviewEditor } from "@/features/reviews/ReviewEditor";
 import { failure, reviews, useReviewText } from "@/features/reviews/api";
 import type { ReviewPage } from "@/features/reviews/contracts";
 
-/** Filter and selection survive direct links. Paging never exposes an unfiltered list. */
+/** A direct issue never starts queue polling or scrolls through placeholders. */
 export function Reviews() {
-  const [params] = useSearchParams();
-  return <Queue key={params.toString()} />;
+  const { issueId, contextId } = useParams();
+  const location = useLocation();
+  return (
+    <Workbench
+      key={issueId ?? location.pathname + location.search}
+      issueId={issueId}
+      contextId={contextId}
+    />
+  );
 }
-function Queue() {
-  const { id } = useParams();
+function Workbench({
+  issueId,
+  contextId,
+}: {
+  issueId?: string;
+  contextId?: string;
+}) {
+  const [expanded, expand] = useState<string>();
+  const id = issueId ?? expanded;
+  const location = useLocation();
+  const from = location.state?.searchReturn;
+  const searchReturn =
+    typeof from === "string" && /^\/search(?:\?|$)/.test(from)
+      ? from
+      : undefined;
   const [params] = useSearchParams();
   const t = useReviewText();
   const { refresh } = useReviewSummary();
@@ -83,7 +108,9 @@ function Queue() {
 
   useEffect(() => {
     const c = new AbortController();
+    if (issueId) return;
     const filters = reviewFilters(new URLSearchParams(query));
+    if (contextId) filters.contextId = contextId;
     async function read() {
       if (cursor) return reviews.list(c.signal, { ...filters, cursor });
       // Rebuild from fresh cursors. Never merge authorized results with a stale window.
@@ -132,8 +159,9 @@ function Queue() {
         if (!c.signal.aborted) pending(false);
       });
     return () => c.abort();
-  }, [query, cursor, epoch]);
+  }, [query, cursor, epoch, issueId, contextId]);
   useEffect(() => {
+    if (issueId) return;
     window.addEventListener("focus", update);
     const timer = setInterval(() => {
       if (!document.hidden) update();
@@ -142,8 +170,57 @@ function Queue() {
       window.removeEventListener("focus", update);
       clearInterval(timer);
     };
-  }, [update]);
-  const navigate = useNavigate();
+  }, [update, issueId]);
+  const queue = location.state?.queue;
+  const queueReturn =
+    typeof queue === "string" &&
+    /^\/reviews(?:\/context\/[\w-]+)?(?:\?|$)/.test(queue)
+      ? queue
+      : "/reviews";
+  const back = searchReturn ?? (location.state?.home ? "/" : queueReturn);
+  const returnAction = (
+    <Button asChild variant="outline">
+      <Link to={back}>
+        <ArrowLeft />
+        {t(
+          searchReturn
+            ? "searchBack"
+            : location.state?.home
+              ? "backHome"
+              : "backQueue",
+        )}
+      </Link>
+    </Button>
+  );
+  if (issueId)
+    return (
+      <section className="review-workbench">
+        <PageHeader
+          title={t("issueDetail")}
+          actions={
+            <section className="review-actions">
+              {returnAction}
+              {(searchReturn || location.state?.home) && (
+                <Button asChild variant="ghost">
+                  <Link to="/reviews">
+                    <ListChecks />
+                    {t("allReviews")}
+                  </Link>
+                </Button>
+              )}
+            </section>
+          }
+        />
+        <Card className="review-card review-single">
+          <ReviewEditor
+            id={issueId}
+            standalone
+            workspace={(w) => spaces.find((s) => s.id === w)?.path}
+            refresh={update}
+          />
+        </Card>
+      </section>
+    );
   const filtered =
     status !== reviewStatus ||
     Object.keys(reviewFilters(params)).some((key) => key !== "status");
@@ -159,13 +236,12 @@ function Queue() {
   if (id && !items.some((row) => row.id === id)) entries.unshift({ id });
   const selectedIndex = items.findIndex((row) => row.id === id);
   const next = items[selectedIndex + 1] ?? items.find((row) => row.id !== id);
-  function toggle(issueId: string, open: boolean) {
-    const base = open ? "/reviews/" + encodeURIComponent(issueId) : "/reviews";
-    navigate(base + (query ? "?" + query : ""), { preventScrollReset: true });
-  }
   const clearFilters = (
     <Button asChild variant="outline" size="sm">
-      <Link to="/reviews">
+      <Link
+        to={contextId ? contextReviewsPath(contextId) : "/reviews"}
+        state={{ searchReturn }}
+      >
         <FilterX />
         {t("clear")}
       </Link>
@@ -221,15 +297,36 @@ function Queue() {
   return (
     <section className="review-workbench">
       <PageHeader
-        description={t("description")}
-        title={t("title")}
+        description={t(contextId ? "contextHint" : "description")}
+        title={t(contextId ? "contextQueue" : "title")}
         actions={
-          <Scan
-            initial={params.get("workspaceId") ?? undefined}
-            spaces={spaces}
-            spaceState={spaceState}
-            onRefresh={update}
-          />
+          <section className="review-actions">
+            {searchReturn
+              ? returnAction
+              : contextId && (
+                  <Button variant="outline" asChild>
+                    <Link to="/search">
+                      <ArrowLeft />
+                      {t("searchFallback")}
+                    </Link>
+                  </Button>
+                )}
+            {contextId ? (
+              <Button asChild variant="ghost">
+                <Link to="/reviews">
+                  <ListChecks />
+                  {t("allReviews")}
+                </Link>
+              </Button>
+            ) : (
+              <Scan
+                initial={params.get("workspaceId") ?? undefined}
+                spaces={spaces}
+                spaceState={spaceState}
+                onRefresh={update}
+              />
+            )}
+          </section>
         }
       />
       <ReviewFilters
@@ -271,7 +368,8 @@ function Queue() {
                 key={entry.id}
                 row={entry.row}
                 open={entry.id === id}
-                onOpenChange={(value) => toggle(entry.id, value)}
+                locating={initial}
+                onOpenChange={(value) => expand(value ? entry.id : undefined)}
               >
                 {entry.id === id && (
                   <ReviewEditor
@@ -280,6 +378,7 @@ function Queue() {
                     workspace={(w) => spaces.find((s) => s.id === w)?.path}
                     refresh={update}
                     next={next?.id}
+                    queue={location.pathname + location.search}
                   />
                 )}
               </ReviewDisclosure>
@@ -290,10 +389,9 @@ function Queue() {
               </section>
             ) : (
               <>
-                {busy ? (
-                  cursor ? (
-                    <ReviewRowsSkeleton count={1} />
-                  ) : null
+                {/* A background refresh keeps the current footer and scroll range intact. */}
+                {busy && cursor ? (
+                  <ReviewRowsSkeleton count={1} />
                 ) : error ? (
                   <Button
                     variant="outline"
@@ -311,6 +409,7 @@ function Queue() {
                   <footer className="pagination-bar review-pagination">
                     <Button
                       variant="ghost"
+                      disabled={busy}
                       aria-label={t("more")}
                       aria-describedby="review-loaded"
                       onClick={() => {

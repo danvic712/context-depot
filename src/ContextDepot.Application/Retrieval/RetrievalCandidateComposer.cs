@@ -7,6 +7,9 @@ namespace ContextDepot.Application.Retrieval;
 
 public static class RetrievalCandidateComposer
 {
+    /// <summary>Minimum semantic similarity for admitting a result without lexical evidence.</summary>
+    public const double SemanticAdmission = 0.65;
+
     public static LexicalEvidence AnalyzeLexical(
         IReadOnlyCollection<BootstrapContextCandidate> contexts,
         IReadOnlyCollection<BootstrapDocumentChunkCandidate> documents,
@@ -19,11 +22,11 @@ public static class RetrievalCandidateComposer
         var contextScores = contexts
             .Where(candidate => scopeIds is null || scopeIds.Contains(candidate.WorkspaceId))
             .ToDictionary(candidate => candidate.Id, candidate => ranker.ScoreContext(
-                candidate, workspacePaths.GetValueOrDefault(candidate.WorkspaceId, string.Empty), query, queryTokens));
+                candidate, query, queryTokens));
         var documentScores = documents
             .Where(candidate => scopeIds is null || scopeIds.Contains(candidate.WorkspaceId))
             .ToDictionary(candidate => candidate.Id, candidate => ranker.ScoreDocument(
-                candidate, workspacePaths.GetValueOrDefault(candidate.WorkspaceId, string.Empty), query, queryTokens));
+                candidate, query, queryTokens));
         var signals = contexts
             .Where(candidate => contextScores.ContainsKey(candidate.Id))
             .Select(candidate => contextScores[candidate.Id] - candidate.Importance / 100d)
@@ -78,7 +81,7 @@ public static class RetrievalCandidateComposer
             .ToArray();
 
         return new ComposedCandidates(
-            deduplicator.DeduplicateContexts(rankedContexts, settings.Options),
+            PrioritizeEnvironment(deduplicator.DeduplicateContexts(rankedContexts, settings.Options), settings.Query, settings.Target),
             deduplicator.DeduplicateDocuments(rankedDocuments, settings.Options),
             new RetrievalDiagnostics(
                 settings.RetrievalDegraded,
@@ -86,9 +89,30 @@ public static class RetrievalCandidateComposer
                 settings.SemanticUsed ? "hybrid" : settings.RetrievalDegraded ? "lexical-degraded" : "lexical"));
     }
 
+    // Prefer an exact service and environment within each workspace, preserving explicit key hits.
+    private static IReadOnlyList<RankedContextCandidate> PrioritizeEnvironment(
+        IReadOnlyList<RankedContextCandidate> items, string query, RequestTimeout? requested)
+    {
+        if ((requested ?? RequestTimeout.Query(query)) is not { } target) return items;
+        var result = items.ToArray();
+        foreach (var group in items.Select((item, index) => (item, index, value: RequestTimeout.Parse(item.Context.Content)))
+                     .Where(x => x.value is not null &&
+                         (string.IsNullOrWhiteSpace(x.item.Context.Key) ||
+                          !query.Contains(x.item.Context.Key, StringComparison.OrdinalIgnoreCase)))
+                     .GroupBy(x => x.item.Context.WorkspaceId))
+        {
+            var ordered = group.OrderByDescending(x => x.value!.Subject == target.Subject && x.value.Environment == target.Environment)
+                .ThenByDescending(x => x.item.Score).ToArray();
+            var slots = group.OrderByDescending(x => x.item.Score).ToArray();
+            for (var j = 0; j < slots.Length; j++)
+                result[slots[j].index] = ordered[j].item with { Score = slots[j].item.Score };
+        }
+        return result;
+    }
+
     private static bool AcceptContext(RankedContextCandidate candidate, IReadOnlyDictionary<Guid, double> scores, CandidateSelection selection)
     {
-        if (candidate.SemanticScore >= 0.65)
+        if (candidate.SemanticScore >= SemanticAdmission)
         {
             return true;
         }
@@ -104,7 +128,7 @@ public static class RetrievalCandidateComposer
 
     private static bool AcceptDocument(RankedDocumentCandidate candidate, IReadOnlyDictionary<Guid, double> scores, CandidateSelection selection)
     {
-        if (candidate.SemanticScore >= 0.65)
+        if (candidate.SemanticScore >= SemanticAdmission)
         {
             return true;
         }
@@ -136,7 +160,8 @@ public sealed record RetrievalCompositionSettings(
     CandidateSelection Selection,
     IReadOnlySet<Guid>? ScopeIds = null,
     bool SemanticUsed = false,
-    bool RetrievalDegraded = false);
+    bool RetrievalDegraded = false,
+    RequestTimeout? Target = null);
 
 public sealed record LexicalEvidence(
     IReadOnlyDictionary<Guid, double> ContextScores,

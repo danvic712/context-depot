@@ -13,6 +13,11 @@ import {
   WorkspaceUpdateWindow,
   WorkspaceSortOrder,
 } from "../../src/features/spaces/directory-enums";
+import {
+  deleteWorkspace,
+  previewWorkspaceDeletion,
+  WORKSPACE_DELETION_TIMEOUT_MS,
+} from "../../src/features/spaces/workspace-management-api";
 
 const space = {
   id: "root-id",
@@ -131,6 +136,59 @@ describe("Space browser contracts", () => {
     } finally {
       httpClient.interceptors.request.eject(interceptor);
       server.stop(true);
+    }
+  });
+
+  test("workspace deletion sends the management header and accepts no content", async () => {
+    const signal = new AbortController().signal;
+    const interceptor = httpClient.interceptors.request.use((config) => ({
+      ...config,
+      adapter: async (request) => {
+        if (request.method === "get") {
+          expect(request.url).toBe("/workspaces/a%2Fb/deletion-preview");
+          return {
+            data: {
+              path: "a/b",
+              descendants: 2,
+              contexts: 4,
+              documents: 3,
+              revision: "reviewed",
+            },
+            status: 200,
+            statusText: "OK",
+            headers: {},
+            config: request,
+          };
+        }
+        expect(request.params.revision).toBe("reviewed");
+        expect(request.method).toBe("delete");
+        expect(request.url).toBe("/workspaces/a%2Fb");
+        expect(request.headers.get("X-ContextDepot-Management")).toBe("web");
+        expect(request.timeout).toBe(WORKSPACE_DELETION_TIMEOUT_MS);
+        expect(request.signal).toBe(signal);
+        return {
+          data: "",
+          status: 204,
+          statusText: "No Content",
+          headers: {},
+          config: request,
+        };
+      },
+    }));
+    try {
+      const preview = await previewWorkspaceDeletion("a/b", signal);
+      expect(preview).toEqual({
+        path: "a/b",
+        descendants: 2,
+        contexts: 4,
+        documents: 3,
+        revision: "reviewed",
+      });
+      expect(
+        await deleteWorkspace("a/b", preview.revision, signal),
+      ).toBeUndefined();
+    } finally {
+      httpClient.interceptors.request.eject(interceptor);
     }
   });
 });

@@ -21,4 +21,10 @@ namespace ContextDepot.Application.Overview;
 /// <param name="Kind">
 /// The lowercase context kind, or document for a document hit.
 /// </param>
-public sealed record KnowledgeSearchHit(Guid Id, string Type, string Title, string Workspace, string Excerpt, string Kind);
+/// <param name="MatchReasons">Optional visible signals for this hit, in display order.</param>
+/// <param name="ContentHash">Document revision for checking the indexed hit against the canonical preview.</param>
+public sealed record KnowledgeSearchHit(Guid Id, string Type, string Title, string Workspace, string Excerpt, string Kind,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    IReadOnlyList<SearchReason>? MatchReasons = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    string? ContentHash = null);

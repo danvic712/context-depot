@@ -8,6 +8,19 @@ public static class ApplicationErrorCodes
     /// Identifies a permanent context deletion rejected because the observed revision is no longer current.
     /// </summary>
     public const string KnowledgeDeleteConflict = "KnowledgeDeleteConflict";
+    /// <summary>The destination is occupied or the source changed.</summary>
+    public const string KnowledgeMoveConflict = "KnowledgeMoveConflict";
+    /// <summary>The source changed. Refresh the reader.</summary>
+    public const string KnowledgeMoveSourceChanged = "KnowledgeMoveSourceChanged";
+    /// <summary>The Markdown file and its index differ. Synchronize the source first.</summary>
+    public const string KnowledgeMoveSourceOutOfSync = "KnowledgeMoveSourceOutOfSync";
+    /// <summary>The destination path is occupied.</summary>
+    public const string KnowledgeMoveDestinationOccupied = "KnowledgeMoveDestinationOccupied";
+    /// <summary>The destination contains a duplicate or the same key.</summary>
+    public const string KnowledgeMoveDuplicate = "KnowledgeMoveDuplicate";
+    /// <summary>The document is isolated pending transfer recovery.</summary>
+    public const string KnowledgeMoveRecoveryPending = "KnowledgeMoveRecoveryPending";
+
     public const string SetupConflict = "SetupConflict";
     public const string SetupRequired = "SetupRequired";
     public const string SetupIncomplete = "SetupIncomplete";

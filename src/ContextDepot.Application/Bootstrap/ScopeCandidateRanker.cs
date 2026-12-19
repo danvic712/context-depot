@@ -7,12 +7,11 @@ internal sealed class ScopeCandidateRanker
 {
     public double ScoreContext(
         BootstrapContextCandidate context,
-        string workspacePath,
         string query,
         IReadOnlySet<string> tokens)
     {
         var contentTokens = BootstrapQueryTokenizer.Tokenize(
-            $"{workspacePath} {context.Title} {context.Content} {context.TagsJson} {context.MetadataJson}");
+            $"{context.Key} {context.Title} {context.Content} {context.TagsJson} {context.MetadataJson}");
         var score = BootstrapQueryTokenizer.CountMatches(tokens, contentTokens);
         if (!string.IsNullOrWhiteSpace(context.Key) && query.Contains(context.Key, StringComparison.OrdinalIgnoreCase))
         {
@@ -29,12 +28,11 @@ internal sealed class ScopeCandidateRanker
 
     public double ScoreDocument(
         BootstrapDocumentChunkCandidate chunk,
-        string workspacePath,
         string query,
         IReadOnlySet<string> tokens)
     {
         var contentTokens = BootstrapQueryTokenizer.Tokenize(
-            $"{workspacePath} {chunk.Path} {chunk.Title} {chunk.HeadingPath} {chunk.Content}");
+            $"{chunk.Path} {chunk.Title} {chunk.HeadingPath} {chunk.Content}");
         var score = BootstrapQueryTokenizer.CountMatches(tokens, contentTokens);
         if (!string.IsNullOrWhiteSpace(chunk.Path) && query.Contains(chunk.Path, StringComparison.OrdinalIgnoreCase))
         {

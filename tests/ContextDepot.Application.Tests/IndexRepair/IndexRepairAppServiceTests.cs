@@ -38,19 +38,52 @@ public sealed class IndexRepairAppServiceTests
         var hash = EmbeddingInputHash.Compute(text);
         var vectors = new Mock<IVectorIndexRepository>();
         vectors.Setup(x => x.GetContextInputHashesAsync(It.IsAny<IReadOnlyList<Guid>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new Dictionary<Guid, string> { [context.ContextItemId] = hash });
+            .ReturnsAsync(new Dictionary<Guid, string> { [context.ContextItemId] = hash.ToUpperInvariant() });
         var generator = CreateGenerator();
-        var repair = CreateService(
-            CreateRepository(contextPage: [context]),
-            vectors,
-            generator);
+        var repository = CreateRepository(contextPage: [context]);
+        var repair = CreateService(repository, vectors, generator);
 
         var result = await repair.RepairAsync(new(32, 1), CancellationToken.None);
 
+        repository.Verify(x => x.SaveCaptureFingerprintsAsync(
+            It.Is<IReadOnlyList<(ContextEmbeddingRepairCandidate Source, string Hash)>>(page =>
+                page.Count == 1 && page[0].Source == context && page[0].Hash == hash),
+            It.IsAny<CancellationToken>()), Times.Once);
         Assert.Equal(0, result.ContextVectorsCreatedOrUpdated);
         Assert.False(result.RetrievalDegraded);
         generator.Verify(x => x.GenerateAsync(It.IsAny<IEnumerable<string>>(), It.IsAny<EmbeddingGenerationOptions>(), It.IsAny<CancellationToken>()), Times.Never);
         vectors.Verify(x => x.UpsertContextVectorsAsync(It.IsAny<IReadOnlyList<ContextDepot.Application.VectorIndex.Dtos.ContextVectorIndexWrite>>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Fingerprint_failure_is_isolated_except_cancellation(bool cancel)
+    {
+        var row = ContextCandidate();
+        var doc = new DocumentEmbeddingRepairCandidate(Guid.NewGuid(), Guid.NewGuid(), WorkspaceId,
+            row.WorkspacePath, "docs/readme.md", "README", "README", "Canonical content");
+        var repository = CreateRepository(contextPage: [row], documentPage: [doc]);
+        repository.Setup(x => x.SaveCaptureFingerprintsAsync(
+            It.IsAny<IReadOnlyList<(ContextEmbeddingRepairCandidate, string)>>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(cancel ? new OperationCanceledException() : new TimeoutException());
+        var vectors = new Mock<IVectorIndexRepository>();
+        vectors.Setup(x => x.GetContextInputHashesAsync(It.IsAny<IReadOnlyList<Guid>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Dictionary<Guid, string>());
+        vectors.Setup(x => x.GetDocumentInputHashesAsync(It.IsAny<IReadOnlyList<Guid>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Dictionary<Guid, string>());
+        var repair = CreateService(repository, vectors, CreateGenerator());
+        if (cancel)
+        {
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => repair.RepairAsync(new(1, 1), default));
+            return;
+        }
+        var result = await repair.RepairAsync(new(1, 1), default);
+        Assert.True(result.RetrievalDegraded);
+        Assert.Equal(row.ContextItemId, result.NextContextAfterId);
+        Assert.Equal(doc.DocumentChunkId, result.NextDocumentChunkAfterId);
+        Assert.Equal(1, result.ContextVectorsCreatedOrUpdated);
+        Assert.Equal(1, result.DocumentVectorsCreatedOrUpdated);
     }
 
     [Fact]
@@ -91,7 +124,7 @@ public sealed class IndexRepairAppServiceTests
         Assert.True(result.RetrievalDegraded);
         Assert.Equal(0, result.ContextVectorsCreatedOrUpdated);
         vectors.Verify(x => x.UpsertContextVectorsAsync(It.IsAny<IReadOnlyList<ContextDepot.Application.VectorIndex.Dtos.ContextVectorIndexWrite>>(), It.IsAny<CancellationToken>()), Times.Never);
-        repository.Verify(x => x.MarkDocumentIndexFailedAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+        repository.Verify(x => x.MarkDocumentIndexFailedAsync(It.IsAny<DocumentIndexRepairCandidate>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
@@ -137,9 +170,22 @@ public sealed class IndexRepairAppServiceTests
 
         Assert.True(result.RetrievalDegraded);
         repository.Verify(x => x.MarkDocumentIndexFailedAsync(
-            document.DocumentId,
+            document,
             ContextDepot.Application.Shared.Exceptions.ApplicationErrorCodes.MarkdownFileMissing,
             It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task Moved_candidate_is_skipped_before_reading_the_old_path()
+    {
+        var candidate = new DocumentIndexRepairCandidate(Guid.NewGuid(), Guid.NewGuid(), "old", "docs/readme.md", "README");
+        var repository = CreateRepository(documentCandidates: [candidate]);
+        var markdown = new Mock<IMarkdownStore>();
+        var repair = CreateService(repository, new Mock<IVectorIndexRepository>(), CreateGenerator(), markdown);
+        var result = await repair.RepairAsync(new(32, 1), default);
+        Assert.Equal(0, result.DocumentsReconciled);
+        markdown.VerifyNoOtherCalls();
+        repository.Verify(x => x.MarkDocumentIndexFailedAsync(candidate, It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]

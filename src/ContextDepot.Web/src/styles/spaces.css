@@ -682,6 +682,18 @@ a.space-knowledge-row:hover .space-knowledge-arrow {
 .space-toolbar-commands [data-slot="button"] {
   min-height: 2.75rem;
 }
+.space-detail-header .page-heading-actions {
+  align-items: center;
+}
+.space-detail-header .space-delete-action {
+  width: var(--control-height-sm);
+  height: var(--control-height-sm);
+  padding: 0;
+}
+.space-detail-header .space-delete-action:hover {
+  color: var(--destructive);
+  background: var(--danger-surface);
+}
 .space-browser-trigger {
   flex: none;
 }

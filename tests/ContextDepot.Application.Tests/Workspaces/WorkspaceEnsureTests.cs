@@ -1,3 +1,4 @@
+using ContextDepot.Application.Documents;
 using ContextDepot.Application.Workspaces.Enums;
 using ContextDepot.Application.Shared.Exceptions;
 using ContextDepot.Application.Shared.Runtime.Contracts;
@@ -198,7 +199,8 @@ public sealed class WorkspaceEnsureTests
 
         var safety = new Mock<ISourceSafetyService>();
         var service = new WorkspaceAppService(repository.Object, TimeProvider.System, safety.Object,
-            new WorkspaceWriter(repository.Object, ids.Object, new Mock<IWorkspaceAccessContext>().Object));
+            new WorkspaceWriter(repository.Object, ids.Object, new Mock<IWorkspaceAccessContext>().Object),
+            new Mock<IWorkspaceAccessContext>().Object, new DocumentWriteCoordinator());
         var result = await service.ResolveSubjectAsync(new(WorkspaceSubjectType.Topic, "  Cafe\u0301  "), default);
         Assert.Equal(normalized, result.Subject);
         Assert.Equal(WorkspaceSubjectStatus.Unavailable, result.Status);

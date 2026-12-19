@@ -8,7 +8,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace ContextDepot.Infrastructure.Repositories;
 
-public sealed class BootstrapRepository(ContextDepotDbContext db, VisibleWorkspaceTopologyProvider topologyProvider) : IBootstrapRepository
+public sealed class BootstrapRepository(ContextDepotDbContext db) : IBootstrapRepository
 {
     public async Task<IReadOnlyList<BootstrapWorkspaceCandidate>> FindScopeCandidatesAsync(
         BootstrapQuery query,
@@ -29,12 +29,11 @@ public sealed class BootstrapRepository(ContextDepotDbContext db, VisibleWorkspa
         BootstrapQuery query,
         CancellationToken cancellationToken)
     {
-        var paths = (await topologyProvider.GetAsync(cancellationToken)).Topology.Paths;
         return await ApplyWorkspaceScope(
                 db.ContextItems.AsNoTracking()
                     .WhereRetrievableAt(query.Now),
                 query.WorkspaceIds)
-            .OrderForQuery(query.Query, paths)
+            .OrderForQuery(query.Query, query.Target)
             .Take(query.CandidateLimit)
             .Select(x => new BootstrapContextCandidate(
                 x.Id,
@@ -64,14 +63,13 @@ public sealed class BootstrapRepository(ContextDepotDbContext db, VisibleWorkspa
         BootstrapQuery query,
         CancellationToken cancellationToken)
     {
-        var paths = (await topologyProvider.GetAsync(cancellationToken)).Topology.Paths;
         return await ApplyWorkspaceScope(
                 db.DocumentChunks.AsNoTracking()
                     .Where(x => x.Document != null &&
                                 x.Document.Status == DocumentStatus.Active &&
                                 x.Document.IndexStatus == DocumentIndexStatus.Indexed),
                 query.WorkspaceIds)
-            .OrderForQuery(query.Query, paths)
+            .OrderForQuery(query.Query)
             .Take(query.CandidateLimit)
             .Select(x => new BootstrapDocumentChunkCandidate(
                 x.Id,

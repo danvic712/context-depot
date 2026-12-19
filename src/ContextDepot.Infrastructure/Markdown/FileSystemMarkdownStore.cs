@@ -189,9 +189,20 @@ public sealed class FileSystemMarkdownStore(IHostEnvironment environment, IOptio
         }
     }
 
-    private string ResolvePath(string relativePath)
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte> blocked = new(StringComparer.OrdinalIgnoreCase);
+
+    internal string[] QuarantinedPaths => blocked.Keys.ToArray();
+
+    internal void Quarantine(string from, string to)
+    {
+        foreach (var path in new[] { from, to })
+            if (!string.IsNullOrWhiteSpace(path)) blocked[path.Replace('\\', '/').Trim()] = 0;
+    }
+
+    internal string ResolvePath(string relativePath)
     {
         var normalized = relativePath.Replace('\\', '/').Trim();
+        if (blocked.ContainsKey(normalized)) throw new ContextDepotApplicationException(ApplicationErrorCodes.KnowledgeMoveRecoveryPending);
         if (normalized.Length == 0 || Path.IsPathRooted(relativePath) || normalized.StartsWith('/') || normalized.Split('/').Any(segment => segment is "." or ".." or ""))
         {
             throw new ContextDepotApplicationException(ApplicationErrorCodes.InvalidDocumentPath);

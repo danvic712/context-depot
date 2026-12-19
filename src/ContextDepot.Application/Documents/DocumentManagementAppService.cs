@@ -102,7 +102,7 @@ public sealed class DocumentManagementAppService(IWorkspaceAccessContext access,
             await repository.DeleteAsync(documentId, workspace.Id, workspace.StoragePath + "/" + document.Path,
                 expectedUpdatedAt, cancellationToken);
         }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or AggregateException)
         {
             throw new ContextDepotApplicationException(ApplicationErrorCodes.DocumentDeleteFailed);
         }
