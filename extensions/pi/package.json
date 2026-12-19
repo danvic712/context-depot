@@ -1,6 +1,6 @@
 {
   "name": "@danvic712/pi-context-depot",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "description": "Automatic ContextDepot session memory capture for Pi and Pi-based agents",
   "type": "module",
   "keywords": [
@@ -17,6 +17,7 @@
   },
   "thinkrail": {
     "api": "1.0",
+    "title": "ContextDepot",
     "server": "./src/thinkrail.ts"
   },
   "peerDependencies": {
