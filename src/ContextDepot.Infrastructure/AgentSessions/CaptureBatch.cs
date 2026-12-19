@@ -43,8 +43,10 @@ public sealed class CaptureBatch(ContextDepotDbContext db, SessionCapturePlanRep
         var empty = !await active.AnyAsync(ct);
         var candidates = plan.Candidates.Where(x => items.ContainsKey(x.Index)).ToArray();
         var profile = runtime.Value.Embedding;
-        var covered = !empty && candidates.Length != 0 && profile is not null &&
-            await recall.CoveredAsync(workspace, profile.ProfileFingerprint, ct);
+        var recover = options.CurrentValue.EnableVectorGapRecovery;
+        var coverage = !empty && candidates.Length != 0 && profile is not null
+            ? await recall.CoverageAsync(workspace, profile.ProfileFingerprint, now, recover, ct) : null;
+        var covered = coverage?.Usable == true;
         var slots = candidates.Select(x => x.Index).ToArray();
         if (covered && (progress.Vectors is null || progress.Profile != profile!.ProfileFingerprint ||
             progress.VectorSlots is null || !progress.VectorSlots.SequenceEqual(slots)))
@@ -80,7 +82,7 @@ public sealed class CaptureBatch(ContextDepotDbContext db, SessionCapturePlanRep
         return await CaptureTurnWorkflow.RunAsync(turn, items, progress.Verdicts, covered,
             message.VerificationAttemptCount + 1 >= options.CurrentValue.MaxAttempts,
             (candidate, useVectors) => recall.CompareAsync(workspace, candidate,
-                useVectors ? progress.Vectors![Array.IndexOf(slots, candidate.Index)] : null, empty, now, ct, reviews.Enabled),
+                useVectors ? progress.Vectors![Array.IndexOf(slots, candidate.Index)] : null, empty, now, ct, reviews.Enabled, coverage),
             async pending =>
             {
                 await verification.SaveAsync(lease, progress, ct);
@@ -104,25 +106,44 @@ public sealed class CaptureBatch(ContextDepotDbContext db, SessionCapturePlanRep
                 SELECT knowledge_revision AS "Value" FROM public.workspaces WHERE id={workspace} FOR UPDATE
                 """).SingleAsync(ct);
             var current = await SessionCaptureLocks.NowAsync(db, ct);
-            if (locked != revision || latest.Current.Embedding?.ProfileFingerprint != profile?.ProfileFingerprint ||
-                latest.Current.Chat?.ModelName != runtime.Value.Chat?.ModelName ||
-                latest.Current.Chat?.Endpoint != runtime.Value.Chat?.Endpoint ||
-                (covered && !await recall.CoveredAsync(workspace, profile!.ProfileFingerprint, ct)) ||
-                await active.AnyAsync(x => x.ValidFrom > now && x.ValidFrom <= current ||
-                x.ValidUntil > now && x.ValidUntil <= current || x.ExpiresAt > now && x.ExpiresAt <= current, ct))
-                return new(SessionCaptureDisposition.Retry, null, "knowledge_changed");
-            reviews.Attach(user, plan, outcomes, progress.Verdicts, recall.ReviewMatches);
-            var result = Stage(db, evidenceProtector, turn, user, items, outcomes);
-            if (!await plans.IsCurrentAsync(turn, ct)) return new(SessionCaptureDisposition.Failed, null, "lease_lost");
-            foreach (var row in db.SessionCaptureEvents.Local.Where(x => x.Id == turn.UserEventId || x.Id == turn.AssistantEventId))
-                SessionCapturePolicy.Complete(row, result, SessionCaptureDisposition.Completed, 0, current);
-            await db.SaveChangesAsync(ct);
-            var finished = await SessionCaptureLocks.NowAsync(db, ct);
-            if (!options.CurrentValue.Enabled || finished >= turn.LeaseUntil || finished >= turn.EffectiveExpiresAt)
-                return new(SessionCaptureDisposition.Retry, null, "lease_lost");
-            await tx.CommitAsync(ct);
-            return new(SessionCaptureDisposition.Completed, result);
+            return await CommitIfCurrentAsync(coverage, recover, options.CurrentValue.EnableVectorGapRecovery,
+                profile?.ProfileFingerprint, latest.Current.Embedding?.ProfileFingerprint,
+                () => recall.CoverageAsync(workspace, profile!.ProfileFingerprint, current, recover, ct),
+                async () => locked == revision &&
+                    latest.Current.Chat?.ModelName == runtime.Value.Chat?.ModelName &&
+                    latest.Current.Chat?.Endpoint == runtime.Value.Chat?.Endpoint &&
+                    !await active.AnyAsync(x => x.ValidFrom > now && x.ValidFrom <= current ||
+                        x.ValidUntil > now && x.ValidUntil <= current || x.ExpiresAt > now && x.ExpiresAt <= current, ct),
+                PersistAsync);
+
+            async Task<CaptureProcessingResult> PersistAsync()
+            {
+                reviews.Attach(user, plan, outcomes, progress.Verdicts, recall.ReviewMatches);
+                var result = Stage(db, evidenceProtector, turn, user, items, outcomes);
+                if (!await plans.IsCurrentAsync(turn, ct)) return new(SessionCaptureDisposition.Failed, null, "lease_lost");
+                foreach (var row in db.SessionCaptureEvents.Local.Where(x => x.Id == turn.UserEventId || x.Id == turn.AssistantEventId))
+                    SessionCapturePolicy.Complete(row, result, SessionCaptureDisposition.Completed, 0, current);
+                await db.SaveChangesAsync(ct);
+                var finished = await SessionCaptureLocks.NowAsync(db, ct);
+                if (!options.CurrentValue.Enabled || finished >= turn.LeaseUntil || finished >= turn.EffectiveExpiresAt)
+                    return new(SessionCaptureDisposition.Retry, null, "lease_lost");
+                await tx.CommitAsync(ct);
+                return new(SessionCaptureDisposition.Completed, result);
+            }
         }
+    }
+
+    /// <summary>Recheck even degraded trial snapshots under the workspace lock.</summary>
+    internal static async Task<CaptureProcessingResult> CommitIfCurrentAsync(
+        CaptureCoverage? before, bool recover, bool currentRecovery,
+        string? profile, string? currentProfile, Func<Task<CaptureCoverage>> probe,
+        Func<Task<bool>> knowledgeCurrent, Func<Task<CaptureProcessingResult>> persist)
+    {
+        if (recover != currentRecovery || profile != currentProfile || !await knowledgeCurrent() ||
+            (before is not null && (recover || before.Usable) && !await before.MatchesAsync(probe)))
+            return new(SessionCaptureDisposition.Retry, null, "knowledge_changed");
+
+        return await persist();
     }
 
     internal static string Stage(ContextDepotDbContext db, ICaptureEvidenceProtector protector, CapturedTurn turn,

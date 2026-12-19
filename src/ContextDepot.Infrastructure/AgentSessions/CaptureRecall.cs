@@ -16,24 +16,80 @@ public sealed class CaptureRecall(ContextDepotDbContext db, ISemanticRetrievalRe
 {
     internal Dictionary<int, ReviewBasis> ReviewMatches { get; } = [];
 
-    internal async Task<bool> CoveredAsync(Guid workspace, string profile, CancellationToken ct)
+    /// <summary>Keep degraded states distinct so repair during verification triggers a retry.</summary>
+    internal async Task<CaptureCoverage> CoverageAsync(Guid workspace, string profile, DateTimeOffset now,
+        bool recover, CancellationToken ct)
+    {
+        try
+        {
+            return await ReadCoverageAsync(workspace, profile, now, recover, ct);
+        }
+        catch (Npgsql.NpgsqlException) when (recover && !ct.IsCancellationRequested)
+        {
+            // At commit a failed recheck invalidates the snapshot and rolls back the transaction.
+            logger.LogWarning("Vector coverage probe failed. Complete coverage cannot be established.");
+            return new(CaptureCoverage.State.Failed, []);
+        }
+    }
+
+    private async Task<CaptureCoverage> ReadCoverageAsync(Guid workspace, string profile, DateTimeOffset now,
+        bool recover, CancellationToken ct)
     {
         var table = PostgreSqlVectorSqlBuilder.QuoteQualifiedName(options.Value.Schema,
             VectorCollectionNamePolicy.CreateContextCollectionName(profile));
         if (!await db.Database.SqlQuery<bool>($"SELECT to_regclass({table}) IS NOT NULL AS \"Value\"").SingleAsync(ct))
-            return false;
+            return new(CaptureCoverage.State.Unavailable, []);
+        if (recover)
+            return CaptureCoverage.FromProbe(await GapQuery(db, table, workspace, now).ToArrayAsync(ct));
         // Identifier quoted by the same policy used by the vector store. Workspace remains parameterized.
         var sql = $$"""
             SELECT NOT EXISTS (SELECT 1 FROM public.context_items c WHERE c.workspace_id={0} AND c.status='Active'
             AND NOT EXISTS (SELECT 1 FROM {{table}} v WHERE v.workspace_id=c.workspace_id AND v.context_item_id=c.id)) AS "Value"
             """;
-        return await db.Database.SqlQueryRaw<bool>(sql, workspace).SingleAsync(ct);
+        return await db.Database.SqlQueryRaw<bool>(sql, workspace).SingleAsync(ct)
+            ? new(CaptureCoverage.State.Complete, []) : new(CaptureCoverage.State.Unavailable, []);
+    }
+
+    /// <summary>The table identifier comes from the quoted profile collection name.</summary>
+    internal static IQueryable<Guid?> GapQuery(ContextDepotDbContext db, string table, Guid workspace,
+        DateTimeOffset now)
+    {
+        // Read ancestor slugs only for the fingerprint. Never widen the capture grant.
+        var probe = $$"""
+            WITH RECURSIVE lineage AS (
+                SELECT id, parent_workspace_id, slug::text AS path, ARRAY[id] AS visited
+                FROM public.workspaces WHERE id={0}
+                UNION ALL
+                SELECT p.id, p.parent_workspace_id, p.slug || '/' || l.path, l.visited || p.id
+                FROM public.workspaces p JOIN lineage l ON p.id=l.parent_workspace_id
+                WHERE NOT p.id=ANY(l.visited)
+            )
+            SELECT CASE WHEN v.context_item_id IS NULL THEN c.id END AS "Value"
+            FROM public.context_items c LEFT JOIN {{table}} v
+              ON v.workspace_id=c.workspace_id AND v.context_item_id=c.id
+            WHERE c.workspace_id={0} AND c.status='Active'
+              AND (c.valid_from IS NULL OR c.valid_from <= {1})
+              AND (c.valid_until IS NULL OR c.valid_until > {1})
+              AND (c.expires_at IS NULL OR c.expires_at > {1})
+              AND (v.context_item_id IS NULL OR c.capture_fingerprint IS NULL OR
+                   c.capture_fingerprint IS DISTINCT FROM
+                   ((SELECT path FROM lineage WHERE parent_workspace_id IS NULL) || ':' || lower(v.embedding_input_hash)))
+            ORDER BY c.id LIMIT {2}
+            """;
+        return db.Database.SqlQueryRaw<Guid?>(probe, workspace, now, CaptureCoverage.MaxGaps + 1);
     }
 
     internal async Task<CaptureCandidateOutcome> CompareAsync(Guid workspace, ValidatedMemoryCandidate candidate,
-        float[]? vector, bool empty, DateTimeOffset now, CancellationToken ct, bool collectReview = false)
+        float[]? vector, bool empty, DateTimeOffset now, CancellationToken ct, bool collectReview = false,
+        CaptureCoverage? coverage = null)
     {
+        if (coverage?.Incomplete == true)
+            return new(candidate.Index, "skipped", Reason: "recall_incomplete");
         if (empty) return new(candidate.Index, "created");
+        var properties = CaptureTerms.Split(candidate.Key);
+        var words = CaptureTerms.Split(candidate.Summary);
+        if (properties.Length == 0 || words.Length == 0)
+            return new(candidate.Index, "skipped", Reason: "recall_incomplete");
         var active = db.ContextItems.AsNoTracking().Where(x => x.WorkspaceId == workspace && x.Status == ContextStatus.Active);
         var ids = await active.Where(x => x.Key == candidate.Key).Select(x => x.Id).ToListAsync(ct);
         var exactCount = ids.Count;
@@ -45,8 +101,7 @@ public sealed class CaptureRecall(ContextDepotDbContext db, ISemanticRetrievalRe
         foreach (var attributes in new[] { true, false })
         {
             var column = attributes ? "capture_properties" : "capture_text";
-            var terms = CaptureTerms.Split(attributes ? candidate.Key : candidate.Summary);
-            if (terms.Length == 0) continue;
+            var terms = attributes ? properties : words;
             var sql = $$"""
                 SELECT id AS "Value" FROM public.context_items
                 CROSS JOIN LATERAL (SELECT count(*) AS hits FROM unnest({{column}}) AS t(term)
@@ -75,7 +130,10 @@ public sealed class CaptureRecall(ContextDepotDbContext db, ISemanticRetrievalRe
             truncated |= lane.Length >= take;
             ids.AddRange(lane.Take(take - 1));
         }
-        var matches = await active.Where(x => ids.Contains(x.Id)).ToArrayAsync(ct);
+        var merged = CaptureCoverage.Merge(ids, coverage?.Gaps);
+        if (merged is null) return new(candidate.Index, "skipped", Reason: "recall_incomplete");
+        var matches = await active.Where(x => merged.Contains(x.Id)).ToArrayAsync(ct);
+        truncated |= matches.Length != merged.Length;
         var degraded = vector is null;
         if (degraded && matches.Length == 0 && !truncated && CaptureQualityPolicy.Subject(candidate) is { } subject)
         {

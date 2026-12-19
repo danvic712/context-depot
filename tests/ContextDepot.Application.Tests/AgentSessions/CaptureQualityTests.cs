@@ -25,6 +25,33 @@ public sealed class CaptureQualityTests
         Assert.True(CaptureQualityPolicy.Equivalent(next, Candidate(1, old.Content, key)));
     }
 
+    [Theory]
+    [InlineData("orders 生产环境请求超时为 60 毫秒。")]
+    [InlineData("orders 生产环境请求超时为 60 分钟。")]
+    [InlineData("orders 生产环境请求超时最大值为 60000 毫秒。")]
+    [InlineData("orders 开发环境请求超时为 60000 毫秒。")]
+    [InlineData("Orders 生产环境请求超时为 60000 毫秒。")]
+    [InlineData("orders 生产环境请求超时为 9223372036854775807 秒。")]
+    [InlineData("orders 生产环境请求超时为 60000 毫秒，批处理除外。")]
+    public void Timeout_conversion_rejects_ambiguous_or_different_facts(string text)
+    {
+        const string key = "orders.prod.timeout", original = "orders 生产环境请求超时为 60 秒。";
+        var next = Candidate(1, text, key);
+        Assert.False(CaptureQualityPolicy.Equivalent(Candidate(0, original, key), next));
+        Assert.NotEqual("reused", CaptureQualityPolicy.Compare(next, [Item(original, key)], false, false, false, DateTimeOffset.UtcNow).Outcome);
+    }
+
+    [Fact]
+    public void Timeout_conversion_requires_matching_evidence_and_verification()
+    {
+        const string key = "orders.prod.timeout";
+        var original = Candidate(0, "orders 生产环境请求超时为 60 秒。", key);
+        var next = Candidate(1, "orders 生产环境请求超时为 60000 毫秒。", key);
+        Assert.False(CaptureQualityPolicy.Equivalent(original, next with { Evidence = original.Evidence }));
+        Assert.True(CaptureQualityPolicy.NeedsVerification(next));
+        Assert.False(CaptureQualityPolicy.Equivalent(original, next with { Kind = "decision" }));
+    }
+
     private static readonly ExtractionPlanValidator Validator = new(new HighConfidenceSecretDetector());
     private static ValidatedMemoryCandidate Candidate(int index, string text, string key = "production.deploy") =>
         new(index, "fact", key, text, [new(0, text.Length, text)]);

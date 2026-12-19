@@ -3,6 +3,8 @@ namespace ContextDepot.Application.AgentSessions;
 public sealed class SessionCaptureOptions
 {
     public bool Enabled { get; set; }
+    /// <summary>Opt in to bounded recovery of missing context vectors during capture.</summary>
+    public bool EnableVectorGapRecovery { get; set; }
     public int MaxAttempts { get; set; } = 3;
     public int RetentionHours { get; set; } = 24;
     public int MaxCallsPerHour { get; set; } = 30;

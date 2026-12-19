@@ -179,8 +179,16 @@ public static partial class CaptureQualityPolicy
         if (truncated) return Skip("recall_incomplete");
         var equivalent = new List<ContextItem>();
         var reasons = new HashSet<string>();
+        var timeout = degraded ? null : RequestTimeout.Supported(item);
         foreach (var old in matches.OrderBy(x => x.Id))
         {
+            // Only separate grounded service identities. A different key alone is insufficient.
+            var previous = timeout is null ? null : RequestTimeout.Parse(old.Content);
+            if (timeout is not null && previous is not null && item.Key != old.Key &&
+                !string.Equals(timeout.Subject, previous.Subject, StringComparison.OrdinalIgnoreCase) &&
+                item.Key.StartsWith(timeout.Subject + ".", StringComparison.OrdinalIgnoreCase) &&
+                old.Key?.StartsWith(previous.Subject + ".", StringComparison.OrdinalIgnoreCase) == true)
+                continue;
             if (Independent(item.Key, item.Summary, old.Key ?? "", old.Content)) continue;
             if (old.ValidFrom > now || old.ValidUntil <= now || old.ExpiresAt <= now)
             {
@@ -189,8 +197,7 @@ public static partial class CaptureQualityPolicy
             }
             if (old.Kind.ToString().Equals(item.Kind, StringComparison.OrdinalIgnoreCase) &&
                 (Normalize(item.Summary) == Normalize(old.Content) ||
-                 !degraded && old.Key == item.Key && RequestTimeout.Supported(item) is { } timeout &&
-                 timeout == RequestTimeout.Parse(old.Content)))
+                 old.Key == item.Key && timeout is not null && timeout == previous))
             {
                 equivalent.Add(old);
                 continue;
@@ -208,7 +215,7 @@ public static partial class CaptureQualityPolicy
             else reasons.Add(Complex().IsMatch(item.Summary) ? "refinement" : "uncertain_relation");
         }
         if (reasons.Count > 0)
-            return Skip(reasons.Contains("conflict") || equivalent.Count > 0 ? "conflict" :
+            return Skip(reasons.Contains("conflict") ? "conflict" :
                 reasons.Count == 1 ? reasons.Single() : "uncertain_relation");
         if (equivalent.Count == 1 && (!degraded || equivalent[0].Key == item.Key))
             return new(item.Index, "reused", equivalent[0].Id);

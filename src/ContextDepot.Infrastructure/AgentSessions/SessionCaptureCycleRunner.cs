@@ -17,8 +17,9 @@ using Npgsql;
 namespace ContextDepot.Infrastructure.AgentSessions;
 
 public sealed class SessionCaptureCycleRunner(IServiceScopeFactory scopes,
-    IOptionsMonitor<SessionCaptureOptions> options, ILogger<SessionCaptureCycleRunner> logger)
+    IOptionsMonitor<SessionCaptureOptions> options, ILogger<SessionCaptureCycleRunner> logger, TimeProvider? timeProvider = null)
 {
+    private readonly TimeProvider clock = timeProvider ?? TimeProvider.System;
     private readonly SemaphoreSlim serial = new(1);
     private bool routeNext;
 
@@ -34,10 +35,10 @@ public sealed class SessionCaptureCycleRunner(IServiceScopeFactory scopes,
         try
         {
             await PrepareAsync(maintenance, cancellationToken);
-            var timer = System.Diagnostics.Stopwatch.StartNew();
+            var started = clock.GetTimestamp();
             var empty = 0;
             var claimed = 0;
-            while (options.CurrentValue.Enabled && empty < 2 && claimed < 8 && timer.Elapsed < TimeSpan.FromSeconds(20))
+            while (options.CurrentValue.Enabled && empty < 2 && claimed < 8 && clock.GetElapsedTime(started) < TimeSpan.FromSeconds(20))
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 var routing = routeNext;

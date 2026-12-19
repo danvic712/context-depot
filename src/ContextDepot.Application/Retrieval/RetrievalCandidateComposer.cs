@@ -89,19 +89,19 @@ public static class RetrievalCandidateComposer
                 settings.SemanticUsed ? "hybrid" : settings.RetrievalDegraded ? "lexical-degraded" : "lexical"));
     }
 
-    // Transfer only scores within the same subject and workspace so the shared budget respects scope.
+    // Prefer an exact service and environment within each workspace, preserving explicit key hits.
     private static IReadOnlyList<RankedContextCandidate> PrioritizeEnvironment(
         IReadOnlyList<RankedContextCandidate> items, string query, RequestTimeout? requested)
     {
         if ((requested ?? RequestTimeout.Query(query)) is not { } target) return items;
         var result = items.ToArray();
         foreach (var group in items.Select((item, index) => (item, index, value: RequestTimeout.Parse(item.Context.Content)))
-                     .Where(x => x.value?.Subject == target.Subject &&
+                     .Where(x => x.value is not null &&
                          (string.IsNullOrWhiteSpace(x.item.Context.Key) ||
                           !query.Contains(x.item.Context.Key, StringComparison.OrdinalIgnoreCase)))
                      .GroupBy(x => x.item.Context.WorkspaceId))
         {
-            var ordered = group.OrderByDescending(x => x.value!.Environment == target.Environment)
+            var ordered = group.OrderByDescending(x => x.value!.Subject == target.Subject && x.value.Environment == target.Environment)
                 .ThenByDescending(x => x.item.Score).ToArray();
             var slots = group.OrderByDescending(x => x.item.Score).ToArray();
             for (var j = 0; j < slots.Length; j++)

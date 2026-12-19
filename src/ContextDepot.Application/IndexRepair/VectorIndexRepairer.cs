@@ -1,4 +1,4 @@
-using System.Text.Json;
+using ContextDepot.Application.IndexRepair.Contracts;
 using ContextDepot.Application.Embeddings;
 using ContextDepot.Application.Embeddings.Dtos;
 using ContextDepot.Application.IndexRepair.Dtos;
@@ -17,22 +17,29 @@ public sealed class VectorIndexRepairer(
 {
     public async Task<(int Updated, bool Degraded)> RepairContextsAsync(
         IReadOnlyList<ContextEmbeddingRepairCandidate> candidates,
+        IIndexRepairRepository repository,
         CancellationToken cancellationToken)
     {
         var inputs = candidates
             .Select(candidate =>
             {
-                var source = new ContextEmbeddingSource(
-                    candidate.WorkspacePath,
-                    candidate.Kind,
-                    candidate.Key,
-                    candidate.Title,
-                    ParseTags(candidate.TagsJson),
-                    candidate.Content);
-                var text = contextTextBuilder.Build(source);
+                var text = candidate.BuildInput(contextTextBuilder);
                 return (Candidate: candidate, Text: text, Hash: EmbeddingInputHash.Compute(text));
             })
             .ToArray();
+
+        var degraded = false;
+        try
+        {
+            await repository.SaveCaptureFingerprintsAsync(
+                inputs.Select(x => (x.Candidate, x.Hash)).ToArray(), cancellationToken);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException and not OutOfMemoryException)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            degraded = true;
+            logger.LogWarning(ex, "Capture fingerprint update failed. Continuing vector repair.");
+        }
 
         IReadOnlyDictionary<Guid, string> storedHashes;
         try
@@ -57,7 +64,7 @@ public sealed class VectorIndexRepairer(
             .ToArray();
         if (stale.Length == 0)
         {
-            return (0, false);
+            return (0, degraded);
         }
 
         IReadOnlyList<ReadOnlyMemory<float>> vectors;
@@ -74,7 +81,7 @@ public sealed class VectorIndexRepairer(
                     vectors[index]))
                 .ToArray();
             await vectorIndexRepository.UpsertContextVectorsAsync(writes, cancellationToken);
-            return (writes.Length, false);
+            return (writes.Length, degraded);
         }
         catch (OperationCanceledException)
         {
@@ -157,17 +164,4 @@ public sealed class VectorIndexRepairer(
             return (0, true);
         }
     }
-
-    private static IReadOnlyList<string> ParseTags(string tagsJson)
-    {
-        try
-        {
-            return JsonSerializer.Deserialize<string[]>(tagsJson) ?? [];
-        }
-        catch (JsonException)
-        {
-            return [];
-        }
-    }
-
 }

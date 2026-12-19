@@ -81,7 +81,7 @@ public sealed class IndexRepairAppService(
                 }
                 else
                 {
-                    var result = await vectorIndexRepairer.RepairContextsAsync(contextPage, cancellationToken);
+                    var result = await vectorIndexRepairer.RepairContextsAsync(contextPage, repairRepository, cancellationToken);
                     contextVectorsCreatedOrUpdated += result.Updated;
                     retrievalDegraded |= result.Degraded;
                     if (contextPage.Count < request.BatchSize)

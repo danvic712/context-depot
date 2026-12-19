@@ -1,3 +1,5 @@
+using ContextDepot.Application.AgentSessions;
+using Microsoft.Extensions.Options;
 using ContextDepot.Application.IndexRepair.Contracts;
 using ContextDepot.Application.IndexRepair.Dtos;
 using ContextDepot.Application.Shared.Exceptions;
@@ -9,9 +11,11 @@ namespace ContextDepot.Infrastructure.Repositories;
 
 public sealed class PostgreSqlIndexRepairRepository(
     ContextDepotDbContext db,
-    TimeProvider timeProvider) : IIndexRepairRepository
+    TimeProvider timeProvider,
+    IOptionsMonitor<SessionCaptureOptions> capture) : IIndexRepairRepository
 {
     private IReadOnlyDictionary<Guid, string>? workspacePaths;
+    private sealed record SourceVersion(Guid Id, long Version);
 
     public async Task<IReadOnlyList<DocumentIndexRepairCandidate>> FindDocumentIndexRepairCandidatesAsync(
         int limit,
@@ -57,6 +61,17 @@ public sealed class PostgreSqlIndexRepairRepository(
         DateTimeOffset now,
         CancellationToken cancellationToken)
     {
+        var rows = await ContextPage(db, afterContextId, limit, now, capture.CurrentValue.EnableVectorGapRecovery)
+            .ToListAsync(cancellationToken);
+        if (rows.Count == 0) return [];
+        var paths = await GetWorkspacePathsAsync(cancellationToken);
+        return rows.Where(row => paths.ContainsKey(row.WorkspaceId))
+            .Select(row => row with { WorkspacePath = paths[row.WorkspaceId] }).ToArray();
+    }
+
+    internal static IQueryable<ContextEmbeddingRepairCandidate> ContextPage(
+        ContextDepotDbContext db, Guid? afterContextId, int limit, DateTimeOffset now, bool checkpoint)
+    {
         var query = db.ContextItems
             .AsNoTracking()
             .WhereRetrievableAt(now);
@@ -65,38 +80,38 @@ public sealed class PostgreSqlIndexRepairRepository(
             query = query.Where(x => x.Id.CompareTo(cursor) > 0);
         }
 
-        var rows = await query
-            .OrderBy(x => x.Id)
-            .Take(limit)
-            .Select(x => new
-            {
-                ContextItemId = x.Id,
-                x.WorkspaceId,
-                x.Kind,
-                x.Key,
-                x.Title,
-                x.TagsJson,
-                x.Content
-            })
-            .ToListAsync(cancellationToken);
-        if (rows.Count == 0)
-        {
-            return [];
-        }
+        // Correlate xmin in the same snapshot without making it a concurrency token for normal writes.
+        var versions = db.Database.SqlQueryRaw<SourceVersion>(
+            """SELECT id AS "Id", xmin::text::bigint AS "Version" FROM public.context_items""");
+        return query.OrderBy(x => x.Id).Take(limit)
+            .Select(x => new ContextEmbeddingRepairCandidate(x.Id, x.WorkspaceId, string.Empty,
+                x.Kind, x.Key, x.Title, x.TagsJson, x.Content,
+                checkpoint ? EF.Property<string>(x, "CaptureFingerprint") : null,
+                checkpoint ? versions.Where(v => v.Id == x.Id).Select(v => (long?)v.Version).FirstOrDefault() : null));
+    }
 
-        var workspacePaths = await GetWorkspacePathsAsync(cancellationToken);
-        return rows
-            .Where(row => workspacePaths.ContainsKey(row.WorkspaceId))
-            .Select(row => new ContextEmbeddingRepairCandidate(
-                row.ContextItemId,
-                row.WorkspaceId,
-                workspacePaths[row.WorkspaceId],
-                row.Kind,
-                row.Key,
-                row.Title,
-                row.TagsJson,
-                row.Content))
+    /// <inheritdoc />
+    public async Task SaveCaptureFingerprintsAsync(
+        IReadOnlyList<(ContextEmbeddingRepairCandidate Source, string Hash)> inputs,
+        CancellationToken cancellationToken)
+    {
+        if (!capture.CurrentValue.EnableVectorGapRecovery) return;
+        var changes = inputs
+            .Where(x => x.Source.SourceVersion.HasValue)
+            .Select(x => (x.Source, Fingerprint: x.Source.WorkspacePath + ":" + x.Hash.ToLowerInvariant()))
+            .Where(x => x.Source.StoredFingerprint != x.Fingerprint)
             .ToArray();
+        if (changes.Length == 0) return;
+
+        // EF ExecuteUpdate cannot assign distinct values per row in a single batch.
+        var ids = changes.Select(x => x.Source.ContextItemId).ToArray();
+        var versions = changes.Select(x => x.Source.SourceVersion.GetValueOrDefault()).ToArray();
+        var fingerprints = changes.Select(x => x.Fingerprint).ToArray();
+        await db.Database.ExecuteSqlInterpolatedAsync($"""
+            UPDATE public.context_items c SET capture_fingerprint = r.fingerprint
+            FROM unnest({ids}::uuid[], {versions}::bigint[], {fingerprints}::text[]) AS r(id, version, fingerprint)
+            WHERE c.id=r.id AND c.xmin::text::bigint=r.version
+            """, cancellationToken);
     }
 
     public async Task<IReadOnlyList<DocumentEmbeddingRepairCandidate>> FindDocumentChunkSourcePageAsync(

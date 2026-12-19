@@ -1,0 +1,26 @@
+{
+  "documents": [
+    ["store.primary", "数据库 PostgreSQL"],
+    ["cache.expiry", "缓存过期时间 Redis TTL"],
+    ["audit.retention", "审计日志保留期限 retention"],
+    ["build.tool", "构建工具 Gradle"],
+    ["service.port", "监听端口 8080"],
+    ["owner.contact", "负责人 Alice"],
+    ["language.version", "Kotlin 版本"],
+    ["store.alias", "数据库 PostgreSQL", "store.primary"]
+  ],
+  "queries": [
+    ["projects/orders PostgreSQL", "store.primary"],
+    ["projects/orders 数据库", "store.primary"],
+    ["projects/orders Redis", "cache.expiry"],
+    ["缓存过期时间", "cache.expiry"],
+    ["projects/orders retention", "audit.retention"],
+    ["审计日志", "audit.retention"],
+    ["Gradle", "build.tool"],
+    ["监听端口", "service.port"],
+    ["Alice", "owner.contact"],
+    ["Kotlin", "language.version"],
+    ["projects/orders vacuum"],
+    ["projects/orders 防火墙"]
+  ]
+}

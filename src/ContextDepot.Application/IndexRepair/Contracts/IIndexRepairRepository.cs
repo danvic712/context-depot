@@ -14,6 +14,11 @@ public interface IIndexRepairRepository
         DateTimeOffset now,
         CancellationToken cancellationToken);
 
+    /// <summary>Checkpoint current source fingerprints without overwriting concurrent edits.</summary>
+    Task SaveCaptureFingerprintsAsync(
+        IReadOnlyList<(ContextEmbeddingRepairCandidate Source, string Hash)> inputs,
+        CancellationToken cancellationToken);
+
     Task<IReadOnlyList<DocumentEmbeddingRepairCandidate>> FindDocumentChunkSourcePageAsync(
         Guid? afterDocumentChunkId,
         int limit,
