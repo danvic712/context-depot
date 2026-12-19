@@ -13,7 +13,7 @@ concurrency:
 jobs:
   pi-extension:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     environment: npm
     permissions:
       contents: read
@@ -34,7 +34,6 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: '24'
-          registry-url: https://registry.npmjs.org
           package-manager-cache: false
       - name: Build and inspect npm archive
         id: pack
@@ -44,5 +43,4 @@ jobs:
       - name: Publish and verify the npm stable release
         env:
           ARCHIVE: ${{ steps.pack.outputs.archive }}
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_BOOTSTRAP_TOKEN }}
         run: node extensions/pi/scripts/publish-release.mjs "$ARCHIVE"

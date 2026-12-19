@@ -1,20 +1,16 @@
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { appendFile, readFile } from "node:fs/promises";
-import { setTimeout as delay } from "node:timers/promises";
+import { checkRegistry, registry } from "./release-registry.mjs";
 import semver from "semver";
 
 const packageName = "@danvic712/pi-context-depot";
-const registry = "https://registry.npmjs.org";
-const registryName = encodeURIComponent(packageName);
-const versionUrl = (version) => `${registry}/${registryName}/${version}`;
-const tagsUrl = `${registry}/-/package/${registryName}/dist-tags`;
 const packageUrl = `https://www.npmjs.com/package/${packageName}`;
 const archive = process.argv[2];
 const revision = process.env.GITHUB_SHA;
 let version;
 
-try {
+async function main() {
   const manifest = await readJson("../package.json");
   const lock = await readJson("../package-lock.json");
   if (
@@ -34,99 +30,47 @@ try {
   }
   const integrity = `sha512-${createHash("sha512").update(await readFile(archive)).digest("base64")}`;
 
-  const current = await readRegistry();
-  if (current.superseded) {
-    await report(`Skipped. latest already points to ${current.latest}.`);
-  } else {
-    let result;
-    if (!current.published) {
-      if (current.latest === version) {
-        throw new Error("latest references this version, but its metadata is not visible yet. Retry verification later.");
-      }
-      runNpm(["publish", archive, "--access", "public", "--tag", "latest"]);
-      result = "Published to latest.";
-    } else if (current.latest !== version) {
+  const result = await publishRelease({ packageName, version, integrity }, process.env, () =>
+    runNpm(["publish", archive, "--access", "public", "--tag", "latest"]));
+  await report(result);
+}
+
+if (import.meta.main) {
+  try {
+    await main();
+  } catch (error) {
+    await report(`Failed. ${error.message}`);
+    process.exitCode = 1;
+  }
+}
+
+/** Verify a previously built archive and invoke the upload callback at most once, with GitHub OIDC available. */
+export async function publishRelease(release, env, upload) {
+  const current = await checkRegistry(release);
+  if (current.superseded) return `Skipped. latest already points to ${current.latest}.`;
+  if (current.published) {
+    if (current.latest !== release.version) {
       throw new Error("The matching version is already published, but latest points elsewhere. Check the registry tag before retrying.");
-    } else {
-      result = "Verified existing archive and latest tag.";
     }
-
-    // A successful npm publish can take several minutes to become public.
-    for (let attempt = 0; attempt < 36; attempt++) {
-      if (attempt > 0) await delay(5_000);
-      const verified = await readRegistry(true);
-      if (verified.superseded) {
-        result = `latest now points to newer version ${verified.latest}.`;
-        break;
-      }
-      if (verified.published && verified.latest === version) break;
-      if (attempt === 35) {
-        throw new Error(`npm accepted or already has ${packageName}@${version}, but public confirmation timed out. Check the version and latest tag before retrying.`);
-      }
-    }
-    await report(result);
+    return "Verified existing archive and latest tag.";
   }
-
-  async function readRegistry(waitingForVisibility = false) {
-    const [versionResponse, tagsResponse] = await Promise.all([
-      fetchRegistry(versionUrl(version)),
-      fetchRegistry(tagsUrl),
-    ]);
-    const published = versionResponse.ok;
-    if (!published && versionResponse.status !== 404) {
-      throw new Error(`npm version lookup failed with HTTP ${versionResponse.status}.`);
-    }
-    if (published) {
-      const metadata = await versionResponse.json();
-      if (metadata?.name !== packageName || metadata.version !== version || metadata.dist?.integrity !== integrity) {
-        throw new Error("This version already exists with different or unverifiable archive integrity. Use a new version for changed content.");
-      }
-    }
-
-    if (!tagsResponse.ok) {
-      if (tagsResponse.status === 401 || tagsResponse.status === 404) {
-        if (waitingForVisibility) return { published, superseded: false };
-        // npm can return 401 for the dist-tags of a package that has never been published.
-        if (!published && (await fetchRegistry(`${registry}/${registryName}`)).status === 404) {
-          return { published: false, superseded: false };
-        }
-      }
-      throw new Error(`npm dist-tag lookup failed with HTTP ${tagsResponse.status}.`);
-    }
-
-    const tags = await tagsResponse.json();
-    if (!isRecord(tags)) throw new Error("The registry returned invalid dist-tags.");
-    const latest = tags.latest;
-    if (latest !== undefined && (typeof latest !== "string" || !semver.valid(latest))) {
-      throw new Error("The registry returned an invalid latest tag.");
-    }
-
-    return { published, latest, superseded: latest !== undefined && semver.gt(latest, version) };
+  if (current.latest === release.version) {
+    throw new Error("latest references this version, but its metadata is not visible yet. Retry verification later.");
   }
-} catch (error) {
-  await report(`Failed. ${error.message}`);
-  process.exitCode = 1;
+  if (!env.ACTIONS_ID_TOKEN_REQUEST_URL || !env.ACTIONS_ID_TOKEN_REQUEST_TOKEN) {
+    throw new Error("Publishing requires GitHub Actions OIDC. Check the job's id-token: write permission.");
+  }
+  await upload();
+  const verified = await checkRegistry(release, { waitForVisibility: true });
+  return verified.superseded ? `latest now points to newer version ${verified.latest}.` : "Published to latest.";
 }
 
 function readJson(path) {
   return readFile(new URL(path, import.meta.url), "utf8").then(JSON.parse);
 }
 
-function fetchRegistry(url) {
-  return fetch(url, {
-    headers: { accept: "application/json" },
-    cache: "no-store",
-    redirect: "error",
-    signal: AbortSignal.timeout(10_000),
-  });
-}
-
 function runNpm(args) {
   execFileSync("npm", [...args, "--registry", registry], { stdio: "inherit" });
-}
-
-function isRecord(value) {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
 async function report(result) {
