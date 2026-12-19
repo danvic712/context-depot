@@ -145,7 +145,7 @@ public sealed class KnowledgeSearchAppService(
                 throw new ContextDepotApplicationException(ApplicationErrorCodes.ContextNotFound);
             var owner = await workspaces.GetAsync(context.WorkspaceId, cancellationToken);
             return new(context.Id, type, context.Title ?? context.Key ?? context.Kind.ToString(),
-                context.Workspace, context.Content, context.UpdatedAt, owner?.Name);
+                context.Workspace, context.Content, context.UpdatedAt, owner?.Name, CanMove: context.Status == Domain.Contexts.Enums.ContextStatus.Active);
         }
 
         if (type == "document")
@@ -157,7 +157,8 @@ public sealed class KnowledgeSearchAppService(
             var owner = await workspaces.GetAsync(document.Metadata.WorkspaceId, cancellationToken);
             return new(document.Metadata.Id, type,
                 string.IsNullOrWhiteSpace(document.Metadata.Title) ? document.Metadata.Path : document.Metadata.Title,
-                document.Metadata.Workspace, document.Content, document.Metadata.UpdatedAt, owner?.Name, document.ContentHash);
+                document.Metadata.Workspace, document.Content, document.Metadata.UpdatedAt, owner?.Name, document.ContentHash,
+                document.Metadata.Status == Domain.Documents.Enums.DocumentStatus.Active);
         }
 
         throw new ContextDepotApplicationException(ApplicationErrorCodes.InvalidResourceQuery);

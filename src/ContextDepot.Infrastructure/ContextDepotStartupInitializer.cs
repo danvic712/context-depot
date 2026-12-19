@@ -55,9 +55,19 @@ public sealed class ContextDepotStartupInitializer(
         {
             var db = scope.ServiceProvider.GetRequiredService<ContextDepotDbContext>();
             await db.Database.MigrateAsync(cancellationToken);
-            var removal = new WorkspaceFileRemoval(scope.ServiceProvider.GetRequiredService<FileSystemMarkdownStore>());
+            var store = scope.ServiceProvider.GetRequiredService<FileSystemMarkdownStore>();
+            var removal = new WorkspaceFileRemoval(store);
             await removal.RecoverAsync(id => db.Workspaces.IgnoreQueryFilters().AnyAsync(x => x.Id == id, cancellationToken),
                 cancellationToken);
+            await new MarkdownTransfer(store, logger).RecoverAsync(async (id, from, to) =>
+            {
+                var doc = await db.Documents.IgnoreQueryFilters().AsNoTracking()
+                    .SingleOrDefaultAsync(x => x.Id == id, cancellationToken);
+                if (doc is null) return null;
+                var paths = await db.Workspaces.IgnoreQueryFilters().Where(x => x.Id == from || x.Id == to)
+                    .ToDictionaryAsync(x => x.Id, x => x.StoragePath, cancellationToken);
+                return (paths[from] + "/" + doc.Path, paths[to] + "/" + doc.Path, doc.ContentHash, doc.WorkspaceId);
+            }, cancellationToken);
             await scope.ServiceProvider.GetRequiredService<ReviewFingerprintKey>()
                 .InitializeAsync(db, cancellationToken);
             await BackfillCaptureTermsAsync(db, cancellationToken);

@@ -7,7 +7,7 @@ export type RequestOutcome<T> =
   | { status: "done"; value: T }
   | { status: "cancelled" }
   | { status: "gone" }
-  | { status: "conflict" }
+  | { status: "conflict"; code?: string }
   | { status: "failed"; reason: "forbidden" | "unavailable" | "unknown" };
 
 /** Maps a request error to the shared dialog outcomes: 404 means the target is gone, 409 means it changed. */
@@ -38,8 +38,8 @@ export function useRequestScope({
   goneMessage,
   onGone,
 }: {
-  goneMessage: string;
-  onGone: () => void;
+  goneMessage?: string;
+  onGone: (code?: string) => void;
 }) {
   const current = useRef<AbortController>(null);
   useEffect(() => () => current.current?.abort(), []);
@@ -61,9 +61,14 @@ export function useRequestScope({
       } catch (error) {
         if (controller.signal.aborted) return { status: "cancelled" };
         const kind = classifyRequestError(error);
+        const code =
+          isAxiosError(error) && typeof error.response?.data?.code === "string"
+            ? error.response.data.code
+            : undefined;
+        if (kind === "conflict") return { status: kind, code };
         if (kind === "gone") {
-          toast.info(goneMessage);
-          onGone();
+          if (goneMessage) toast.info(goneMessage);
+          onGone(code);
         }
         if (kind === "failed")
           return { status: kind, reason: requestFailureReason(error) };

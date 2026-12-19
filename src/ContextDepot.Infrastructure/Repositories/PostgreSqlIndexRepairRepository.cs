@@ -12,6 +12,7 @@ namespace ContextDepot.Infrastructure.Repositories;
 public sealed class PostgreSqlIndexRepairRepository(
     ContextDepotDbContext db,
     TimeProvider timeProvider,
+    Markdown.FileSystemMarkdownStore store,
     IOptionsMonitor<SessionCaptureOptions> capture) : IIndexRepairRepository
 {
     private IReadOnlyDictionary<Guid, string>? workspacePaths;
@@ -21,13 +22,7 @@ public sealed class PostgreSqlIndexRepairRepository(
         int limit,
         CancellationToken cancellationToken)
     {
-        var rows = await db.Documents
-            .AsNoTracking()
-            .Where(x => x.Status == DocumentStatus.Active &&
-                        (x.IndexStatus == DocumentIndexStatus.Pending || x.IndexStatus == DocumentIndexStatus.Failed))
-            .OrderBy(x => x.UpdatedAt)
-            .ThenBy(x => x.Id)
-            .Take(limit)
+        var rows = await RepairQueue(db.Documents.AsNoTracking(), store.QuarantinedPaths, limit)
             .Select(x => new
             {
                 x.Id,
@@ -37,22 +32,28 @@ public sealed class PostgreSqlIndexRepairRepository(
                 StoragePath = x.Workspace!.StoragePath
             })
             .ToListAsync(cancellationToken);
-        if (rows.Count == 0)
-        {
-            return [];
-        }
-
+        if (rows.Count == 0) return [];
         var workspacePaths = await GetWorkspacePathsAsync(cancellationToken);
-        return rows
-            .Where(row => workspacePaths.ContainsKey(row.WorkspaceId))
-            .Select(row => new DocumentIndexRepairCandidate(
-                row.Id,
-                row.WorkspaceId,
-                workspacePaths[row.WorkspaceId],
-                row.Path,
-                row.Title,
-                row.StoragePath))
-            .ToArray();
+        return rows.Where(row => workspacePaths.ContainsKey(row.WorkspaceId))
+            .Select(row => new DocumentIndexRepairCandidate(row.Id, row.WorkspaceId, workspacePaths[row.WorkspaceId],
+                row.Path, row.Title, row.StoragePath)).ToArray();
+    }
+
+    // Quarantined rows must not consume the bounded repair batch.
+    internal static IQueryable<Domain.Documents.Document> RepairQueue(IQueryable<Domain.Documents.Document> documents,
+        string[] blocked, int limit)
+    {
+        if (blocked.Length > 0)
+        {
+            var paths = blocked.Select(path => path.ToLowerInvariant()).ToArray();
+            documents = documents.Where(x => !paths.Contains((x.Workspace!.StoragePath + "/" + x.Path).ToLower()));
+        }
+        return documents
+            .Where(x => x.Status == DocumentStatus.Active &&
+                        (x.IndexStatus == DocumentIndexStatus.Pending || x.IndexStatus == DocumentIndexStatus.Failed))
+            .OrderBy(x => x.UpdatedAt)
+            .ThenBy(x => x.Id)
+            .Take(limit);
     }
 
     public async Task<IReadOnlyList<ContextEmbeddingRepairCandidate>> FindContextSourcePageAsync(
@@ -164,7 +165,7 @@ public sealed class PostgreSqlIndexRepairRepository(
     }
 
     public async Task MarkDocumentIndexFailedAsync(
-        Guid documentId,
+        DocumentIndexRepairCandidate candidate,
         string errorCode,
         CancellationToken cancellationToken)
     {
@@ -173,16 +174,11 @@ public sealed class PostgreSqlIndexRepairRepository(
             throw new ContextDepotApplicationException(ApplicationErrorCodes.InternalError);
         }
 
-        var document = await db.Documents.SingleOrDefaultAsync(
-            x => x.Id == documentId,
-            cancellationToken);
-        if (document?.Status != DocumentStatus.Active)
-        {
-            return;
-        }
-
-        document.MarkFailed(errorCode, timeProvider.GetUtcNow());
-        await db.SaveChangesAsync(cancellationToken);
+        var now = timeProvider.GetUtcNow();
+        await db.Documents.Where(x => x.Id == candidate.DocumentId && x.WorkspaceId == candidate.WorkspaceId &&
+                x.Path == candidate.Path && x.Status == DocumentStatus.Active && x.IndexStatus != DocumentIndexStatus.Indexed)
+            .ExecuteUpdateAsync(set => set.SetProperty(x => x.IndexStatus, DocumentIndexStatus.Failed)
+                .SetProperty(x => x.LastIndexError, errorCode).SetProperty(x => x.UpdatedAt, now), cancellationToken);
     }
 
     private async Task<IReadOnlyDictionary<Guid, string>> GetWorkspacePathsAsync(

@@ -1,3 +1,4 @@
+import { MoveKnowledgeDialog } from "./MoveKnowledgeDialog";
 import { Report } from "@/features/reviews/Discovery";
 import { KnowledgeCopyButton } from "./KnowledgeCopyButton";
 import type { ReactNode } from "react";
@@ -86,13 +87,25 @@ export function KnowledgeReaderView({
         iconOnly={!panel}
       />
       {!resource.error && resource.data && onDeleted ? (
-        <DeleteKnowledgeDialog
-          item={resource.data}
-          disabled={resource.pending}
-          onDeleted={onDeleted}
-          onRefresh={onRetry}
-          iconOnly={!panel}
-        />
+        <>
+          {resource.data.canMove && (
+            <MoveKnowledgeDialog
+              onRefresh={onRetry}
+              key={resource.data.id + resource.data.updatedAt}
+              item={resource.data}
+              onMoved={onDeleted}
+              disabled={resource.pending}
+              iconOnly={!panel}
+            />
+          )}
+          <DeleteKnowledgeDialog
+            item={resource.data}
+            disabled={resource.pending}
+            onDeleted={onDeleted}
+            onRefresh={onRetry}
+            iconOnly={!panel}
+          />
+        </>
       ) : loading && onDeleted ? (
         <span
           className={

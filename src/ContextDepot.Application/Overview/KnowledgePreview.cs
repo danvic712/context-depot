@@ -23,7 +23,8 @@ namespace ContextDepot.Application.Overview;
 /// </param>
 /// <param name="WorkspaceName">The readable owning workspace's display name, when available.</param>
 /// <param name="ContentHash">Document revision for checking the indexed hit against the canonical preview.</param>
+/// <param name="CanMove">Whether the resource is active and eligible for transfer.</param>
 public sealed record KnowledgePreview(Guid Id, string Type, string Title, string Workspace,
     string Content, DateTimeOffset UpdatedAt, string? WorkspaceName = null,
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
-    string? ContentHash = null);
+    string? ContentHash = null, bool CanMove = false);

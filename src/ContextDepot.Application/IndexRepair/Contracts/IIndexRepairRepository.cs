@@ -25,7 +25,7 @@ public interface IIndexRepairRepository
         CancellationToken cancellationToken);
 
     Task MarkDocumentIndexFailedAsync(
-        Guid documentId,
+        DocumentIndexRepairCandidate candidate,
         string errorCode,
         CancellationToken cancellationToken);
 }

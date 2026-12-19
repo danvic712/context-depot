@@ -178,6 +178,7 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<ReviewEvidenceSettings>();
         services.AddScoped<ReviewCapture>();
         services.AddScoped<IContextManagementRepository, ContextManagementRepository>();
+        services.AddScoped<IKnowledgeMoveRepository, KnowledgeMoveRepository>();
         services.AddScoped<IIndexRepairRepository, PostgreSqlIndexRepairRepository>();
         services.AddScoped<ISemanticRetrievalRepository, VectorDataSemanticRetrievalRepository>();
         services.AddScoped<IBootstrapRepository, BootstrapRepository>();

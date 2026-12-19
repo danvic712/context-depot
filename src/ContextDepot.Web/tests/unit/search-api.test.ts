@@ -135,6 +135,9 @@ describe("Knowledge search API", () => {
     expect(() => parsePreview({ ...detail, type: "unknown" })).toThrow();
     expect(() => parsePreview({ ...detail, updatedAt: "invalid" })).toThrow();
     expect(parsePreview(detail).content).toBe("# Full source");
+    expect(parsePreview({ ...detail, canMove: true }).canMove).toBe(true);
+    expect(parsePreview({ ...detail, canMove: false }).canMove).toBeFalsy();
+    expect(parsePreview(detail).canMove).toBeFalsy();
   });
   test("passes query, exact space scope, cancellation and full-content resource paths", async () => {
     const paths: string[] = [];

@@ -124,7 +124,7 @@ public sealed class IndexRepairAppServiceTests
         Assert.True(result.RetrievalDegraded);
         Assert.Equal(0, result.ContextVectorsCreatedOrUpdated);
         vectors.Verify(x => x.UpsertContextVectorsAsync(It.IsAny<IReadOnlyList<ContextDepot.Application.VectorIndex.Dtos.ContextVectorIndexWrite>>(), It.IsAny<CancellationToken>()), Times.Never);
-        repository.Verify(x => x.MarkDocumentIndexFailedAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+        repository.Verify(x => x.MarkDocumentIndexFailedAsync(It.IsAny<DocumentIndexRepairCandidate>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
@@ -170,9 +170,22 @@ public sealed class IndexRepairAppServiceTests
 
         Assert.True(result.RetrievalDegraded);
         repository.Verify(x => x.MarkDocumentIndexFailedAsync(
-            document.DocumentId,
+            document,
             ContextDepot.Application.Shared.Exceptions.ApplicationErrorCodes.MarkdownFileMissing,
             It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task Moved_candidate_is_skipped_before_reading_the_old_path()
+    {
+        var candidate = new DocumentIndexRepairCandidate(Guid.NewGuid(), Guid.NewGuid(), "old", "docs/readme.md", "README");
+        var repository = CreateRepository(documentCandidates: [candidate]);
+        var markdown = new Mock<IMarkdownStore>();
+        var repair = CreateService(repository, new Mock<IVectorIndexRepository>(), CreateGenerator(), markdown);
+        var result = await repair.RepairAsync(new(32, 1), default);
+        Assert.Equal(0, result.DocumentsReconciled);
+        markdown.VerifyNoOtherCalls();
+        repository.Verify(x => x.MarkDocumentIndexFailedAsync(candidate, It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]

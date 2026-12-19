@@ -194,6 +194,39 @@ public sealed class DocumentAppServiceTests
         Assert.Equal("invalid_path", Assert.Single(result.Metadata.LinkValidation.Errors).Code);
     }
 
+    [Fact]
+    public async Task Quarantined_link_target_is_only_a_warning()
+    {
+        var repo = new Mock<IDocumentRepository>();
+        var store = new Mock<IMarkdownStore>();
+        var target = new Document(Guid.NewGuid(), WorkspaceId, "b.md", "B", DateTimeOffset.UtcNow);
+        repo.Setup(x => x.GetByPathAsync(WorkspaceId, "b.md", default)).ReturnsAsync(target);
+        store.Setup(x => x.GetAsync("space/b.md", default))
+            .ThrowsAsync(new ContextDepotApplicationException(ApplicationErrorCodes.KnowledgeMoveRecoveryPending));
+        var validation = await new DocumentLinkValidator(repo.Object, store.Object)
+            .ValidateAsync(WorkspaceId, "space", "a.md", "[ref](b.md)", default);
+        Assert.True(validation.IsValid);
+        Assert.Equal("target_content_unavailable", Assert.Single(validation.Warnings).Code);
+    }
+
+    [Fact]
+    public async Task Archive_rechecks_owner_after_waiting_for_the_path_lock()
+    {
+        var repo = new Mock<IDocumentRepository>();
+        var locks = new DocumentWriteCoordinator();
+        var id = Guid.NewGuid();
+        var first = new Document(id, WorkspaceId, "a.md", "A", DateTimeOffset.UtcNow);
+        var moved = new Document(id, Guid.NewGuid(), "a.md", "A", DateTimeOffset.UtcNow);
+        repo.SetupSequence(x => x.GetByIdAsync(id, default)).ReturnsAsync(first).ReturnsAsync(moved);
+        var service = CreateService(repo, null, coordinator: locks);
+        var lease = await locks.AcquireAsync(WorkspaceId + ":a.md", default);
+        var archive = service.ArchiveAsync(id, default);
+        await lease.DisposeAsync();
+        var error = await Assert.ThrowsAsync<ContextDepotApplicationException>(() => archive);
+        Assert.Equal(ApplicationErrorCodes.DocumentConflict, error.ErrorCode);
+        repo.Verify(x => x.ArchiveAsync(id, It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<DateTimeOffset>(), default), Times.Never);
+    }
+
     private static DocumentAppService CreateService(Mock<IDocumentRepository> repository, MarkdownDocument? canonical,
         Mock<IMarkdownStore>? markdownStore = null, DocumentWriteCoordinator? coordinator = null)
     {

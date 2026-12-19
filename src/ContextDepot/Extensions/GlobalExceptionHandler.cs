@@ -105,7 +105,12 @@ public sealed class GlobalExceptionHandler(
             ApplicationErrorCodes.WorkspaceUnavailable => StatusCodes.Status404NotFound,
         ApplicationErrorCodes.WorkspacePathConflict or ApplicationErrorCodes.WorkspaceConcurrencyConflict or
             ApplicationErrorCodes.ContextConcurrencyConflict or ApplicationErrorCodes.ContextKindConflict or
-            ApplicationErrorCodes.DocumentConflict or ApplicationErrorCodes.KnowledgeDeleteConflict => StatusCodes.Status409Conflict,
+            ApplicationErrorCodes.DocumentConflict or ApplicationErrorCodes.KnowledgeDeleteConflict or ApplicationErrorCodes.KnowledgeMoveConflict or
+            ApplicationErrorCodes.KnowledgeMoveSourceChanged or
+            ApplicationErrorCodes.KnowledgeMoveSourceOutOfSync or
+            ApplicationErrorCodes.KnowledgeMoveDestinationOccupied or
+            ApplicationErrorCodes.KnowledgeMoveDuplicate or
+            ApplicationErrorCodes.KnowledgeMoveRecoveryPending => StatusCodes.Status409Conflict,
         ApplicationErrorCodes.SetupRequired or
             ApplicationErrorCodes.SetupUnavailable or ApplicationErrorCodes.DatabaseUnavailable or
             ApplicationErrorCodes.MarkdownRootUnavailable or ApplicationErrorCodes.EmbeddingGeneratorUnavailable => StatusCodes.Status503ServiceUnavailable,

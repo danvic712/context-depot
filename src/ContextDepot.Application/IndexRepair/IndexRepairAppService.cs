@@ -155,7 +155,7 @@ public sealed class IndexRepairAppService(
         var document = await documentRepository.GetByIdAsync(
             candidate.DocumentId,
             cancellationToken);
-        if (document is null ||
+        if (document is null || document.WorkspaceId != candidate.WorkspaceId || document.Path != candidate.Path ||
             document.Status != DocumentStatus.Active ||
             document.IndexStatus is not (DocumentIndexStatus.Pending or DocumentIndexStatus.Failed))
         {
@@ -174,6 +174,11 @@ public sealed class IndexRepairAppService(
         {
             throw;
         }
+        catch (ContextDepotApplicationException error) when (error.ErrorCode == ApplicationErrorCodes.KnowledgeMoveRecoveryPending)
+        {
+            // Leave quarantined paths untouched until transfer recovery resolves their ownership.
+            return (false, true);
+        }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
             logger.LogWarning(
@@ -182,7 +187,7 @@ public sealed class IndexRepairAppService(
                 ApplicationErrorCodes.MarkdownRootUnavailable,
                 candidate.DocumentId);
             await repairRepository.MarkDocumentIndexFailedAsync(
-                candidate.DocumentId,
+                candidate,
                 ApplicationErrorCodes.MarkdownRootUnavailable,
                 cancellationToken);
             return (false, true);
@@ -190,7 +195,7 @@ public sealed class IndexRepairAppService(
         if (markdown is null)
         {
             await repairRepository.MarkDocumentIndexFailedAsync(
-                candidate.DocumentId,
+                candidate,
                 ApplicationErrorCodes.MarkdownFileMissing,
                 cancellationToken);
             return (false, true);
@@ -210,7 +215,7 @@ public sealed class IndexRepairAppService(
         catch (ContextDepotApplicationException exception)
         {
             await repairRepository.MarkDocumentIndexFailedAsync(
-                candidate.DocumentId,
+                candidate,
                 exception.ErrorCode,
                 cancellationToken);
             return (false, true);
@@ -227,7 +232,7 @@ public sealed class IndexRepairAppService(
                 ApplicationErrorCodes.DocumentWriteFailed,
                 candidate.DocumentId);
             await repairRepository.MarkDocumentIndexFailedAsync(
-                candidate.DocumentId,
+                candidate,
                 ApplicationErrorCodes.DocumentWriteFailed,
                 cancellationToken);
             return (false, true);

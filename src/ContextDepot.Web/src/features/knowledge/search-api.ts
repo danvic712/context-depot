@@ -110,6 +110,7 @@ export function parsePreview(data: unknown): KnowledgePreview {
   if (!Number.isFinite(Date.parse(updatedAt)))
     throw new Error("search.invalid_response");
   return {
+    ...(item.canMove === true ? { canMove: true } : {}),
     id: text(item.id),
     type: item.type,
     title: text(item.title),

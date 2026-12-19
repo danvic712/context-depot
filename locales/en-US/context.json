@@ -1,4 +1,10 @@
 {
+  "KnowledgeMoveSourceChanged": "The source changed. Refresh the reader.",
+  "KnowledgeMoveSourceOutOfSync": "The Markdown file and its index differ. Synchronize the source first.",
+  "KnowledgeMoveDestinationOccupied": "The destination path is occupied.",
+  "KnowledgeMoveDuplicate": "The destination contains a duplicate or the same key.",
+  "KnowledgeMoveRecoveryPending": "The document is isolated pending transfer recovery.",
+  "KnowledgeMoveConflict": "The destination is occupied or the source has changed.",
   "ContextNotFound": "We couldn't find that context. Refresh it and try again.",
   "ContextConcurrencyConflict": "This context was updated by another operation. Refresh it and try again.",
   "ContextWriteFailed": "We couldn't save this context. Please try again later.",

@@ -172,7 +172,12 @@ public sealed class DocumentAppService(
         var workspace = await workspaceAppService.GetAsync(document.WorkspaceId, cancellationToken)
             ?? throw new ContextDepotApplicationException(ApplicationErrorCodes.WorkspaceNotFound);
         await using var writeLock = await coordinator.AcquireAsync(workspace.Id + ":" + document.Path, cancellationToken);
-        var result = await repository.ArchiveAsync(documentId, timeProvider.GetUtcNow(), cancellationToken);
+        var current = await repository.GetByIdAsync(documentId, cancellationToken)
+            ?? throw new ContextDepotApplicationException(ApplicationErrorCodes.DocumentNotFound);
+        if (current.WorkspaceId != workspace.Id || current.Path != document.Path)
+            throw new ContextDepotApplicationException(ApplicationErrorCodes.DocumentConflict);
+        var result = await repository.ArchiveAsync(documentId, workspace.Id, document.Path,
+            timeProvider.GetUtcNow(), cancellationToken);
         if (result.Outcome == DocumentArchivePersistenceOutcome.NotFound)
         {
             throw new ContextDepotApplicationException(ApplicationErrorCodes.DocumentNotFound);

@@ -16,5 +16,5 @@ public interface IDocumentRepository
 
     Task<DocumentReconcilePersistenceResult> ReconcileIndexAsync(DocumentIndexWrite write, CancellationToken cancellationToken);
 
-    Task<DocumentArchivePersistenceResult> ArchiveAsync(Guid documentId, DateTimeOffset now, CancellationToken cancellationToken);
+    Task<DocumentArchivePersistenceResult> ArchiveAsync(Guid documentId, Guid workspaceId, string path, DateTimeOffset now, CancellationToken cancellationToken);
 }
