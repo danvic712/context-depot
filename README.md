@@ -65,8 +65,7 @@ docker run -d \
   --publish 8080:8080 \
   --env ASPNETCORE_ENVIRONMENT=Production \
   --env 'ConnectionStrings__ContextDepot=Host=<DB_HOST>;Port=5432;Database=<DB_NAME>;Username=<DB_USER>;Password=<DB_PASSWORD>' \
-  --env DataProtection__KeyRingPath=/home/context-depot/keys \
-  --mount "type=bind,source=$(pwd)/data/context-depot,target=/home/context-depot" \
+  --mount "type=bind,source=$(pwd)/data/context-depot,target=/var/lib/context-depot" \
   --log-driver local \
   --log-opt max-size=10m \
   --log-opt max-file=3 \
@@ -333,12 +332,24 @@ A space is the top level for organizing knowledge; MCP tools call it a Workspace
 
 When upgrading a database that still contains the former Depot tables, back up PostgreSQL and the Markdown directory first. The upgrade removes the Depot tables and preserves existing keys, workspace IDs, grants and Markdown files in place. The migration stops if the database contains multiple legacy Depots. Restore the pre-upgrade backup to return to a version that uses those tables.
 
+**Stop and back up before upgrading.** Update the image and Compose file together. Keep your host directory or volume and change the mount target from `/home/context-depot` or `/home/.context-depot` to `/var/lib/context-depot`. Remove stale key ring, logging and Markdown path overrides to avoid reading an empty directory.
+
+`CONTEXTDEPOT__DATAROOT` sets the absolute container path (default `/var/lib/context-depot`). Change the mount target with it. On Azure App Service Linux set `WEBSITES_ENABLE_APP_SERVICE_STORAGE=true` and `CONTEXTDEPOT__DATAROOT=/home/.context-depot`, or point to your existing persistent directory.
+
+Keep Markdown, keys, skills and translations in separate directories outside the web root. Store logs outside those directories and the web root. Startup rejects overlapping paths and resolves relative log paths against the application content root.
+
+MCP Skills clients can discover the built-in `context-depot` skill on the same connection. For additional skills, download with `npx skills` in a separate staging directory, review the files, copy the full folder into `skills/<name>/` under the data root, set the container variable `CONTEXTDEPOT__SKILLS__PUBLISHEDNAMES__0=<name>` and restart. Increment the index for more skills. The names `context-depot` and `locales` are reserved. Each package can contain up to 512 files totaling 16 MiB, including `SKILL.md`. Every valid key can read published files. Exclude secrets, symlinks and private data. The server never runs skill scripts.
+
+To request Simplified Chinese, add `Accept-Language: zh-CN` to the existing MCP HTTP headers. List skills again and read the returned URI. Each skill falls back to its original text, English for the built-in skill. HTTP headers do not affect local installations via `npx skills`.
+
+For a user skill, place a reviewed translation in `locales/zh-CN/skills/<name>.md` under the data root. Follow the [built-in example](locales/zh-CN/skills/context-depot.md). The YAML header accepts only a translated `description` and a `sourceHash` containing `sha256:` followed by the lowercase SHA-256 of the original `skills/<name>/SKILL.md` bytes. Compute it with `shasum -a 256`. Include the full translated body. Attachments come from the original package. After updating the original, review the translation, refresh the hash and restart. Stale translations are skipped.
+
 Compose stores persistent data under `DATA_DIR` (default: `./data`):
 
 | Directory | Contents |
 | --- | --- |
 | `data/postgresql` | PostgreSQL database files |
-| `data/context-depot` | Markdown documents, logs and encryption keys |
+| `data/context-depot` | Markdown documents, user skills, logs and encryption keys |
 
 For a consistent filesystem backup, stop the services before copying the whole data directory:
 

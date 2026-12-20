@@ -4,6 +4,8 @@
 
 ## 简体中文
 
+从 0.1.4 起，后台捕获要求 MCP `2026-07-28`。请先升级服务端，再升级扩展。仅支持旧握手的服务端不会收到回合消息。宿主直接调用工具时仍使用自己的协议协商。
+
 `@danvic712/pi-context-depot` 为独立 Pi 的交互式 TUI 和 ThinkRail 主聊天提供自动会话捕获。包内附带 ContextDepot Skill。
 
 ### 安装
@@ -51,6 +53,8 @@ pi install npm:@danvic712/pi-context-depot@latest
 - 取得 `turnReceiptId` 后，可在原连接调用 `session_capture_status`。`accepted` 只表示服务端接纳并入队；`workspace_no_match` 表示没有匹配到 Workspace，不是连接失败。
 
 ## English
+
+Starting with 0.1.4, background capture requires MCP `2026-07-28`. Upgrade your server before the extension. Legacy-only servers receive no turns. The host negotiates ordinary tool calls independently.
 
 `@danvic712/pi-context-depot` adds automatic Session Memory capture to standalone Pi's interactive TUI and ThinkRail's main chat. The package includes the ContextDepot Skill.
 

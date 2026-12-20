@@ -31,6 +31,7 @@ RUN dotnet restore src/ContextDepot/ContextDepot.csproj -p:Configuration=Release
     -p:ReleaseBuild=true -p:AppVersion="$APP_VERSION"
 
 COPY src/ ./src/
+COPY skills/context-depot/SKILL.md ./skills/context-depot/SKILL.md
 COPY locales/ ./locales/
 COPY --from=frontend-build /workspace/src/ContextDepot/wwwroot ./src/ContextDepot/wwwroot
 
@@ -55,8 +56,7 @@ WORKDIR /app
 ENV ASPNETCORE_HTTP_PORTS=8080 \
     DOTNET_EnableDiagnostics=0 \
     DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=false \
-    ContextDepot__MarkdownRoot=/home/context-depot/knowledge \
-    Serilog__WriteTo__1__Args__path=/home/context-depot/logs/context-depot-.log
+    CONTEXTDEPOT__DATAROOT=/var/lib/context-depot
 
 # ICU, Kerberos, timezone data and CA certificates are required by the runtime,
 # PostgreSQL connectivity and HTTPS-based embedding providers.
@@ -65,13 +65,10 @@ RUN apk add --no-cache \
     icu-libs \
     krb5-libs \
     tzdata \
-    && mkdir -p /home/context-depot/knowledge /home/context-depot/logs
+    && mkdir -p /var/lib/context-depot
 
 COPY --from=build /app/publish ./
-
-# Azure App Service persists /home when WEBSITES_ENABLE_APP_SERVICE_STORAGE=true.
-# Keeping one volume root also makes standalone container deployments portable.
-VOLUME ["/home/context-depot"]
+RUN dotnet ContextDepot.dll --verify-skills
 
 EXPOSE 8080
 
