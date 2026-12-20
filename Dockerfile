@@ -1,7 +1,10 @@
 ARG APP_VERSION
 ARG VCS_REF
 
-FROM oven/bun:1.4.2 AS frontend-build
+# The bundler and the .NET SDK run on the build platform and only produce
+# platform-independent output, so linux/arm64 images reuse the native build
+# instead of repeating it under QEMU emulation.
+FROM --platform=$BUILDPLATFORM oven/bun:1.4.2 AS frontend-build
 
 ARG APP_VERSION
 
@@ -13,7 +16,7 @@ COPY locales/ /workspace/locales/
 COPY scripts/ /workspace/scripts/
 RUN RELEASE_BUILD=true VITE_APP_VERSION="$APP_VERSION" bun run --bun build
 
-FROM mcr.microsoft.com/dotnet/sdk:10.0.100-alpine3.22 AS build
+FROM --platform=$BUILDPLATFORM mcr.microsoft.com/dotnet/sdk:10.0.100-alpine3.22 AS build
 
 ARG APP_VERSION
 
