@@ -66,9 +66,17 @@ jobs:
       - name: Run tests
         run: dotnet test ContextDepot.slnx --configuration Release --no-build --no-restore
 
-      - name: Verify SPA publish output
+      - name: Verify frontend and Skill publish output
         run: |
           dotnet publish src/ContextDepot/ContextDepot.csproj -c Release --no-build --no-restore -o artifacts/publish
+          dotnet artifacts/publish/ContextDepot.dll --verify-skills
+          test ! -L skills/context-depot/SKILL.md
+          cmp skills/context-depot/SKILL.md artifacts/publish/skills/context-depot/SKILL.md
+          translation=locales/zh-CN/skills/context-depot.md
+          test ! -L "$translation"
+          cmp "$translation" "artifacts/publish/$translation"
+          grep -Fx "sourceHash: sha256:$(sha256sum skills/context-depot/SKILL.md | cut -d' ' -f1)" "$translation"
+          test "$(find artifacts/publish/skills -mindepth 1 | wc -l)" -eq 2
           test -f artifacts/publish/wwwroot/index.html
           test -d artifacts/publish/wwwroot/assets
           test ! -f artifacts/publish/Microsoft.AspNetCore.SpaProxy.dll

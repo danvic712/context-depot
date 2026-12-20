@@ -48,9 +48,8 @@ services:
       ASPNETCORE_ENVIRONMENT: Production
       ConnectionStrings__ContextDepot: >-
         Host=database;Port=5432;Database=contextdepot;Username=contextdepot;Password=${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
-      DataProtection__KeyRingPath: /home/context-depot/keys
     volumes:
-      - ${DATA_DIR:-./data}/context-depot:/home/context-depot
+      - ${DATA_DIR:-./data}/context-depot:/var/lib/context-depot
     healthcheck:
       test: ["CMD", "/bin/busybox", "wget", "-q", "-T", "3", "-O", "/dev/null", "http://127.0.0.1:8080/healthz"]
       interval: 10s

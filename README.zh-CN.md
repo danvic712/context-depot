@@ -65,8 +65,7 @@ docker run -d \
   --publish 8080:8080 \
   --env ASPNETCORE_ENVIRONMENT=Production \
   --env 'ConnectionStrings__ContextDepot=Host=<DB_HOST>;Port=5432;Database=<DB_NAME>;Username=<DB_USER>;Password=<DB_PASSWORD>' \
-  --env DataProtection__KeyRingPath=/home/context-depot/keys \
-  --mount "type=bind,source=$(pwd)/data/context-depot,target=/home/context-depot" \
+  --mount "type=bind,source=$(pwd)/data/context-depot,target=/var/lib/context-depot" \
   --log-driver local \
   --log-opt max-size=10m \
   --log-opt max-file=3 \
@@ -109,7 +108,8 @@ docker run -d \
     "context-depot": {
       "url": "https://context-depot.example.com/mcp",
       "headers": {
-        "X-ContextDepot-Key": "<YOUR_ACCESS_KEY>"
+        "X-ContextDepot-Key": "<YOUR_ACCESS_KEY>",
+        "Accept-Language": "zh-CN"
       }
     }
   }
@@ -317,12 +317,24 @@ Hangfire 的定义、排队任务和执行历史只保存在内存中。重启�
 
 如果旧数据库仍有 Depot 表，请先备份 PostgreSQL 和 Markdown 目录。升级会移除 Depot 表，并保留现有密钥、Workspace ID、授权和原位置的 Markdown 文件。如果旧数据库有多个 Depot，迁移会停止。若需回退到仍使用这些表的版本，请恢复升级前的备份。
 
+**升级前先停服并备份。** 一起更新镜像和 Compose 文件。沿用原宿主机目录或卷，将容器挂载目标从 `/home/context-depot` 或 `/home/.context-depot` 改为 `/var/lib/context-depot`。检查旧的密钥、日志和 Markdown 路径覆盖，删除过时配置，避免读取空目录。
+
+`CONTEXTDEPOT__DATAROOT` 指定容器内的绝对路径，默认是 `/var/lib/context-depot`。修改时请同步修改挂载目标。Azure App Service Linux 自定义容器设置 `WEBSITES_ENABLE_APP_SERVICE_STORAGE=true` 和 `CONTEXTDEPOT__DATAROOT=/home/.context-depot`，已有部署请填原有持久化目录。
+
+让 Markdown、密钥、Skills 和译文 使用彼此独立的目录。不要将这些目录或日志放在 Web 静态目录下，也不要把日志写入上述目录。启动时会检查路径冲突，相对日志路径以应用内容根目录为基准。
+
+支持 MCP Skills 的客户端可通过原连接发现内置的 `context-depot`。如需发布其他 Skill，在独立目录用 `npx skills` 下载并审核，将完整目录复制到数据根目录的 `skills/<name>/`，设置容器环境变量 `CONTEXTDEPOT__SKILLS__PUBLISHEDNAMES__0=<name>` 并重启。继续添加时递增索引。保留名称 `context-depot` 和 `locales` 不可用于用户包。每个包最多 512 个文件、合计 16 MiB，包含 `SKILL.md`。所有有效访问密钥均可读取已发布包及附件，禁止放入秘密、符号链接或私有数据。服务端不执行脚本。
+
+要让客户端默认获取简体中文 Skill，在现有 MCP HTTP 请求头中加入 `Accept-Language: zh-CN`。重新列举 Skills 后，按返回的 URI 读取正文。没有匹配译文时返回原文，内置包的原文为英文。通过 `npx skills` 安装的本地文件不受请求头影响。
+
+发布用户译文时，在数据根目录创建 `locales/zh-CN/skills/<name>.md`，可参考[内置中文译文](locales/zh-CN/skills/context-depot.md)。YAML 头仅填写译文摘要 `description` 和 `sourceHash`。后者为 `sha256:` 加原始 `skills/<name>/SKILL.md` 完整文件的小写 SHA-256 值，可用 `shasum -a 256` 计算。正文写完整译文。附件沿用原包。更新原包后需复核翻译、更新摘要值并重启服务，过期译文会被跳过。
+
 Compose 将持久化数据保存在 `DATA_DIR` 下，默认是 `./data`：
 
 | 目录 | 内容 |
 | --- | --- |
 | `data/postgresql` | PostgreSQL 数据库文件 |
-| `data/context-depot` | Markdown 文档、日志和加密密钥 |
+| `data/context-depot` | Markdown 文档、用户 Skills、日志和加密密钥 |
 
 使用文件复制方式备份时，先停止服务，再复制整个数据目录以保持一致：
 

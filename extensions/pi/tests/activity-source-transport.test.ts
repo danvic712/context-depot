@@ -1,3 +1,4 @@
+import manifest from "../package.json" with { type: "json" };
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
@@ -17,7 +18,7 @@ const keyHeader = "x-contextdepot-key";
 interface RpcMessage {
   id?: number;
   method: string;
-  params?: { protocolVersion?: string; arguments?: { agent?: string } };
+  params?: { cursor?: string; _meta?: Record<string, unknown>; arguments?: { agent?: string } };
 }
 
 async function withEndpoint(
@@ -53,18 +54,18 @@ function respond(message: RpcMessage, response: ServerResponse) {
     response.writeHead(202).end();
     return;
   }
-  const result = message.method === "initialize"
-    ? { protocolVersion: message.params?.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: "activity-header-probe", version: "1" } }
+  const result = message.method === "server/discover"
+    ? { supportedVersions: ["2026-07-28"], resultType: "complete", capabilities: { tools: {} }, serverInfo: { name: "activity-header-probe", version: "1" } }
     : message.method === "tools/list"
-      ? { tools: [{ name: "session_capture", inputSchema: { type: "object" } }] }
-      : { content: [], structuredContent: { status: "accepted", receiptId: "test-receipt", turnReceiptId: "test-turn-receipt" } };
+      ? { resultType: "complete", ttlMs: 0, cacheScope: "private", tools: [{ name: "session_capture", inputSchema: { type: "object" } }] }
+      : { resultType: "complete", content: [], structuredContent: { status: "accepted", receiptId: "test-receipt", turnReceiptId: "test-turn-receipt" } };
   response.writeHead(200, { "content-type": "application/json" });
   response.end(JSON.stringify({ jsonrpc: "2.0", id: message.id, result }));
 }
 
 test("the capture transports label Pi and ThinkRail requests without changing capture identity or the connection", async () => {
   const calls: { label: string | string[] | undefined; agent: string | undefined; key: string | string[] | undefined }[] = [];
-  let initializations = 0;
+  let discoveries = 0;
   const initial = new Headers({ [keyHeader]: "test-key" });
   await withEndpoint(async (request, response) => {
     if (request.method !== "POST") {
@@ -72,7 +73,15 @@ test("the capture transports label Pi and ThinkRail requests without changing ca
       return;
     }
     const message = await readMessage(request);
-    if (message.method === "initialize" && ++initializations === 1) {
+    assert.equal(request.headers["mcp-protocol-version"], "2026-07-28");
+    assert.equal(request.headers["mcp-method"], message.method);
+    assert.deepEqual(message.params?._meta?.["io.modelcontextprotocol/clientInfo"], {
+      name: "context-depot-pi-session-memory",
+      version: manifest.version,
+    });
+    assert.equal(message.params?._meta?.["io.modelcontextprotocol/protocolVersion"], "2026-07-28");
+    assert.notEqual(message.method, "initialize");
+    if (message.method === "server/discover" && ++discoveries === 1) {
       response.writeHead(503).end();
       return;
     }
@@ -93,7 +102,7 @@ test("the capture transports label Pi and ThinkRail requests without changing ca
     assert.equal(initial.has(agentHeader), false);
     assert.equal(explicit.get(agentHeader), "ops-review");
   });
-  assert.equal(initializations, 4);
+  assert.equal(discoveries, 4);
   assert.deepEqual(calls, [
     { label: "pi", agent: "pi", key: "test-key" },
     { label: "thinkrail", agent: "thinkrail", key: "test-key" },
@@ -126,4 +135,139 @@ test("capture does not follow redirects to a different origin or path", async ()
   });
   assert.ok(labels.includes("pi") && labels.includes("thinkrail"));
   assert.equal(otherRequests, 0);
+});
+
+test("capture never sends turns to a legacy or unauthorized endpoint", async () => {
+  for (const status of [200, 401, 403]) {
+    const methods: string[] = [];
+    await withEndpoint(async (request, response) => {
+      const message = await readMessage(request);
+      methods.push(message.method);
+      response.writeHead(status, { "content-type": "application/json" });
+      response.end(JSON.stringify({ jsonrpc: "2.0", id: message.id, error: { code: -32601, message: "Method not found" } }));
+    }, async origin => {
+      const connection = { endpoint: origin + "/mcp", mcpServer: "test", headers: new Headers() };
+      const result = await deliverTurn(connection, "pi", turn, undefined, async () => true);
+      assert.equal(result.outcome, status === 200 ? "unavailable" : "rejected");
+    });
+    assert.deepEqual(methods, ["server/discover"]);
+  }
+});
+
+test("capture stops waiting when cancelled during either authorization check", { timeout: 3000 }, async () => {
+  for (const blocked of [1, 2]) {
+    const controller = new AbortController();
+    const methods: string[] = [];
+    await withEndpoint(async (request, response) => {
+      const message = await readMessage(request);
+      methods.push(message.method);
+      respond(message, response);
+    }, async origin => {
+      let checks = 0;
+      const connection = { endpoint: origin + "/mcp", mcpServer: "test", headers: new Headers() };
+      const result = await deliverTurn(connection, "pi", turn, controller.signal, async () => {
+        if (++checks !== blocked) return true;
+        queueMicrotask(() => controller.abort());
+        return new Promise<boolean>(() => {});
+      });
+      assert.equal(result.outcome, "cancelled");
+    });
+    assert.deepEqual(methods, blocked === 1 ? [] : ["server/discover", "tools/list"]);
+  }
+});
+
+test("paginated discovery and a lost response retry the same capture once", async () => {
+  const argumentsSeen: unknown[] = [];
+  let firstPages = 0;
+  await withEndpoint(async (request, response) => {
+    const message = await readMessage(request);
+    if (message.method === "tools/list" && !message.params?.cursor) {
+      firstPages++;
+      response.writeHead(200, { "content-type": "application/json" });
+      response.end(JSON.stringify({ jsonrpc: "2.0", id: message.id, result: {
+        resultType: "complete", ttlMs: 0, cacheScope: "private", tools: [], nextCursor: "second",
+      } }));
+      return;
+    }
+    if (message.method === "tools/list") assert.equal(message.params?.cursor, "second");
+    if (message.method === "tools/call") {
+      argumentsSeen.push(message.params?.arguments);
+      if (argumentsSeen.length === 1) {
+        response.destroy();
+        return;
+      }
+    }
+    respond(message, response);
+  }, async origin => {
+    const connection = { endpoint: origin + "/mcp", mcpServer: "test", headers: new Headers() };
+    const result = await deliverTurn(connection, "thinkrail", turn, undefined, async () => true);
+    assert.equal(result.outcome, "accepted");
+  });
+  assert.equal(firstPages, 2);
+  assert.deepEqual(argumentsSeen, Array(2).fill({
+    ...turn, agent: "thinkrail", workspaceMode: "auto", mode: "turn", schemaVersion: 2,
+  }));
+});
+
+test("capture never calls an unavailable tool", async () => {
+  const methods: string[] = [];
+  await withEndpoint(async (request, response) => {
+    const message = await readMessage(request);
+    methods.push(message.method);
+    if (message.method === "tools/list") {
+      response.writeHead(200, { "content-type": "application/json" });
+      response.end(JSON.stringify({ jsonrpc: "2.0", id: message.id, result: {
+        resultType: "complete", ttlMs: 0, cacheScope: "private", tools: [],
+      } }));
+      return;
+    }
+    respond(message, response);
+  }, async origin => {
+    const connection = { endpoint: origin + "/mcp", mcpServer: "test", headers: new Headers() };
+    assert.equal((await deliverTurn(connection, "pi", turn, undefined, async () => true)).outcome, "unavailable");
+  });
+  assert.deepEqual(methods, ["server/discover", "tools/list"]);
+});
+
+test("capture discovery accepts 20 pages and stops before page 21", async () => {
+  for (const last of [20, 21]) {
+    let pages = 0;
+    let calls = 0;
+    await withEndpoint(async (request, response) => {
+      const message = await readMessage(request);
+      if (message.method === "tools/list" && ++pages < last) {
+        response.writeHead(200, { "content-type": "application/json" });
+        response.end(JSON.stringify({ jsonrpc: "2.0", id: message.id, result: {
+          resultType: "complete", ttlMs: 0, cacheScope: "private", tools: [], nextCursor: String(pages),
+        } }));
+        return;
+      }
+      if (message.method === "tools/call") calls++;
+      respond(message, response);
+    }, async endpoint => {
+      const result = await deliverTurn({ endpoint, mcpServer: "test", headers: new Headers() }, "pi", turn, undefined, async () => true);
+      assert.equal(result.outcome, last === 20 ? "accepted" : "unavailable");
+      assert.equal(pages, 20);
+      assert.equal(calls, last === 20 ? 1 : 0);
+    });
+  }
+});
+
+test("unsupported versions are unavailable without sending a turn", async () => {
+  for (const reply of [
+    { result: { supportedVersions: ["2025-11-25"], resultType: "complete", capabilities: { tools: {} }, serverInfo: { name: "old", version: "1" } } },
+    { error: { code: -32022, message: "Unsupported protocol version", data: { supportedVersions: ["2025-11-25"], requestedVersion: "2026-07-28" } } },
+  ]) {
+    const methods: string[] = [];
+    await withEndpoint(async (request, response) => {
+      const message = await readMessage(request);
+      methods.push(message.method);
+      response.writeHead(200, { "content-type": "application/json" });
+      response.end(JSON.stringify({ jsonrpc: "2.0", id: message.id, ...reply }));
+    }, async endpoint => {
+      const result = await deliverTurn({ endpoint, mcpServer: "test", headers: new Headers() }, "thinkrail", turn, undefined, async () => true);
+      assert.equal(result.outcome, "unavailable");
+      assert.deepEqual(methods, ["server/discover"]);
+    });
+  }
 });

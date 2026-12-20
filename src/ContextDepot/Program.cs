@@ -4,7 +4,6 @@ using System.Text.Json.Serialization;
 using System.Text.Json;
 using ContextDepot.Application.ActivityRecords.Contracts;
 using ContextDepot.Application.DataProtection;
-using ContextDepot.Application.Shared.Exceptions;
 using ContextDepot.Application.Telemetry.Dtos;
 using ContextDepot.Application;
 using ContextDepot.Infrastructure.Jobs;
@@ -13,7 +12,6 @@ using ContextDepot.Extensions;
 using ContextDepot.Infrastructure.DataProtection;
 using ContextDepot.Infrastructure.Embeddings;
 using ContextDepot.Infrastructure;
-using ContextDepot.MCP.Tools;
 using ContextDepot.MCP;
 using ContextDepot.Middlewares;
 using ContextDepot.Telemetry;
@@ -22,57 +20,34 @@ using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.AspNetCore.Mvc.ModelBinding;
 using Microsoft.OpenApi;
-using ModelContextProtocol.AspNetCore;
-using ModelContextProtocol;
 using Serilog;
 
-// Load the same configuration before the host is built so bootstrap failures
-// use the configured console and file sinks. UseSerilog replaces it with the
-// complete host-backed configuration once the host is available.
-var bootstrapConfiguration = BuildBootstrapConfiguration(args);
-Log.Logger = new LoggerConfiguration()
-    .ReadFrom.Configuration(bootstrapConfiguration)
-    .CreateBootstrapLogger();
-
+// A console fallback covers configuration failures before any persistent path is safe to use.
+Log.Logger = new LoggerConfiguration().WriteTo.Console().CreateLogger();
 try
 {
-    Log.Information("Starting ContextDepot");
+    if (args is ["--verify-skills"])
+    {
+        if (SkillCatalog.VerifyBundle()) return 0;
+        Log.Error("Missing or invalid built-in Skill or Chinese translation");
+        return 1;
+    }
 
     var builder = WebApplication.CreateBuilder(args);
+    var storage = StorageOptions.Apply(builder.Configuration, builder.Environment.ContentRootPath,
+        builder.Environment.IsProduction(), builder.Environment.WebRootPath);
+    storage.Prepare(builder.Configuration);
 
-    var keyRingPath = builder.Configuration["DataProtection:KeyRingPath"];
-    if (string.IsNullOrWhiteSpace(keyRingPath))
-    {
-        if (builder.Environment.IsProduction())
-        {
-            throw new InvalidOperationException(
-                ApplicationErrorCodes.DataProtectionKeyRingInvalid);
-        }
+    var bootstrapLogger = new LoggerConfiguration()
+        .ReadFrom.Configuration(builder.Configuration)
+        .CreateBootstrapLogger();
+    Log.CloseAndFlush();
+    Log.Logger = bootstrapLogger;
+    Log.Information("Starting ContextDepot");
 
-        var localApplicationData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-        if (string.IsNullOrWhiteSpace(localApplicationData))
-        {
-            throw new InvalidOperationException(
-                ApplicationErrorCodes.DataProtectionKeyRingInvalid);
-        }
-
-        keyRingPath = Path.Combine(
-            localApplicationData,
-            "ContextDepot",
-            "DataProtectionKeys");
-    }
-
-    if (builder.Environment.IsProduction() && !Path.IsPathRooted(keyRingPath))
-    {
-        throw new InvalidOperationException(
-            ApplicationErrorCodes.DataProtectionKeyRingInvalid);
-    }
-
-    var fullKeyRingPath = Path.GetFullPath(keyRingPath, builder.Environment.ContentRootPath);
-    Directory.CreateDirectory(fullKeyRingPath);
     builder.Services.AddDataProtection()
         .SetApplicationName("ContextDepot")
-        .PersistKeysToFileSystem(new DirectoryInfo(fullKeyRingPath));
+        .PersistKeysToFileSystem(new DirectoryInfo(storage.KeyRingPath));
     builder.Services.AddSingleton<ISecretProtector, DataProtectionSecretProtector>();
 
     builder.Host.UseSerilog((context, logger) => logger
@@ -144,21 +119,8 @@ try
         options.ShutdownTimeout = TimeSpan.FromSeconds(30);
     });
 
-    var mcpJsonOptions = new JsonSerializerOptions(McpJsonUtilities.DefaultOptions)
-    {
-        DefaultIgnoreCondition = JsonIgnoreCondition.Never
-    };
-    builder.Services
-        .AddMcpServer(options => options.ServerInstructions = ContextDepotMCPInstructions.Text)
-        .WithHttpTransport(options => options.SessionMode = HttpServerSessionMode.Stateless)
-        .WithTools<ContextTools>(mcpJsonOptions)
-        .WithTools<SessionTools>(mcpJsonOptions)
-        .WithTools<DocumentTools>(mcpJsonOptions)
-        .WithTools<WorkspaceTools>(mcpJsonOptions)
-        .WithRequestFilters(filters => filters.AddCallToolFilter(next => (context, cancellationToken) =>
-            (context.Services ?? context.Server.Services)?.GetService<MCPActivityFilter>() is { } filter
-                ? filter.InvokeAsync(context, next, cancellationToken)
-                : next(context, cancellationToken)));
+    builder.Services.AddContextDepotMcp(storage.SkillsRoot,
+        builder.Configuration.GetSection("ContextDepot:Skills:PublishedNames").Get<string[]>() ?? []);
 
     var app = builder.Build();
 
@@ -204,23 +166,3 @@ finally
 }
 
 return 0;
-
-static IConfiguration BuildBootstrapConfiguration(string[] args)
-{
-    var environmentName = Environment.GetEnvironmentVariable("DOTNET_ENVIRONMENT")
-                          ?? Environment.GetEnvironmentVariable("ASPNETCORE_ENVIRONMENT");
-    if (string.IsNullOrWhiteSpace(environmentName))
-    {
-        environmentName = "Production";
-    }
-
-    var configuration = new ConfigurationBuilder()
-        .SetBasePath(Directory.GetCurrentDirectory())
-        .AddJsonFile("appsettings.json", optional: true, reloadOnChange: false)
-        .AddJsonFile($"appsettings.{environmentName}.json", optional: true, reloadOnChange: false)
-        .AddEnvironmentVariables()
-        .AddCommandLine(args)
-        .Build();
-
-    return configuration;
-}

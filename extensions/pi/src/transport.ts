@@ -1,6 +1,5 @@
-import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { StreamableHTTPClientTransport, StreamableHTTPError } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
-import { ErrorCode } from "@modelcontextprotocol/sdk/types.js";
+import manifest from "../package.json" with { type: "json" };
+import { Client, StreamableHTTPClientTransport, UnsupportedProtocolVersionError, SdkError, SdkErrorCode, SdkHttpError } from "@modelcontextprotocol/client";
 import { withActivitySourceHeader } from "./agent-source-headers.ts";
 import type { CaptureConnection } from "./CaptureConnection.ts";
 import type { CapturedTurn } from "./CapturedTurn.ts";
@@ -11,7 +10,10 @@ const FIRST_ATTEMPT_MS = 2_000;
 const MAX_IN_FLIGHT = 4;
 let inFlightCount = 0;
 
-/** Delivers one complete turn through the selected MCP endpoint without blocking Pi's event loop. */
+/**
+ * Delivers one turn within a shared time budget, including both host authorization checks.
+ * Only a 2026-07-28 peer may receive the turn. Never retry a write over a legacy connection.
+ */
 export async function deliverTurn(
   connection: CaptureConnection,
   agent: string,
@@ -27,7 +29,7 @@ export async function deliverTurn(
   let outcome: CaptureDelivery = { outcome: "unknown" };
   try {
     for (let attempt = 0; attempt < 2; attempt++) {
-      if (hostSignal?.aborted || !await canSend()) return { outcome: "cancelled" };
+      if (hostSignal?.aborted) return { outcome: "cancelled" };
       const remaining = deadline - Date.now();
       if (remaining <= 0) return outcome;
       const attemptBudget = Math.min(attempt === 0 ? FIRST_ATTEMPT_MS : TOTAL_BUDGET_MS - FIRST_ATTEMPT_MS, remaining);
@@ -38,6 +40,7 @@ export async function deliverTurn(
 
       let client: Client | undefined;
       try {
+        if (!await authorized(canSend, controller.signal)) return { outcome: "cancelled" };
         const endpoint = new URL(connection.endpoint);
         const transport = new StreamableHTTPClientTransport(endpoint, {
           requestInit: {
@@ -62,15 +65,19 @@ export async function deliverTurn(
             });
           },
         });
-        client = new Client({ name: "context-depot-pi-session-memory", version: "0.1.0" });
+        client = new Client(
+          { name: "context-depot-pi-session-memory", version: manifest.version },
+          { listMaxPages: 20, versionNegotiation: { mode: { pin: "2026-07-28" } } },
+        );
         await client.connect(transport, requestOptions(controller.signal, attemptBudget));
+        if (client.getProtocolEra() !== "modern") return { outcome: "unavailable" };
 
         if (!await hasCaptureTool(client, controller.signal, attemptBudget)) {
           return { outcome: "unavailable" };
         }
 
         // A host reload or disconnect may have happened while the MCP connection was opening.
-        if (hostSignal?.aborted || !await canSend()) return { outcome: "cancelled" };
+        if (!await authorized(canSend, controller.signal)) return { outcome: "cancelled" };
         const result = await client.callTool({
           name: "session_capture",
           arguments: {
@@ -83,7 +90,7 @@ export async function deliverTurn(
             mode: "turn",
             messages: turn.messages,
           },
-        }, undefined, requestOptions(controller.signal, attemptBudget));
+        }, requestOptions(controller.signal, attemptBudget));
 
         if (result.isError) return { outcome: "rejected" };
         const receipt = parseReceipt(result.structuredContent, result.content);
@@ -93,6 +100,11 @@ export async function deliverTurn(
         return outcome;
       } catch (error) {
         if (hostSignal?.aborted) return { outcome: "cancelled" };
+        if (error instanceof UnsupportedProtocolVersionError ||
+            (error instanceof SdkError && error.code === SdkErrorCode.ListPaginationExceeded)) return { outcome: "unavailable" };
+        if (error instanceof SdkHttpError && [401, 403].includes(error.status)) return { outcome: "rejected" };
+        if (error instanceof SdkError && !(error instanceof SdkHttpError) &&
+            error.code === SdkErrorCode.EraNegotiationFailed && error.cause === undefined) return { outcome: "unavailable" };
         outcome = { outcome: "unknown" };
         if (attempt === 0 && (controller.signal.aborted || isRetryable(error))) continue;
         return outcome;
@@ -108,15 +120,27 @@ export async function deliverTurn(
   }
 }
 
-async function hasCaptureTool(client: Client, signal: AbortSignal, attemptBudget: number): Promise<boolean> {
-  let cursor: string | undefined;
-  for (let page = 0; page < 20; page++) {
-    const result = await client.listTools(cursor ? { cursor } : {}, requestOptions(signal, attemptBudget));
-    if (result.tools.some((tool) => tool.name === "session_capture")) return true;
-    if (!result.nextCursor) return false;
-    cursor = result.nextCursor;
+/** Stop waiting for host configuration reads on cancellation, even if the host cannot abort its read. */
+async function authorized(canSend: () => Promise<boolean>, signal: AbortSignal): Promise<boolean> {
+  signal.throwIfAborted();
+  let abort: () => void;
+  const cancelled = new Promise<never>((_, reject) => {
+    abort = () => reject(signal.reason);
+    signal.addEventListener("abort", abort, { once: true });
+  });
+  try {
+    const granted = await Promise.race([canSend(), cancelled]);
+    signal.throwIfAborted();
+    return granted;
+  } finally {
+    signal.removeEventListener("abort", abort!);
   }
-  return false;
+}
+
+async function hasCaptureTool(client: Client, signal: AbortSignal, attemptBudget: number): Promise<boolean> {
+  // Without a cursor the SDK aggregates pages up to the client's listMaxPages limit.
+  const result = await client.listTools({}, requestOptions(signal, attemptBudget));
+  return result.tools.some(tool => tool.name === "session_capture");
 }
 
 function requestOptions(signal: AbortSignal, attemptBudget: number) {
@@ -146,11 +170,12 @@ function parseReceipt(
 }
 
 function isRetryable(error: unknown): boolean {
-  if (error instanceof StreamableHTTPError && [502, 503, 504].includes(error.code ?? -1)) return true;
+  if (error instanceof SdkError && error.cause instanceof TypeError) return true;
+  if (error instanceof SdkHttpError && [502, 503, 504].includes(error.status)) return true;
   if (!isRecord(error)) return error instanceof TypeError;
   const name = error.name;
   const code = error.code ?? error.status;
-  return name === "AbortError" || name === "TimeoutError" || code === ErrorCode.RequestTimeout ||
+  return name === "AbortError" || name === "TimeoutError" || code === SdkErrorCode.RequestTimeout ||
     [502, 503, 504].includes(typeof code === "number" ? code : -1) || error instanceof TypeError;
 }
 
