@@ -84,34 +84,25 @@ public static class ReviewPolicy
         IReadOnlyDictionary<int, string> verdicts, IReadOnlyDictionary<int, ReviewBasis> matches)
     {
         var pending = outcomes.Where(x => x.Outcome == "skipped" && x.Reason is
-            "conflict" or "supersedes" or "refinement" or "uncertain_relation" or "recall_incomplete").ToArray();
+            CaptureReason.Conflict or CaptureReason.Supersedes or CaptureReason.Refinement or
+            CaptureReason.UncertainRelation or CaptureReason.RecallIncomplete).ToArray();
         if (pending.Length == 0) return [];
-        var conflicts = plan.Candidates.Where(c => pending.Any(o => o.Index == c.Index && o.Reason == "conflict")).ToArray();
-        // Keep disjoint contradictions separate. A verifier can also report an unpaired set.
+        // With at most three slots, two distinct conflict pairs always intersect.
+        var conflicts = pending.Where(x => x.Reason == CaptureReason.Conflict &&
+            (x.TurnBlocked || verdicts.GetValueOrDefault(x.Index) == "conflict")).ToArray();
         var groups = new Dictionary<int, int>();
-        foreach (var a in conflicts)
-            foreach (var b in conflicts.Where(x => x.Index > a.Index))
-            {
-                if (CaptureQualityPolicy.CompareTurn([a, b]).Count == 0) continue;
-                var left = groups.GetValueOrDefault(a.Index, a.Index);
-                var right = groups.GetValueOrDefault(b.Index, b.Index);
-                var root = Math.Min(left, right);
-                foreach (var key in groups.Where(x => x.Value == left || x.Value == right).Select(x => x.Key).ToArray())
-                    groups[key] = root;
-                groups[a.Index] = groups[b.Index] = root;
-            }
-        var unpaired = conflicts.Where(c => !groups.ContainsKey(c.Index) && verdicts.GetValueOrDefault(c.Index) == "conflict").ToArray();
-        if (unpaired.Length > 1)
-            foreach (var candidate in unpaired) groups[candidate.Index] = unpaired.Min(x => x.Index);
+        if (conflicts.Length > 1)
+            foreach (var candidate in conflicts) groups[candidate.Index] = conflicts.Min(x => x.Index);
 
         var basis = new List<ReviewBasis>();
         foreach (var item in pending)
         {
             var found = matches.GetValueOrDefault(item.Index);
-            var known = found != null && found.Reason == item.Reason && found.Targets.Count > 0;
+            var known = (!item.TurnBlocked || item.Reason == CaptureReason.Conflict) &&
+                found != null && found.Reason == item.Reason && found.Targets.Count > 0;
             string? origin = null;
             int? group = null;
-            if (item.Reason == "conflict")
+            if (item.Reason == CaptureReason.Conflict)
             {
                 if (groups.TryGetValue(item.Index, out var root))
                 {
@@ -136,7 +127,7 @@ public static class ReviewPolicy
 
     /// <summary>Keep incomplete capture attribution even if a later search returns fewer matches.</summary>
     public static string ComparisonStatus(IEnumerable<ReviewBasis> group, int count) =>
-        count > 5 || group.Any(x => x.Truncated || x.Reason == "recall_incomplete") ? "truncated" : "complete";
+        count > 5 || group.Any(x => x.Truncated || x.Reason == CaptureReason.RecallIncomplete) ? "truncated" : "complete";
 
     /// <summary>Renew expired evidence only when all original versions remain current.</summary>
     public static void ReopenIfExpired(ReviewIssue old, ReviewIssue issue, DateTimeOffset now)
@@ -180,7 +171,7 @@ public static class ReviewPolicy
             CreatedAt = now,
             Status = "open",
             ComparisonStatus = "complete",
-            Priority = kind is "conflict" or "supersedes" or "factualError" ? "high" : "normal"
+            Priority = kind is CaptureReason.Conflict or CaptureReason.Supersedes or "factualError" ? "high" : "normal"
         };
         foreach (var item in targets.OrderBy(t => t.Id))
         {

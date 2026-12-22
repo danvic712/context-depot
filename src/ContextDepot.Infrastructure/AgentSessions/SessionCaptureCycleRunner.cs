@@ -1,4 +1,5 @@
 using System.ClientModel;
+using ContextDepot.Application.Shared.Safety.Contracts;
 using System.Net;
 using ContextDepot.Application.AgentSessions.Contracts;
 using ContextDepot.Application.AgentSessions.Dtos;
@@ -126,7 +127,10 @@ public sealed class SessionCaptureCycleRunner(IServiceScopeFactory scopes,
                 var snapshot = await SnapshotAsync(workScope.ServiceProvider.GetRequiredService<ContextDepotDbContext>(), locator, timeout.Token);
                 var resumed = lease.EncryptedProgress is null ? null :
                     workScope.ServiceProvider.GetRequiredService<CaptureVerification>().Read(lease.EncryptedProgress).Project;
-                decision = resumed is not null && (resumed.ParentId is Guid parent
+                var safety = new ExtractionPlanValidator(workScope.ServiceProvider.GetRequiredService<ISecretDetector>());
+                decision = !safety.CanSend(lease.UserContent) || !safety.CanSend(lease.AssistantContent)
+                    ? new("sensitive") :
+                    resumed is not null && (resumed.ParentId is Guid parent
                     ? !snapshot.Workspaces.Any(w => w.Id == parent) : !snapshot.CanCreateRootWorkspaces)
                     ? new("permanent_failure", ResultCode: "skipped_unauthorized") :
                     resumed is not null ? new("prepare", Preparation: resumed) :

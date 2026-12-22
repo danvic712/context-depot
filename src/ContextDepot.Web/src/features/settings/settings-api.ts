@@ -660,11 +660,92 @@ export function parseProcessing(data: unknown) {
   };
 }
 
-/** Read aggregate counts only on demand. */
+/** Load the current queue separately from completed capture outcomes. */
 export function getProcessing(signal: AbortSignal) {
   return httpRequest({
     url: "/settings/agent-sessions/processing",
     signal,
     parse: parseProcessing,
+  });
+}
+
+function counts<const T extends string>(
+  input: unknown,
+  fields: readonly T[],
+  expected?: number,
+) {
+  const row = object(input);
+  const values = Object.fromEntries(
+    fields.map((key) => [key, number(row[key])]),
+  ) as Record<T, number>;
+  if (
+    fields.reduce((sum, key) => sum + values[key], 0) !==
+    (expected ?? number(row.total))
+  )
+    throw new Error("Invalid capture totals");
+  return values;
+}
+
+/** Validate both denominators and allow only known reason keys. */
+export function parseOutcomes(input: unknown) {
+  const row = object(input);
+  const asOf = date(row.asOf);
+  if (!boolean(row.enabled)) return { enabled: false as const, asOf };
+  const windowStart = date(row.windowStart);
+  if (Date.parse(asOf) - Date.parse(windowStart) !== 86400000)
+    throw new Error("Invalid capture window");
+  const turns = object(row.turns);
+  const candidates = object(row.candidates);
+  const actions = counts(candidates, [
+    "created",
+    "reused",
+    "rejected",
+    "skipped",
+  ]);
+  return {
+    enabled: true as const,
+    asOf,
+    windowStart,
+    turns: {
+      total: number(turns.total),
+      ...counts(turns, [
+        "withCreated",
+        "withoutCreated",
+        "noDurableKnowledge",
+        "failed",
+        "other",
+      ]),
+    },
+    candidates: { total: number(candidates.total), ...actions },
+    rejectionReasons: counts(
+      candidates.rejectionReasons,
+      [
+        "invalid_evidence",
+        "semantic_mismatch",
+        "insufficient_support",
+        "safety_rejected",
+      ],
+      actions.rejected,
+    ),
+    skipReasons: counts(
+      candidates.skipReasons,
+      [
+        "conflict",
+        "supersedes",
+        "refinement",
+        "uncertain_relation",
+        "recall_incomplete",
+      ],
+      actions.skipped,
+    ),
+  };
+}
+
+/** Request a fresh management snapshot only while the section is visible. */
+export function getOutcomes(signal: AbortSignal) {
+  return httpRequest({
+    url: "/settings/agent-sessions/outcomes",
+    signal,
+    parse: parseOutcomes,
   });
 }

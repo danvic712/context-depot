@@ -7,6 +7,22 @@ namespace ContextDepot.Infrastructure.Tests.AgentSessions;
 
 public sealed class CaptureVerificationTests
 {
+    [Theory]
+    [InlineData("hash", "old", false)]
+    [InlineData(null, "current", false)]
+    [InlineData("hash", "current", true)]
+    public void U01_Only_bound_current_verdicts_resume(string? hash, string profile, bool reuse)
+    {
+        var progress = new CaptureProgress
+        {
+            PlanHash = hash, VerificationProfile = profile, Verdicts = { [1] = "supported" }, VectorSlots = [1]
+        };
+        CaptureVerification.BindProfile(progress, "current");
+        Assert.Equal(reuse, progress.Verdicts.ContainsKey(1));
+        Assert.Equal(hash, progress.PlanHash);
+        Assert.Equal(1, Assert.Single(progress.VectorSlots));
+    }
+
     [Fact]
     public void Only_unambiguous_indices_are_checkpointed()
     {
@@ -54,5 +70,19 @@ public sealed class CaptureVerificationTests
         var results = SessionCaptureStatusRepository.PublicResults(json);
         Assert.Equal("conflict", results[0].Reason);
         Assert.DoesNotContain(prior.ToString(), JsonSerializer.Serialize(results));
+    }
+
+    [Fact]
+    public void Verification_checks_the_main_request_language_independently_of_quoted_text()
+    {
+        const string user = "请记住以下偏好。I always prefer dark mode.";
+        const string quote = "I always prefer dark mode.";
+        var request = CaptureVerification.BuildRequest([new(1, "preference", "user.theme", quote,
+            [new(user.IndexOf(quote, StringComparison.Ordinal), quote.Length, quote)])], user);
+        Assert.Contains("main language of the user", request[0].Text);
+        Assert.Contains("wrong-language summary insufficient", request[0].Text);
+        using var input = JsonDocument.Parse(request[1].Text);
+        Assert.Equal(user, input.RootElement.GetProperty("user").GetString());
+        Assert.Equal(1, input.RootElement.GetProperty("candidates")[0].GetProperty("index").GetInt32());
     }
 }

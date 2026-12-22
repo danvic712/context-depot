@@ -1,3 +1,4 @@
+using ContextDepot.Application.AgentSessions;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -32,7 +33,7 @@ public static class CapturePlanCodec
         var rejected = plan.Rejected ?? [];
         var count = plan.Candidates.Count + rejected.Count;
         if (count > 3 || rejected.Any(x => x is null || x.Outcome != "rejected" ||
-            x.Reason is not ("invalid_evidence" or "semantic_mismatch" or "safety_rejected"))) return false;
+            x.Reason is not (CaptureReason.InvalidEvidence or CaptureReason.SemanticMismatch or CaptureReason.SafetyRejected))) return false;
         var indices = plan.Candidates.Select(x => x.Index).ToArray();
         return indices.SequenceEqual(indices.Order()) &&
             indices.Concat(rejected.Select(x => x.Index)).Order().SequenceEqual(Enumerable.Range(0, count));

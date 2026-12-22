@@ -201,6 +201,7 @@ public sealed class SessionCaptureInboxRepository(ContextDepotDbContext db, ISes
                     }
                     route.WorkspaceId = workspaceId; route.State = "resolved"; route.ResolvedAt = now; route.ResultCode = null;
                     ClearLease(route); ClearVector(route); break;
+                case "sensitive": Terminate(route, messages, now, "skipped", "skipped_sensitive"); break;
                 case "no_memory": route.ExtractionReason = decision.ResultCode ?? "no_durable_knowledge"; Terminate(route, messages, now, "skipped", "skipped_no_new_memory"); break;
                 case "no_match": Terminate(route, messages, now, "skipped", "workspace_no_match"); break;
                 case "ambiguous": Terminate(route, messages, now, "skipped", "workspace_ambiguous"); break;

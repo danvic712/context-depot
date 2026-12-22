@@ -13,7 +13,7 @@ public static class CaptureTurnWorkflow
         bool useVectors, bool finalAttempt,
         Func<ValidatedMemoryCandidate, bool, Task<CaptureCandidateOutcome>> compare,
         Func<ValidatedMemoryCandidate[], Task<BudgetReservation?>> verify,
-        Func<CaptureCandidateOutcome[], Task<CaptureProcessingResult>> commit)
+        Func<CaptureCandidateOutcome[], Task<CaptureProcessingResult>> commit, bool empty = false)
     {
         var plan = turn.Plan!;
         var ready = plan.Candidates.Where(x => items.ContainsKey(x.Index)).ToArray();
@@ -25,18 +25,18 @@ public static class CaptureTurnWorkflow
         catch (ContextDepotApplicationException ex) when (useVectors && ex.ErrorCode == ApplicationErrorCodes.VectorSearchFailed)
         {
             if (!finalAttempt) return new(SessionCaptureDisposition.Retry, null, "vector_search_failed");
+            useVectors = false;
             // Never mix complete and degraded decisions from different attempts.
             foreach (var item in ready) proposed[item.Index] = await compare(item, false);
         }
 
-        var pending = CaptureQualityPolicy.Required(ready, proposed, turn.UserContent)
-            .Where(x => !verdicts.ContainsKey(x.Index)).ToArray();
+        var pending = ready.Where(x => !verdicts.ContainsKey(x.Index)).ToArray();
         if (pending.Length > 0)
         {
             if (await verify(pending) is { } deferred) return Denied(deferred);
             if (pending.Any(x => !verdicts.ContainsKey(x.Index))) return Denied(new("incomplete"));
         }
-        var decisions = CaptureQualityPolicy.Decide(plan, items, proposed, verdicts, turn.UserContent);
+        var decisions = CaptureQualityPolicy.Decide(plan, items, proposed, verdicts, allowConversion: empty || useVectors);
         try
         {
             return await commit(decisions);

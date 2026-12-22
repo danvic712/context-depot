@@ -83,13 +83,17 @@ public sealed class CaptureRecall(ContextDepotDbContext db, ISemanticRetrievalRe
         float[]? vector, bool empty, DateTimeOffset now, CancellationToken ct, bool collectReview = false,
         CaptureCoverage? coverage = null)
     {
-        if (coverage?.Incomplete == true)
-            return new(candidate.Index, "skipped", Reason: "recall_incomplete");
+        ReviewMatches.Remove(candidate.Index);
+        CaptureCandidateOutcome Incomplete()
+        {
+            if (collectReview) ReviewMatches[candidate.Index] = new(candidate.Index, CaptureReason.RecallIncomplete, null, [], true);
+            return new(candidate.Index, "skipped", Reason: CaptureReason.RecallIncomplete);
+        }
+        if (coverage?.Incomplete == true) return Incomplete();
         if (empty) return new(candidate.Index, "created");
         var properties = CaptureTerms.Split(candidate.Key);
         var words = CaptureTerms.Split(candidate.Summary);
-        if (properties.Length == 0 || words.Length == 0)
-            return new(candidate.Index, "skipped", Reason: "recall_incomplete");
+        if (properties.Length == 0 || words.Length == 0) return Incomplete();
         var active = db.ContextItems.AsNoTracking().Where(x => x.WorkspaceId == workspace && x.Status == ContextStatus.Active);
         var ids = await active.Where(x => x.Key == candidate.Key).Select(x => x.Id).ToListAsync(ct);
         var exactCount = ids.Count;
@@ -131,7 +135,7 @@ public sealed class CaptureRecall(ContextDepotDbContext db, ISemanticRetrievalRe
             ids.AddRange(lane.Take(take - 1));
         }
         var merged = CaptureCoverage.Merge(ids, coverage?.Gaps);
-        if (merged is null) return new(candidate.Index, "skipped", Reason: "recall_incomplete");
+        if (merged is null) return Incomplete();
         var matches = await active.Where(x => merged.Contains(x.Id)).ToArrayAsync(ct);
         truncated |= matches.Length != merged.Length;
         var degraded = vector is null;
@@ -146,13 +150,13 @@ public sealed class CaptureRecall(ContextDepotDbContext db, ISemanticRetrievalRe
         }
         logger.LogDebug("Capture recall exact={Exact} properties={Properties} lexical={Lexical} semantic={Semantic} degraded={Degraded} truncated={Truncated}",
             exactCount, propertyCount, lexicalCount, semanticCount, vector is null, truncated);
-        var result = CaptureQualityPolicy.Compare(candidate, matches, truncated, degraded, false, now);
+        List<Domain.Contexts.ContextItem>? blockers = collectReview ? [] : null;
+        var result = CaptureQualityPolicy.Compare(candidate, matches, truncated, degraded, false, now, blockers);
         if (collectReview && result.Outcome == "skipped")
         {
             try
             {
-                var actual = matches.Where(x => Application.Reviews.ReviewPolicy.Current(x, now) &&
-                    CaptureQualityPolicy.Compare(candidate, [x], false, false, false, now).Reason == result.Reason)
+                var actual = blockers!.Where(x => Application.Reviews.ReviewPolicy.Current(x, now))
                     .OrderByDescending(x => x.Key == candidate.Key).ThenBy(x => x.Id).Take(6).ToArray();
                 ReviewMatches[candidate.Index] = new(candidate.Index, result.Reason!, null,
                     actual.Take(5).ToDictionary(x => x.Id, Application.Reviews.ReviewPolicy.Snapshot), truncated || actual.Length > 5);

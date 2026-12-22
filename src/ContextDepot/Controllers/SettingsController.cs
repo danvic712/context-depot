@@ -27,6 +27,20 @@ namespace ContextDepot.Controllers;
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
 public sealed class SettingsController(IAccessKeyAppService accessKeys, InferenceSettingsAppService inference, SettingsOverviewAppService overview, AgentSessionSettingsAppService agentSessions) : ControllerBase
 {
+    /// <summary>Reads outcome counts for paired, still-authorized session turns.</summary>
+    /// <param name="cancellationToken">Cancels the query.</param>
+    /// <returns>The snapshot time, capture status and, when enabled, counts for turns and candidates over the last 24 hours.</returns>
+    /// <response code="200">The current outcomes snapshot without conversation content.</response>
+    /// <remarks>Errors include a stable code and a traceId for support. Counts are omitted when capture is disabled.</remarks>
+    /// <response code="403">SettingsForbidden. Cross-site requests and MCP access keys are rejected.</response>
+    /// <response code="503">DatabaseUnavailable on query failure or timeout. SetupRequired or SetupUnavailable during installation.</response>
+    [HttpGet("agent-sessions/outcomes")]
+    [ProducesResponseType<CaptureOutcomeSnapshot>(StatusCodes.Status200OK, "application/json")]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden, "application/problem+json")]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status503ServiceUnavailable, "application/problem+json")]
+    public async Task<ActionResult<CaptureOutcomeSnapshot>> GetOutcomesAsync(CancellationToken cancellationToken) =>
+        Ok(await agentSessions.GetOutcomesAsync(cancellationToken));
+
     /// <summary>Reads processing counts for paired, still-authorized session turns.</summary>
     /// <param name="cancellationToken">Cancels the query.</param>
     /// <returns>The snapshot time, capture status and, when enabled, counts for the three turn states.</returns>

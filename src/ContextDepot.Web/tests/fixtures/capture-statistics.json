@@ -1,0 +1,42 @@
+{
+  "processing": {
+    "enabled": true,
+    "asOf": "2026-12-21T08:00:00Z",
+    "queued": 2,
+    "processing": 1,
+    "deferred": 3
+  },
+  "outcomes": {
+    "enabled": true,
+    "asOf": "2026-12-21T08:00:00Z",
+    "windowStart": "2026-12-20T08:00:00Z",
+    "turns": {
+      "total": 35,
+      "failed": 2,
+      "withCreated": 20,
+      "withoutCreated": 10,
+      "noDurableKnowledge": 2,
+      "other": 1
+    },
+    "candidates": {
+      "total": 64,
+      "created": 33,
+      "reused": 19,
+      "rejected": 7,
+      "skipped": 5,
+      "rejectionReasons": {
+        "invalid_evidence": 2,
+        "semantic_mismatch": 1,
+        "insufficient_support": 3,
+        "safety_rejected": 1
+      },
+      "skipReasons": {
+        "conflict": 1,
+        "supersedes": 1,
+        "refinement": 1,
+        "uncertain_relation": 1,
+        "recall_incomplete": 1
+      }
+    }
+  }
+}

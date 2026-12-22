@@ -11,9 +11,11 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { Summary } from "../../src/features/reviews/summary-context";
 import { renderToStaticMarkup } from "react-dom/server";
+import { parseOutcomes } from "../../src/features/settings/settings-api";
 import { SessionMemoryFields } from "../../src/features/settings/SessionMemoryFields";
 import { SessionMemorySettings } from "../../src/features/settings/SessionMemorySettings";
 import { httpClient } from "../../src/lib/http-client";
+import captureStatistics from "../fixtures/capture-statistics.json";
 import { initializeI18n } from "../../src/lib/i18n";
 
 const window = new Window({ url: "http://localhost/settings" });
@@ -43,20 +45,20 @@ function holdPut() {
     releasePut = resolve;
   });
 }
+const { outcomes, processing } = captureStatistics;
+let outcomeRequests: string[] = [];
+let outcomeResponse: () => Response | Promise<Response> = () =>
+  Response.json(outcomes);
 const server = Bun.serve({
   port: 0,
   async fetch(request) {
-    if (
-      new URL(request.url).pathname ===
-      "/api/settings/agent-sessions/processing"
-    ) {
-      return Response.json({
-        enabled,
-        asOf: "2026-12-14T08:00:00Z",
-        queued: 2,
-        processing: 1,
-        deferred: 3,
-      });
+    const url = new URL(request.url);
+    if (url.pathname === "/api/settings/agent-sessions/outcomes") {
+      outcomeRequests.push(request.method + " " + url.pathname + url.search);
+      return outcomeResponse();
+    }
+    if (url.pathname === "/api/settings/agent-sessions/processing") {
+      return Response.json({ ...processing, enabled });
     }
     if (request.method === "PUT") {
       const body = (await request.json()) as {
@@ -124,6 +126,8 @@ beforeAll(() => {
     HTMLButtonElement: window.HTMLButtonElement,
     HTMLFormElement: window.HTMLFormElement,
     Node: window.Node,
+    requestAnimationFrame: window.requestAnimationFrame.bind(window),
+    cancelAnimationFrame: window.cancelAnimationFrame.bind(window),
     getComputedStyle: window.getComputedStyle.bind(window),
     IS_REACT_ACT_ENVIRONMENT: true,
   })) {
@@ -148,6 +152,8 @@ afterEach(async () => {
   refreshCount = 0;
   putFails = false;
   persistFailedPut = false;
+  outcomeRequests = [];
+  outcomeResponse = () => Response.json(outcomes);
   puts = [];
   getCount = 0;
   getGate = undefined;
@@ -464,6 +470,272 @@ describe("Session memory settings", () => {
       expect(control()!.getAttribute("aria-describedby")).toContain(
         "session-memory-scope",
       );
+    }
+  });
+});
+
+const outcomeRefresh = () =>
+  container.querySelector<HTMLButtonElement>(".capture-outcomes header button");
+const countShown = (amount: number) =>
+  Array.from(container.querySelectorAll(".capture-counts h4 strong")).some(
+    (dd) => dd.textContent?.trim() === String(amount),
+  );
+
+describe("Recent capture outcomes", () => {
+  test("rejects inconsistent totals and omits counters when disabled", () => {
+    expect(() =>
+      parseOutcomes({ ...outcomes, turns: { ...outcomes.turns, total: 36 } }),
+    ).toThrow();
+    expect(() =>
+      parseOutcomes({
+        ...outcomes,
+        candidates: {
+          ...outcomes.candidates,
+          skipReasons: { ...outcomes.candidates.skipReasons, conflict: 4 },
+        },
+      }),
+    ).toThrow();
+    expect(parseOutcomes({ ...outcomes, enabled: false })).toEqual({
+      enabled: false,
+      asOf: outcomes.asOf,
+    });
+  });
+
+  test("does not request outcomes before settings load or when capture is off", async () => {
+    enabled = false;
+    holdGet();
+    await mount("zh");
+    expect(outcomeRequests).toEqual([]);
+    releaseGet!();
+    await until(() => control()?.getAttribute("aria-checked") === "false");
+    expect(container.querySelector(".capture-outcomes")).toBeNull();
+    expect(outcomeRequests).toEqual([]);
+    await click(control()!);
+    await until(() => countShown(64));
+    expect(outcomeRequests).toHaveLength(1);
+  });
+
+  test("formats large counts and keeps refresh focus while preventing duplicate requests", async () => {
+    outcomeResponse = () =>
+      Response.json({
+        ...outcomes,
+        turns: { ...outcomes.turns, total: 12345, other: 12311 },
+      });
+    await mount("zh");
+    await until(() => !!container.textContent?.includes("12,345"));
+    const refresh = outcomeRefresh()!;
+    const { promise, resolve } = Promise.withResolvers<Response>();
+    outcomeResponse = () => promise;
+    refresh.focus();
+    try {
+      await click(refresh);
+      await until(() => outcomeRequests.length === 2);
+      expect(refresh.getAttribute("aria-disabled")).toBe("true");
+      expect(refresh.disabled).toBe(false);
+      expect(container.textContent).not.toContain("12,345");
+      await click(refresh);
+      expect(outcomeRequests).toHaveLength(2);
+    } finally {
+      resolve(Response.json(outcomes));
+    }
+    await until(() => countShown(64));
+    expect(document.activeElement === refresh).toBe(true);
+    expect(outcomeRequests).toHaveLength(2);
+  });
+
+  test("shows an empty scope without implying a successful capture", async () => {
+    const empty = JSON.parse(
+      JSON.stringify(outcomes, (_, value) =>
+        typeof value === "number" ? 0 : value,
+      ),
+    );
+    outcomeResponse = () => Response.json(empty);
+    await mount("zh");
+    await until(
+      () => !!container.textContent?.includes("当前范围内没有可见的已结束回合"),
+    );
+    expect(container.querySelector(".capture-outcomes dd")).toBeNull();
+  });
+
+  test("shows the example counts for all rejection and skip reasons", async () => {
+    await mount("zh");
+    await until(() => countShown(64));
+    const details = container.querySelectorAll<HTMLElement>(".capture-reasons");
+    expect(details).toHaveLength(2);
+    for (const [i, reasons] of [
+      outcomes.candidates.rejectionReasons,
+      outcomes.candidates.skipReasons,
+    ].entries()) {
+      const toggle = container.querySelector<HTMLButtonElement>(
+        `[aria-controls="${details[i].id}"]`,
+      )!;
+      expect(details[i].hidden).toBe(true);
+      await click(toggle);
+      expect(toggle.getAttribute("aria-expanded")).toBe("true");
+      expect(details[i].hidden).toBe(false);
+      const counts = Array.from(details[i].querySelectorAll("dd"), (field) =>
+        Number(field.textContent),
+      );
+      expect(counts).toEqual(Object.values(reasons));
+      if (i === 1)
+        expect(container.textContent).toContain(
+          "跳过的候选不会自动改变当前知识",
+        );
+      await click(toggle);
+      expect(container.textContent).not.toContain(
+        "跳过的候选不会自动改变当前知识",
+      );
+      expect(details[i].hidden).toBe(true);
+    }
+  });
+
+  test("keeps zero counts visible without offering empty reason controls", async () => {
+    const sample = structuredClone(outcomes);
+    const { candidates } = sample;
+    candidates.created += candidates.rejected + candidates.skipped;
+    candidates.rejected = candidates.skipped = 0;
+    for (const group of [candidates.rejectionReasons, candidates.skipReasons]) {
+      for (const field of Object.keys(group))
+        Object.assign(group, { [field]: 0 });
+    }
+    outcomeResponse = () => Response.json(sample);
+    await mount("zh");
+    await until(() => countShown(64));
+    const group = container.querySelector(".capture-candidates")!;
+    expect(group.querySelector("button")).toBeNull();
+    expect(
+      Array.from(group.querySelectorAll("dd"), (el) => el.textContent),
+    ).toEqual(["45", "19", "0", "0"]);
+  });
+
+  test("omits zero reasons when only one reason occurs in each group", async () => {
+    const sample = structuredClone(outcomes);
+    const { candidates } = sample;
+    candidates.rejectionReasons = {
+      invalid_evidence: candidates.rejected,
+      semantic_mismatch: 0,
+      insufficient_support: 0,
+      safety_rejected: 0,
+    };
+    candidates.skipReasons = {
+      conflict: candidates.skipped,
+      supersedes: 0,
+      refinement: 0,
+      uncertain_relation: 0,
+      recall_incomplete: 0,
+    };
+    outcomeResponse = () => Response.json(sample);
+    await mount("zh");
+    await until(() => countShown(64));
+    expect(
+      Array.from(
+        container.querySelectorAll(".capture-reasons dt"),
+        (label) => label.textContent,
+      ),
+    ).toEqual(["引文或格式无效", "冲突"]);
+  });
+
+  test("loads on entry and separates turns from candidates without an accordion", async () => {
+    await mount("zh");
+    await until(() => countShown(64));
+    expect(outcomeRequests).toEqual([
+      "GET /api/settings/agent-sessions/outcomes",
+    ]);
+    expect(container.querySelector(".capture-outcomes h3")?.textContent).toBe(
+      "近期捕获结果",
+    );
+    expect(
+      container.querySelector(".capture-outcomes header [aria-expanded]"),
+    ).toBeNull();
+    expect(
+      container.querySelectorAll(".capture-counts [aria-expanded]"),
+    ).toHaveLength(2);
+    expect(countShown(35)).toBe(true);
+    for (const [label, count] of [
+      ["有新增", 20],
+      ["新增", 33],
+      ["复用", 19],
+    ] as const) {
+      const field = Array.from(container.querySelectorAll("dt")).find(
+        (item) => item.textContent?.trim() === label,
+      );
+      expect(field?.nextElementSibling?.textContent?.trim()).toBe(
+        String(count),
+      );
+    }
+    expect(
+      container.querySelector('[aria-controls="capture-rejected"]')
+        ?.textContent,
+    ).toContain("拒绝7");
+    expect(
+      container.querySelector('[aria-controls="capture-skipped"]')?.textContent,
+    ).toContain("跳过5");
+    expect(container.textContent).not.toContain("invalid_evidence");
+    outcomeResponse = () => new Response(null, { status: 403 });
+    await click(outcomeRefresh()!);
+    await until(() => !!container.textContent?.includes("无权查看捕获结果"));
+    expect(countShown(35)).toBe(false);
+    expect(outcomeRequests).toHaveLength(2);
+    expect(control()!.disabled).toBe(false);
+  });
+
+  test("clears hidden results, revalidates on return and retries a 503 independently", async () => {
+    const setHidden = async (hidden: boolean) => {
+      Object.defineProperties(document, {
+        hidden: { configurable: true, value: hidden },
+        visibilityState: {
+          configurable: true,
+          value: hidden ? "hidden" : "visible",
+        },
+      });
+      await act(() => {
+        window.document.dispatchEvent(new window.Event("visibilitychange"));
+      });
+    };
+    const retryButton = () =>
+      Array.from(container.querySelectorAll("button")).find((item) =>
+        item.textContent?.includes("重试"),
+      );
+    try {
+      await mount("zh");
+      await until(() => countShown(64));
+      await setHidden(true);
+      expect(countShown(64)).toBe(false);
+      expect(outcomeRequests).toHaveLength(1);
+      outcomeResponse = () => new Response(null, { status: 503 });
+      await setHidden(false);
+      await until(() => !!retryButton());
+      expect(countShown(64)).toBe(false);
+      expect(outcomeRequests).toHaveLength(2);
+      expect(control()!.disabled).toBe(false);
+      outcomeResponse = () => Response.json(outcomes);
+      await click(retryButton()!);
+      await until(() => countShown(64));
+      expect(outcomeRequests).toHaveLength(3);
+      expect(getCount).toBe(1);
+    } finally {
+      Reflect.deleteProperty(document, "hidden");
+      Reflect.deleteProperty(document, "visibilityState");
+    }
+  });
+
+  test("drops a late result when the user disables capture during a request", async () => {
+    const { promise, resolve } = Promise.withResolvers<Response>();
+    outcomeResponse = () => promise;
+    try {
+      await mount("zh");
+      await until(() => outcomeRequests.length === 1);
+      await click(control()!);
+      await until(() => control()?.getAttribute("aria-checked") === "false");
+      resolve(Response.json(outcomes));
+      await act(async () => {
+        await Bun.sleep(20);
+      });
+      expect(countShown(64)).toBe(false);
+      expect(container.querySelector(".capture-outcomes")).toBeNull();
+      expect(puts).toEqual([false]);
+    } finally {
+      resolve(Response.json(outcomes));
     }
   });
 });

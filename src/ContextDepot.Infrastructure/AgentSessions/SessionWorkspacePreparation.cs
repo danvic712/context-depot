@@ -56,6 +56,8 @@ public sealed partial class SessionWorkspacePreparation(ContextDepotDbContext db
         if (lease.AssistantContent is null || decision.Preparation is not { } preparation)
             return new("permanent_failure", ResultCode: "invalid_routing_response");
 
+        var validator = new ExtractionPlanValidator(secrets);
+        if (!validator.CanSend(lease.UserContent) || !validator.CanSend(lease.AssistantContent)) return new("sensitive");
         var remaining = lease.LeaseUntil - await SessionCaptureLocks.NowAsync(db, cancellationToken);
         if (remaining <= TimeSpan.Zero) return new("transient_failure", ResultCode: "lease_lost");
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
@@ -72,11 +74,12 @@ public sealed partial class SessionWorkspacePreparation(ContextDepotDbContext db
             var reservation = await budget.TryReserveAsync(owner, ProviderCallKind.ExtractionChat, ct);
             if (reservation.Status != "granted") return SessionCapturePolicy.ReservationDecision(reservation);
             var candidates = await extraction.ExtractAsync(lease.UserContent, lease.AssistantContent, ct);
-            plan = new ExtractionPlanValidator(secrets).Validate(candidates, lease.UserContent);
+            plan = validator.Validate(candidates, lease.UserContent);
             progress.ProjectPlan = plan;
             progress.PlanHash = CapturePlanCodec.Hash(CapturePlanCodec.Serialize(plan));
             await verification.SaveAsync(owner, progress, ct);
         }
+        if (plan.Candidates.Any(x => !validator.Safe(x))) return new("sensitive");
         if (progress.PlanHash != CapturePlanCodec.Hash(CapturePlanCodec.Serialize(plan))) return Unavailable();
         RouteDecision Nothing() => new("no_memory", ResultCode: plan.Candidates.Count + (plan.Rejected?.Count ?? 0) == 0
             ? "no_durable_knowledge" : "no_eligible_memory", ResolverVersion: decision.ResolverVersion);
@@ -92,8 +95,7 @@ public sealed partial class SessionWorkspacePreparation(ContextDepotDbContext db
         var check = await verification.VerifyAsync(owner, progress, plan.Candidates, lease.UserContent, ct);
         if (check?.Status == "incomplete") return new("transient_failure", ResultCode: "invalid_verification_response");
         if (check is not null) return SessionCapturePolicy.ReservationDecision(check);
-        var supported = plan.Candidates.Where(x => progress.Verdicts.GetValueOrDefault(x.Index) == "supported").ToArray();
-        if (supported.Length == 0 || CaptureQualityPolicy.CompareTurn(supported).Count == supported.Length) return Nothing();
+        if (!plan.Candidates.Any(x => progress.Verdicts.GetValueOrDefault(x.Index) == "supported")) return Nothing();
         var started = await db.SessionCaptureTurnRoutes.IgnoreQueryFilters().Where(r => r.Id == locator.RouteId &&
             r.AccessKeyId == locator.KeyId && r.State == "resolving" && r.LeaseToken == lease.LeaseToken &&
             r.PersistenceAttemptCount < options.CurrentValue.PersistenceMaxAttempts)

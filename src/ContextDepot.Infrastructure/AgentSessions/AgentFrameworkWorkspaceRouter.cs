@@ -1,4 +1,5 @@
 using System.Text.Json;
+using ContextDepot.Application.Shared.Safety.Contracts;
 using System.ClientModel;
 using ContextDepot.Application.AgentSessions;
 using ContextDepot.Application.AgentSessions.Contracts;
@@ -11,7 +12,7 @@ using Microsoft.Extensions.AI;
 namespace ContextDepot.Infrastructure.AgentSessions;
 
 public sealed class AgentFrameworkWorkspaceRouter(IServiceProvider services,
-    ISessionRoutingCandidateRepository candidates, ISessionCaptureCallBudget budget) : ISessionWorkspaceRouter
+    ISessionRoutingCandidateRepository candidates, ISessionCaptureCallBudget budget, ISecretDetector secrets) : ISessionWorkspaceRouter
 {
     public async Task<RouteDecision> RouteAsync(RouteLease lease, AuthorizedWorkspaceSnapshot scope, CancellationToken cancellationToken)
     {
@@ -37,6 +38,10 @@ public sealed class AgentFrameworkWorkspaceRouter(IServiceProvider services,
                 return new("permanent_failure", ResultCode: "invalid_routing_response");
             var client = services.GetService(typeof(IChatClient)) as IChatClient;
             if (client is null) return new("transient_failure", ResultCode: "chat_unavailable");
+            var safety = new ExtractionPlanValidator(secrets);
+            if (set.Candidates.Select(x => x.Workspace).Concat(parents ?? []).Any(w =>
+                !safety.CanSend(w.Name) || !safety.CanSend(w.Path) || !safety.CanSend(w.Description)))
+                return new("permanent_failure", ResultCode: "routing_unavailable");
             var reservation = await budget.TryReserveAsync(new(scope.KeyId, "route", lease.Locator.RouteId,
                 lease.LeaseToken), ProviderCallKind.RoutingChat, timeout.Token);
             if (reservation.Status != "granted") return SessionCapturePolicy.ReservationDecision(reservation);

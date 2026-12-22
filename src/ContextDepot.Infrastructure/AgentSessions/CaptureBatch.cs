@@ -87,7 +87,7 @@ public sealed class CaptureBatch(ContextDepotDbContext db, SessionCapturePlanRep
             {
                 await verification.SaveAsync(lease, progress, ct);
                 return await verification.VerifyAsync(lease, progress, pending, turn.UserContent, ct);
-            }, CommitAsync);
+            }, CommitAsync, empty);
 
         async Task<CaptureProcessingResult> CommitAsync(CaptureCandidateOutcome[] outcomes)
         {

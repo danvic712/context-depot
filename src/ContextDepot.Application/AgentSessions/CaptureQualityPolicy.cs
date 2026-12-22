@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using ContextDepot.Application.AgentSessions.Enums;
 using ContextDepot.Application.Retrieval;
 using ContextDepot.Application.AgentSessions.Dtos;
 using ContextDepot.Application.Bootstrap;
@@ -27,44 +28,89 @@ public static partial class CaptureQualityPolicy
     private static bool SeparateScopes(string key, string text, string otherKey, string other) =>
         key != otherKey && EnvironmentOf(text) is { } left && EnvironmentOf(other) is { } right && left != right;
 
-    private static bool SwappedValues(string evidence, string summary)
-    {
-        if (!Production().IsMatch(evidence) || !Development().IsMatch(evidence)) return false;
-        var clauses = Clause().Split(evidence);
-        foreach (var statement in Clause().Split(summary))
-        {
-            if (EnvironmentOf(statement) is not { } scope || Values(statement) is not [var value]) continue;
-            var matches = clauses.Where(x => EnvironmentOf(x) == scope).ToArray();
-            if (matches is [var original] && Values(original) is [var expected] && expected != value &&
-                clauses.Any(x => EnvironmentOf(x) is { } other && other != scope && Values(x).Contains(value)))
-                return true;
-        }
-        return false;
-    }
-
     /// <summary>Reject provable contradictions before any model verdict can override them.</summary>
     public static bool ContradictsEvidence(ValidatedMemoryCandidate item)
     {
         var text = string.Join(" ", item.Evidence.Select(x => x.Text));
         var original = Values(text);
-        var summary = Values(item.Summary);
-        return summary.Any(n => !original.Contains(n)) || SwappedValues(text, item.Summary) ||
-            (original.Length == 1 && summary.Length == 0 && item.Evidence.Count == 1 && !Complex().IsMatch(text)) ||
-            (Negative().IsMatch(text) != Negative().IsMatch(item.Summary) &&
-                !Complex().IsMatch(text) && item.Evidence.Count == 1);
+        if (Values(item.Summary).Any(n => !original.Contains(n))) return true;
+
+        var clauses = item.Evidence.SelectMany(x => Statements(x.Text)).ToArray();
+        var claims = Statements(item.Summary);
+        if (clauses.Length == 1 && claims.Length == 1)
+            return ContradictsStatement(clauses[0], claims[0]);
+
+        // Bind only uniquely attributable clauses. Keep the complete quotes for semantic review.
+        foreach (var claim in claims)
+        {
+            var constraint = CaptureConstraint.Statement(claim);
+            var scope = EnvironmentOf(claim);
+            var property = AttributeOf(claim);
+            var template = QuantityTemplate(claim);
+            var matches = clauses.Where(c => constraint != null
+                ? CaptureConstraint.Statement(c) is { } source && source.SameTarget(constraint)
+                : QuantityTemplate(c) == template || property != null && AttributeOf(c) == property &&
+                    EnvironmentOf(c) == scope && !DifferentTargets(claim, c)).ToArray();
+            if (matches is [var match] && ContradictsStatement(match, claim)) return true;
+        }
+        return false;
     }
 
-    /// <summary>Only explicit, single-statement preferences are eligible for the literal fast path.</summary>
-    public static bool NeedsVerification(ValidatedMemoryCandidate item) =>
-        item.Kind != "preference" || !DurablePreference().IsMatch(item.Summary) ||
-        item.Evidence.Count != 1 || item.Evidence[0].Text != item.Summary || Complex().IsMatch(item.Summary) ||
-        ExtractionPlanValidator.ReviewVocabulary.IsMatch(item.Summary) ||
-        Values(item.Summary).Length > 1 || item.Summary.Contains('?') || item.Summary.Contains('？');
+    private static string QuantityTemplate(string text) => Normalize(Quantity().Replace(text, "#"));
 
-    /// <summary>Same-kind reuse requires literal equivalence or a grounded, same-key timeout conversion.</summary>
-    public static bool Equivalent(ValidatedMemoryCandidate a, ValidatedMemoryCandidate b) =>
-        a.Kind == b.Kind && (Normalize(a.Summary) == Normalize(b.Summary) ||
-            a.Key == b.Key && RequestTimeout.Supported(a) is { } value && value == RequestTimeout.Supported(b));
+    private static string[] Statements(string text) =>
+        Clause().Split(text).Select(x => x.Trim()).Where(x => x.Length > 0).ToArray();
+
+    private static bool ContradictsStatement(string source, string claim)
+    {
+        if (CaptureConstraint.Statement(source) is { } original && CaptureConstraint.Statement(claim) is { } summary)
+            return !original.Supports(summary);
+
+        if (DifferentTargets(claim, source)) return true;
+        var values = Values(source);
+        var asserted = Values(claim);
+        if (values.Length == 2 && ReversesChange(source, claim, values, asserted)) return true;
+        return asserted.Any(n => !values.Contains(n)) ||
+            (!Complex().IsMatch(source) && (values.Length == 1 && asserted.Length == 0 ||
+                Negative().IsMatch(source) != Negative().IsMatch(claim)));
+    }
+
+    // A short correction can omit the service name. Only compare identical wording up to the change.
+    private static bool ReversesChange(string source, string claim, string[] values, string[] asserted)
+    {
+        var template = QuantityTemplate(source);
+        var change = ChangeSuffix().Match(template);
+        if (!change.Success) return false;
+
+        var statement = QuantityTemplate(claim);
+        if (statement == template) return !values.SequenceEqual(asserted);
+        var prefix = template[..change.Index].TrimEnd();
+        return asserted is [var value] && value != values[1] &&
+            (statement == prefix + " is #" || statement == prefix + "为#" || statement == prefix + "为 #");
+    }
+
+    [GeneratedRegex(@"(?:从\s*#\s*(?:改为|改成|调整为)\s*#|\bchanged from # to #)\z",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex ChangeSuffix();
+
+    /// <summary>Do not offer an unrelated service or scope as the original target of a correction.</summary>
+    internal static bool DifferentTargets(string summary, string history)
+    {
+        if (CaptureConstraint.Statement(summary) is { } current && CaptureConstraint.Statement(history) is { } previous)
+            return !current.SameTarget(previous);
+        if (EnvironmentOf(summary) is { } scope && EnvironmentOf(history) is { } oldScope && scope != oldScope)
+            return true;
+        if (AttributeOf(summary) is { } property && AttributeOf(history) is { } prior && property != prior)
+            return true;
+        var subject = ServiceName().Match(summary);
+        var other = ServiceName().Match(history);
+        return subject.Success && other.Success && subject.Groups[1].Value != other.Groups[1].Value;
+    }
+
+    // Use explicit service labels only to rule out unsafe targets, never to authorize a write.
+    [GeneratedRegex(@"\A\s*(?!(?:production|development|prod|dev|the|a|this|our)\b)([a-z][a-z0-9_-]*)(?:\s*的?\s*(?:生产环境|开发环境)|\s+(?:production|development|prod|dev|timeout|deployment|service)\b)",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex ServiceName();
 
     /// <summary>Only explicit, evidence-backed subject identifiers can rule out an unrelated namespace.</summary>
     public static string? Subject(ValidatedMemoryCandidate candidate)
@@ -74,9 +120,6 @@ public static partial class CaptureQualityPolicy
         return candidate.Evidence.Any(x => RoutingCandidatePolicy.ContainsExact(x.Text, parts[0])) &&
             RoutingCandidatePolicy.ContainsExact(candidate.Summary, parts[0]) ? parts[0] : null;
     }
-
-    [GeneratedRegex(@"^(?:我(?:一直|长期)偏好|I always prefer )[\p{L}\p{N} _-]+[。.]?$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
-    private static partial Regex DurablePreference();
 
     [GeneratedRegex(@"(?<timeout>超时|\btimeouts?\b)|(?<retry>重试|\bretr(?:y|ies)\b)|(?<deploy>部署|\bdeploy(?:ment)?s?\b)|(?<cache>缓存|\bcach(?:e|ing)\b)|(?<database>数据库|\bdatabases?\b)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex Property();
@@ -97,10 +140,6 @@ public static partial class CaptureQualityPolicy
         !RoutingCandidatePolicy.ContainsExact(a.Summary, right) &&
         !RoutingCandidatePolicy.ContainsExact(b.Summary, left);
 
-    private static bool Incompatible(string text, string other) =>
-        Negative().IsMatch(text) != Negative().IsMatch(other) ||
-        Values(text).Length > 0 && Values(other).Length > 0 && !Values(text).SequenceEqual(Values(other));
-
     private static bool Related(string key, string text, string otherKey, string other)
     {
         if (key == otherKey || Normalize(text) == Normalize(other)) return true;
@@ -111,123 +150,177 @@ public static partial class CaptureQualityPolicy
             key.Split('.').Intersect(otherKey.Split('.')).Count() >= 2);
     }
 
-    /// <summary>Resolve all pairs before staging any writes, including nonadjacent duplicates and conflicts.</summary>
-    public static Dictionary<int, CaptureCandidateOutcome> CompareTurn(IReadOnlyList<ValidatedMemoryCandidate> items)
+    /// <summary>Check equivalence using the same relation as the final decision.</summary>
+    public static bool Equivalent(ValidatedMemoryCandidate a, ValidatedMemoryCandidate b) =>
+        Relation(a, b.Key, b.Summary, a.Kind == b.Kind, b) is CaptureRelation.Equal or CaptureRelation.Converted;
+
+    // Compare new statements only with their supporting evidence. Stored text has already passed capture.
+    private static CaptureRelation Relation(ValidatedMemoryCandidate a, string key, string text, bool sameKind,
+        ValidatedMemoryCandidate? peer = null)
     {
-        var results = new Dictionary<int, CaptureCandidateOutcome>();
-        foreach (var a in items)
-            foreach (var b in items.Where(b => b.Index > a.Index))
-            {
-                if (Equivalent(a, b) || DistinctSubjects(a, b) || Independent(a.Key, a.Summary, b.Key, b.Summary)) continue;
-                var sharedProperty = AttributeOf(a.Summary) is { } property && property == AttributeOf(b.Summary);
-                if (!sharedProperty && !Related(a.Key, a.Summary, b.Key, b.Summary)) continue;
-                if (!Incompatible(a.Summary, b.Summary) && a.Key != b.Key) continue;
-                results[a.Index] = new(a.Index, "skipped", Reason: "conflict");
-                results[b.Index] = new(b.Index, "skipped", Reason: "conflict");
-            }
-        return results;
+        if (Normalize(a.Summary) == Normalize(text)) return sameKind ? CaptureRelation.Equal : CaptureRelation.Uncertain;
+        bool occupied = a.Key == key;
+        if (peer != null && DistinctSubjects(a, peer)) return occupied ? CaptureRelation.Occupied : CaptureRelation.Independent;
+        if (occupied && DifferentTargets(a.Summary, text)) return CaptureRelation.Occupied;
+        var left = CaptureConstraint.Supported(a);
+        var right = peer == null ? CaptureConstraint.Parse(text) : CaptureConstraint.Supported(peer);
+        if (left != null && right != null)
+        {
+            if (left.Subject != right.Subject || left.Property != right.Property)
+                return occupied ? CaptureRelation.Occupied : CaptureRelation.Independent;
+            if (left.Value is not { } value || right.Value is not { } other) return CaptureRelation.Uncertain;
+            if (peer == null && left.Previous == right.Raw + right.Unit && value != other) return CaptureRelation.Supersedes;
+            if (value != other) return CaptureRelation.Conflict;
+            return sameKind && occupied && left.Previous == null && right.Previous == null ? CaptureRelation.Converted : CaptureRelation.Uncertain;
+        }
+        var timeout = RequestTimeout.Supported(a);
+        var old = peer == null ? RequestTimeout.Parse(text) : RequestTimeout.Supported(peer);
+        if (timeout != null && old != null)
+        {
+            if (timeout.Subject != old.Subject || timeout.Environment != old.Environment)
+                return occupied ? CaptureRelation.Occupied : CaptureRelation.Independent;
+            if (timeout.Milliseconds != old.Milliseconds) return CaptureRelation.Conflict;
+            return sameKind && occupied ? CaptureRelation.Converted : CaptureRelation.Uncertain;
+        }
+        if (Independent(a.Key, a.Summary, key, text)) return CaptureRelation.Independent;
+        if (occupied && (EnvironmentOf(a.Summary) != EnvironmentOf(text) || AttributeOf(a.Summary) != AttributeOf(text)))
+            return CaptureRelation.Uncertain;
+        var attribute = AttributeOf(a.Summary);
+        bool shared = attribute != null && attribute == AttributeOf(text);
+        if (!shared && !Related(a.Key, a.Summary, key, text))
+            return peer == null ? CaptureRelation.Uncertain : CaptureRelation.Independent;
+        if (EnvironmentOf(a.Summary) != EnvironmentOf(text)) return CaptureRelation.Uncertain;
+        if (shared && Negative().IsMatch(a.Summary) != Negative().IsMatch(text)) return CaptureRelation.Conflict;
+        if (shared && Values(text) is [var prior] && Values(a.Summary) is [var next] && prior != next)
+        {
+            if (peer == null && a.Evidence is [var quote] && Change().IsMatch(quote.Text) &&
+                Values(quote.Text).SequenceEqual([prior, next]) && AttributeOf(quote.Text) == attribute &&
+                EnvironmentOf(quote.Text) == EnvironmentOf(text) &&
+                QuantityTemplate(a.Summary) == QuantityTemplate(text))
+                return CaptureRelation.Supersedes;
+            return CaptureRelation.Conflict;
+        }
+        if (peer == null && Complex().IsMatch(a.Summary) &&
+            a.Summary.StartsWith(text.TrimEnd('。', '.'), StringComparison.Ordinal) &&
+            Values(text).SequenceEqual(Values(a.Summary))) return CaptureRelation.Refinement;
+        return CaptureRelation.Uncertain;
     }
 
-    /// <summary>Plan verification once from prepared candidates and the full user turn.</summary>
-    public static ValidatedMemoryCandidate[] Required(IReadOnlyList<ValidatedMemoryCandidate> candidates,
-        IReadOnlyDictionary<int, CaptureCandidateOutcome> proposed, string user) =>
-        candidates.Where(x => candidates.Count > 1 || x.Summary != user.Trim() ||
-            NeedsVerification(x) || proposed[x.Index].Outcome == "skipped").ToArray();
-
-    /// <summary>Apply verification before grouping. Rejected evidence cannot suppress an independent fact.</summary>
+    /// <summary>Evaluate every pair before choosing a representative. At most three slots participate.</summary>
     public static CaptureCandidateOutcome[] Decide(ValidatedExtractionPlan plan,
         IReadOnlyDictionary<int, PreparedCaptureContext> prepared, IReadOnlyDictionary<int, CaptureCandidateOutcome> proposed,
-        IReadOnlyDictionary<int, string> verdicts, string user = "")
+        IReadOnlyDictionary<int, string> verdicts, bool allowConversion = true)
     {
         var outcomes = (plan.Rejected ?? []).ToDictionary(x => x.Index, x => new CaptureCandidateOutcome(x.Index, "rejected", Reason: x.Reason));
-        var ready = plan.Candidates.Where(x => prepared.ContainsKey(x.Index)).ToArray();
-        var required = Required(ready, proposed, user);
-        foreach (var candidate in plan.Candidates)
+        var ready = new List<ValidatedMemoryCandidate>();
+        var conflicts = new HashSet<int>();
+        var uncertain = new HashSet<int>();
+        foreach (var item in plan.Candidates.OrderBy(x => x.Index))
         {
-            var i = candidate.Index;
-            if (!prepared.ContainsKey(i)) outcomes[i] = new(i, "rejected", Reason: "safety_rejected");
-            else if (verdicts.TryGetValue(i, out var verdict) && verdict is not ("supported" or "conflict"))
-                outcomes[i] = new(i, "rejected", Reason: verdict == "contradicted" ? "semantic_mismatch" : "insufficient_support");
-            else if (verdict == "conflict") outcomes[i] = new(i, "skipped", Reason: "conflict");
-            else if (verdict is null && required.Contains(candidate))
-                outcomes[i] = new(i, "rejected", Reason: "insufficient_support");
+            var i = item.Index;
+            if (!prepared.ContainsKey(i)) outcomes[i] = new(i, "rejected", Reason: CaptureReason.SafetyRejected);
+            // A resumed v2 plan can predate the current deterministic evidence checks.
+            else if (ContradictsEvidence(item)) outcomes[i] = new(i, "rejected", Reason: CaptureReason.SemanticMismatch);
+            else if (verdicts.GetValueOrDefault(i) is "supported" or "conflict")
+            {
+                ready.Add(item);
+                if (verdicts[i] == "conflict") conflicts.Add(i);
+            }
+            else outcomes[i] = new(i, "rejected", Reason: verdicts.GetValueOrDefault(i) == "contradicted"
+                ? CaptureReason.SemanticMismatch : CaptureReason.InsufficientSupport);
         }
-        var eligible = plan.Candidates.Where(x => !outcomes.ContainsKey(x.Index)).ToArray();
-        foreach (var pair in CompareTurn(eligible)) outcomes[pair.Key] = pair.Value;
-        foreach (var item in eligible)
+
+        var edges = new List<(int Left, int Right)>();
+        var converted = new HashSet<int>();
+        foreach (var a in ready)
+            foreach (var b in ready.Where(b => b.Index > a.Index))
+            {
+                var relation = Relation(a, b.Key, b.Summary, a.Kind == b.Kind, b);
+                if (relation == CaptureRelation.Independent) continue;
+                if (relation is CaptureRelation.Equal or CaptureRelation.Converted)
+                {
+                    edges.Add((a.Index, b.Index));
+                    if (relation == CaptureRelation.Converted) converted.UnionWith([a.Index, b.Index]);
+                }
+                else (relation == CaptureRelation.Conflict ? conflicts : uncertain).UnionWith([a.Index, b.Index]);
+            }
+
+        foreach (var item in ready)
         {
             var i = item.Index;
             if (outcomes.ContainsKey(i)) continue;
-            var group = eligible.Where(x => Equivalent(item, x)).ToArray();
-            var decisions = group.Select(x => outcomes.GetValueOrDefault(x.Index) ?? proposed[x.Index]).ToArray();
-            var first = decisions.FirstOrDefault(x => x.Outcome == "skipped") ?? decisions[0];
-            if (first.Outcome != "skipped" && decisions.Any(x => x.Outcome != first.Outcome || x.ContextId != first.ContextId))
-                first = new(i, "skipped", Reason: "uncertain_relation");
-            outcomes[i] = first with { Index = i, ContextId = first.Outcome == "created" ? prepared[i].Context.Id : first.ContextId };
-            foreach (var other in group.Skip(1))
-                outcomes[other.Index] = first.Outcome == "skipped" ? first with { Index = other.Index } :
-                    new(other.Index, "reused", outcomes[i].ContextId, "same_turn");
+            var group = new HashSet<int> { i };
+            // With three candidates, two passes cover even a non-transitive chain.
+            for (int pass = 0; pass < 2; pass++)
+                foreach (var edge in edges)
+                    if (group.Contains(edge.Left) || group.Contains(edge.Right)) group.UnionWith([edge.Left, edge.Right]);
+
+            var history = group.Select(index => proposed[index]).ToArray();
+            var first = proposed[i];
+            var blocked = group.Overlaps(conflicts) || group.Overlaps(uncertain) || group.Count == 3 && edges.Count != 3;
+            string? reason = null;
+            if (blocked) reason = group.Overlaps(conflicts) ? CaptureReason.Conflict : CaptureReason.UncertainRelation;
+            else if (history.Any(x => x.Reason == CaptureReason.RecallIncomplete)) reason = CaptureReason.RecallIncomplete;
+            else if (history.Any(x => x.Reason == CaptureReason.Conflict)) reason = CaptureReason.Conflict;
+            else if (!allowConversion && group.Overlaps(converted) ||
+                history.Any(x => x.Outcome != first.Outcome || x.ContextId != first.ContextId ||
+                    x.Reason != first.Reason || x.Blocker != first.Blocker) ||
+                group.Count > 1 && first.Outcome == "skipped" && first.Blocker == null)
+            {
+                reason = CaptureReason.UncertainRelation;
+                blocked = group.Count > 1;
+            }
+            else if (first.Outcome == "skipped") reason = first.Reason;
+            var target = first.Outcome == "created" ? prepared[i].Context.Id : first.ContextId;
+            foreach (var index in group)
+                outcomes[index] = reason != null ? new(index, "skipped", Reason: reason) { TurnBlocked = blocked } :
+                    index == i ? first with { ContextId = target } : new(index, "reused", target, CaptureReason.SameTurn);
         }
         return outcomes.Values.OrderBy(x => x.Index).ToArray();
     }
 
-    /// <summary>Classify a bounded workspace-local result without replacing previous knowledge.</summary>
+    /// <summary>Collect only the historical rows responsible for this decision, without replaying recall.</summary>
     public static CaptureCandidateOutcome Compare(ValidatedMemoryCandidate item, IReadOnlyList<ContextItem> matches,
-        bool truncated, bool degraded, bool empty, DateTimeOffset now)
+        bool truncated, bool degraded, bool empty, DateTimeOffset now, List<ContextItem>? blockers = null)
     {
         CaptureCandidateOutcome Skip(string reason) => new(item.Index, "skipped", Reason: reason);
-        if (truncated) return Skip("recall_incomplete");
-        var equivalent = new List<ContextItem>();
-        var reasons = new HashSet<string>();
-        var timeout = degraded ? null : RequestTimeout.Supported(item);
-        foreach (var old in matches.OrderBy(x => x.Id))
+        if (truncated) return Skip(CaptureReason.RecallIncomplete);
+        var relevant = new List<(ContextItem Row, CaptureRelation Relation)>();
+        foreach (var row in matches)
         {
-            // Only separate grounded service identities. A different key alone is insufficient.
-            var previous = timeout is null ? null : RequestTimeout.Parse(old.Content);
-            if (timeout is not null && previous is not null && item.Key != old.Key &&
-                !string.Equals(timeout.Subject, previous.Subject, StringComparison.OrdinalIgnoreCase) &&
-                item.Key.StartsWith(timeout.Subject + ".", StringComparison.OrdinalIgnoreCase) &&
-                old.Key?.StartsWith(previous.Subject + ".", StringComparison.OrdinalIgnoreCase) == true)
-                continue;
-            if (Independent(item.Key, item.Summary, old.Key ?? "", old.Content)) continue;
-            if (old.ValidFrom > now || old.ValidUntil <= now || old.ExpiresAt <= now)
-            {
-                reasons.Add("uncertain_relation");
-                continue;
-            }
-            if (old.Kind.ToString().Equals(item.Kind, StringComparison.OrdinalIgnoreCase) &&
-                (Normalize(item.Summary) == Normalize(old.Content) ||
-                 old.Key == item.Key && timeout is not null && timeout == previous))
-            {
-                equivalent.Add(old);
-                continue;
-            }
-            if (!Related(item.Key, item.Summary, old.Key ?? "", old.Content))
-            {
-                reasons.Add("uncertain_relation");
-                continue;
-            }
-            var evidence = string.Join(" ", item.Evidence.Select(e => e.Text));
-            if (Change().IsMatch(evidence) && Values(old.Content).Any(v => Values(evidence).Contains(v) && !Values(item.Summary).Contains(v)))
-                reasons.Add("supersedes");
-            else if (Negative().IsMatch(item.Summary) != Negative().IsMatch(old.Content) ||
-                !Values(old.Content).SequenceEqual(Values(item.Summary))) reasons.Add("conflict");
-            else reasons.Add(Complex().IsMatch(item.Summary) ? "refinement" : "uncertain_relation");
+            var relation = Relation(item, row.Key ?? "", row.Content, row.Kind.ToString().Equals(item.Kind, StringComparison.OrdinalIgnoreCase));
+            if (relation == CaptureRelation.Independent) continue;
+            if (row.ValidFrom > now || row.ValidUntil <= now || row.ExpiresAt <= now ||
+                degraded && (relation == CaptureRelation.Converted || relation == CaptureRelation.Equal && row.Key != item.Key))
+                relation = CaptureRelation.Uncertain;
+            relevant.Add((row, relation));
         }
-        if (reasons.Count > 0)
-            return Skip(reasons.Contains("conflict") ? "conflict" :
-                reasons.Count == 1 ? reasons.Single() : "uncertain_relation");
-        if (equivalent.Count == 1 && (!degraded || equivalent[0].Key == item.Key))
-            return new(item.Index, "reused", equivalent[0].Id);
-        if (equivalent.Count != 0 || (degraded && !empty)) return Skip("uncertain_relation");
-        return new(item.Index, "created");
+        if (relevant.Count == 0) return degraded && !empty ? Skip(CaptureReason.UncertainRelation) : new(item.Index, "created");
+        if (relevant is [(_, CaptureRelation.Occupied)]) return Skip(CaptureReason.UncertainRelation);
+        if (relevant is [var single] && single.Relation is CaptureRelation.Equal or CaptureRelation.Converted)
+            return new(item.Index, "reused", single.Row.Id);
+        if (relevant.Any(x => x.Relation == CaptureRelation.Conflict))
+        {
+            blockers?.AddRange(relevant.Where(x => x.Relation == CaptureRelation.Conflict).Select(x => x.Row));
+            return Skip(CaptureReason.Conflict) with { Blocker = relevant.Count == 1 ? relevant[0].Row.Id : null };
+        }
+        if (relevant.Count != 1) return Skip(CaptureReason.UncertainRelation);
+        var (target, relationToTarget) = relevant[0];
+        blockers?.Add(target);
+        var reason = relationToTarget switch
+        {
+            CaptureRelation.Supersedes => CaptureReason.Supersedes,
+            CaptureRelation.Refinement => CaptureReason.Refinement,
+            _ => CaptureReason.UncertainRelation
+        };
+        return Skip(reason) with { Blocker = target.Id };
     }
 
     [GeneratedRegex(@"生产(?:环境)?|\bprod(?:uction)?\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex Production();
     [GeneratedRegex(@"开发环境|开发(?=\s*\d)|\bdev(?:elopment)?\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex Development();
-    [GeneratedRegex(@"[，,、；;。\r\n]")]
+    [GeneratedRegex(@"[，,、；;。！？!?\r\n]|\.(?=\s|$)")]
     private static partial Regex Clause();
     [GeneratedRegex(@"[+-]?\d+(?:\.\d+)*(?: *(?:毫秒|秒|分钟|小时|天|%|ms\b|seconds?\b|minutes?\b|hours?\b|[smh]\b))?", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex Quantity();

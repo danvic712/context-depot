@@ -16,6 +16,27 @@ public sealed class AgentSessionSettingsRepository(
     ContextDepotDbContext db, TimeProvider timeProvider, ReviewFingerprintKey keys, IOptionsMonitor<SessionCaptureOptions> options) : IAgentSessionSettingsRepository
 {
     /// <inheritdoc />
+    public async Task<CaptureOutcomeSnapshot> GetOutcomesAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            await using var snapshot = await db.Database.BeginTransactionAsync(
+                System.Data.IsolationLevel.RepeatableRead, cancellationToken);
+            var now = await SessionCaptureLocks.NowAsync(db, cancellationToken);
+            var settings = options.CurrentValue;
+            if (!settings.Enabled) return new(now, false);
+            var counts = await CaptureOutcomeGroup.Query(db, settings, now).ToListAsync(cancellationToken);
+            await snapshot.CommitAsync(cancellationToken);
+            return CaptureOutcomeGroup.Summarize(now, counts);
+        }
+        catch (Exception ex) when (ex is System.Data.Common.DbException or TimeoutException)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            throw new ContextDepotApplicationException(ApplicationErrorCodes.DatabaseUnavailable);
+        }
+    }
+
+    /// <inheritdoc />
     public async Task<CaptureProcessingSnapshot> GetProcessingAsync(CancellationToken cancellationToken)
     {
         try

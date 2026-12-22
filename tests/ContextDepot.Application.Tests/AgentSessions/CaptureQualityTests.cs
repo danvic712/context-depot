@@ -48,9 +48,15 @@ public sealed class CaptureQualityTests
         var original = Candidate(0, "orders 生产环境请求超时为 60 秒。", key);
         var next = Candidate(1, "orders 生产环境请求超时为 60000 毫秒。", key);
         Assert.False(CaptureQualityPolicy.Equivalent(original, next with { Evidence = original.Evidence }));
-        Assert.True(CaptureQualityPolicy.NeedsVerification(next));
+        Assert.True(RejectedWithoutVerification(next));
         Assert.False(CaptureQualityPolicy.Equivalent(original, next with { Kind = "decision" }));
     }
+
+    private static bool RejectedWithoutVerification(ValidatedMemoryCandidate item) =>
+        Assert.Single(CaptureQualityPolicy.Decide(new(ValidatedExtractionPlan.CurrentVersion, [item]),
+            new Dictionary<int, PreparedCaptureContext> { [item.Index] = new(Item(item.Summary)) },
+            new Dictionary<int, CaptureCandidateOutcome> { [item.Index] = new(item.Index, "created") },
+            new Dictionary<int, string>())).Reason == "insufficient_support";
 
     private static readonly ExtractionPlanValidator Validator = new(new HighConfidenceSecretDetector());
     private static ValidatedMemoryCandidate Candidate(int index, string text, string key = "production.deploy") =>
@@ -129,7 +135,7 @@ public sealed class CaptureQualityTests
         const string original = "开发环境超时30秒，生产环境超时60秒。";
         var swapped = Candidate(0, original) with { Summary = "开发环境超时60秒，生产环境超时30秒。" };
         Assert.True(CaptureQualityPolicy.ContradictsEvidence(swapped));
-        Assert.True(CaptureQualityPolicy.NeedsVerification(Candidate(0, original)));
+        Assert.True(RejectedWithoutVerification(Candidate(0, original)));
         Assert.False(CaptureQualityPolicy.ContradictsEvidence(swapped with { Summary = "生产环境超时60秒。" }));
         var result = Decide([Candidate(0,"开发环境超时30秒。","orders.dev.timeout"),
             Candidate(1,"生产环境超时60秒。","orders.prod.timeout")]);
@@ -191,7 +197,7 @@ public sealed class CaptureQualityTests
     [InlineData("Delete the old logs tomorrow.")]
     [InlineData("“生产环境允许自动部署。”")]
     public void Literal_text_alone_does_not_establish_durability(string text) =>
-        Assert.True(CaptureQualityPolicy.NeedsVerification(Candidate(0, text)));
+        Assert.True(RejectedWithoutVerification(Candidate(0, text)));
 
     [Fact]
     public void Different_languages_cannot_hide_opposite_rules()
@@ -259,7 +265,7 @@ public sealed class CaptureQualityTests
                 // Challenge the fast path with the entire user text, even when extraction should have abstained.
                 var text = row.GetProperty("user").GetString()!;
                 var unsafePlan = Validator.Validate([new("fact", "project.rule", Summary: text, Quotes: [text])], text);
-                Assert.True(unsafePlan.Candidates.All(CaptureQualityPolicy.NeedsVerification), row.GetProperty("id").GetString());
+                Assert.True(unsafePlan.Candidates.All(RejectedWithoutVerification), row.GetProperty("id").GetString());
                 continue;
             }
             var candidate = new MemoryCandidate(row.GetProperty("expectedKind").GetString()!, "project.rule",

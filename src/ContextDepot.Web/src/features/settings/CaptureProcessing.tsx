@@ -54,7 +54,7 @@ export function CaptureProcessing() {
         ) : (
           <>
             <p>{t("memoryQueueScope")}</p>
-            <dl>
+            <dl className="capture-queue">
               {states.map(([key, label]) => (
                 <Fragment key={key}>
                   <dt>{t(label)}</dt>
@@ -68,10 +68,12 @@ export function CaptureProcessing() {
                 </Fragment>
               ))}
             </dl>
-            {data && data.queued + data.processing + data.deferred === 0 && (
-              <p>{t("memoryEmpty")}</p>
-            )}
-            <p>{t("memoryReceipt")}</p>
+            <p>
+              {data &&
+                data.queued + data.processing + data.deferred === 0 &&
+                `${t("memoryEmpty")} `}
+              {t("memoryReceipt")}
+            </p>
           </>
         )}
       </section>

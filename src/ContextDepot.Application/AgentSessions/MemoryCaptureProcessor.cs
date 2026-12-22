@@ -16,7 +16,8 @@ public sealed class MemoryCaptureProcessor(ISessionCaptureAuthorization authoriz
     {
         var workspace = await authorization.AuthorizeAsync(turn, cancellationToken);
         if (workspace is null) return new(SessionCaptureDisposition.Completed, "skipped_unauthorized");
-        if (secrets.Detect(turn.UserContent).IsSecret || secrets.Detect(turn.AssistantContent).IsSecret)
+        var validator = new ExtractionPlanValidator(secrets);
+        if (!validator.CanSend(turn.UserContent) || !validator.CanSend(turn.AssistantContent))
             return new(SessionCaptureDisposition.Completed, "skipped_sensitive");
         var plan = turn.Plan;
         if (plan is null)
@@ -34,13 +35,15 @@ public sealed class MemoryCaptureProcessor(ISessionCaptureAuthorization authoriz
             try
             {
                 var candidates = await extraction.ExtractAsync(turn.UserContent, turn.AssistantContent, cancellationToken);
-                plan = new ExtractionPlanValidator(secrets).Validate(candidates, turn.UserContent);
+                plan = validator.Validate(candidates, turn.UserContent);
             }
             catch (JsonException) { return new(SessionCaptureDisposition.Failed, "invalid_extraction_response"); }
             var stored = await plans.StorePlanAsync(turn, plan, cancellationToken);
             if (stored.Status != "committed") return new(SessionCaptureDisposition.Failed, null, stored.Status);
             turn = turn with { Plan = plan };
         }
+        if (plan.Candidates.Any(x => !validator.Safe(x)))
+            return new(SessionCaptureDisposition.Completed, "skipped_sensitive");
         if (plan.Version == ValidatedExtractionPlan.CurrentVersion)
         {
             workspace = await authorization.AuthorizeAsync(turn, cancellationToken);
@@ -58,7 +61,7 @@ public sealed class MemoryCaptureProcessor(ISessionCaptureAuthorization authoriz
             try { prepared = contexts.PrepareCaptureContext(turn, candidate, workspace); }
             catch (ContextDepotApplicationException)
             {
-                var rejected = await plans.RejectCandidateAsync(turn, candidate.Index, "safety_rejected", cancellationToken);
+                var rejected = await plans.RejectCandidateAsync(turn, candidate.Index, CaptureReason.SafetyRejected, cancellationToken);
                 if (rejected.Status != "committed") return new(SessionCaptureDisposition.Failed, created ? "saved" : null, rejected.Status);
                 continue;
             }

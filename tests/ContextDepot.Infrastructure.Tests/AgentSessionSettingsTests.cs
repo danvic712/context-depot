@@ -1,8 +1,13 @@
+using ContextDepot.Application.Settings.Dtos;
 using ContextDepot.Application;
 using ContextDepot.Application.AgentSessions;
 using ContextDepot.Application.IndexRepair;
 using ContextDepot.Application.Shared.Exceptions;
 using ContextDepot.Domain.Settings;
+using ContextDepot.Domain.AgentSessions;
+using ContextDepot.Domain.Access;
+using ContextDepot.Domain.Workspaces;
+using ContextDepot.Application.AgentSessions.Dtos;
 using ContextDepot.Infrastructure.Access;
 using ContextDepot.Infrastructure.Migrations;
 using ContextDepot.Infrastructure.Repositories;
@@ -19,6 +24,96 @@ namespace ContextDepot.Infrastructure.Tests;
 
 public sealed class AgentSessionSettingsTests
 {
+    [Fact]
+    public void D01_D02_Terminal_pairs_respect_the_window_both_expiries_and_current_grants()
+    {
+        var now = DateTimeOffset.UnixEpoch;
+        var key = new AccessKey(Guid.NewGuid(), "fixture", "test", "placeholder", now);
+        var grants = new List<WorkspaceAccessGrant> { new(key.Id, Guid.NewGuid(), now), new(key.Id, Guid.NewGuid(), now) };
+        var events = new List<SessionCaptureEvent>();
+        var signatures = new List<CaptureSlotSignature>();
+        SessionCaptureEvent Add(string slots, string code, int space = 0)
+        {
+            var turn = Guid.NewGuid().ToString();
+            SessionCaptureEvent Message(string phase) => new()
+            {
+                Id = Guid.NewGuid(), TurnId = turn, Phase = phase, Status = "completed", ResultCode = code,
+                AccessKeyId = key.Id, WorkspaceId = grants[space].WorkspaceId, CaptureExpiresAt = now.AddMinutes(1),
+                ProcessedAt = now.AddHours(-24), ExtractorVersion = ValidatedExtractionPlan.CurrentVersion
+            };
+            var user = Message("user");
+            events.Add(user);
+            events.Add(Message("assistant"));
+            signatures.Add(new(user.Id, slots));
+            return user;
+        }
+        CaptureOutcomeSnapshot Read() => CaptureOutcomeGroup.Summarize(now,
+            CaptureOutcomeGroup.GroupVisible(events.AsQueryable(), new[] { key }.AsQueryable(),
+                grants.AsQueryable(), signatures.AsQueryable(), new(), now));
+
+        Add("created,reused,conflict", "saved", 1);
+        Add("invalid_evidence", "skipped_no_new_memory");
+        Add("", "skipped_no_new_memory").ExtractionReason = "no_durable_knowledge";
+        Add("created", "saved").ExtractorVersion = ValidatedExtractionPlan.LegacyVersion;
+        Add("", "retry_exhausted").Status = "failed";
+        Add("created", "saved").ProcessedAt = now;
+        Add("created", "saved").ProcessedAt = now.AddHours(-24).AddTicks(-1);
+        Add("created", "saved").Status = "processing";
+        Add("created", "saved").SessionId = Guid.NewGuid();
+        Add("created", "saved");
+        events[^1].CaptureExpiresAt = now;
+        Add("created", "saved");
+        events.RemoveAt(events.Count - 1);
+        var all = Read();
+        Assert.Equal(new CaptureTurnCounts(5, 1, 1, 1, 1, 1), all.Turns);
+        Assert.Equal(4, all.Candidates!.Total);
+        grants.RemoveAt(1);
+        var restricted = Read();
+        Assert.Equal(4, restricted.Turns!.Total);
+        Assert.Equal(1, restricted.Candidates!.Total);
+        grants.Clear();
+        Assert.Equal(0, Read().Turns!.Total);
+    }
+
+    [Fact]
+    public void Disabled_snapshot_omits_the_entire_breakdown()
+    {
+        var json = System.Text.Json.JsonSerializer.Serialize(new CaptureOutcomeSnapshot(DateTimeOffset.UnixEpoch, false),
+            System.Text.Json.JsonSerializerOptions.Web);
+        using var parsed = System.Text.Json.JsonDocument.Parse(json);
+        Assert.Equal(["asOf", "enabled"], parsed.RootElement.EnumerateObject().Select(x => x.Name));
+    }
+
+    [Fact]
+    public void Outcome_query_scopes_terminal_pairs_and_groups_without_materializing_content()
+    {
+        using var db = CreateDb();
+        var sql = CaptureOutcomeGroup.Query(db, new(), DateTimeOffset.UtcNow).ToQueryString();
+        foreach (var token in new[] { "GROUP BY", "session_id IS NULL", "workspace_access_grants", "revoked_at",
+            "processed_at >=", "processed_at <", "capture_expires_at", "jsonb_typeof", "count(DISTINCT", "failed", "completed" })
+            Assert.Contains(token, sql);
+        foreach (var token in new[] { "encrypted_content", "encrypted_extraction_plan", "review_basis", "contextId" })
+            Assert.DoesNotContain(token, sql);
+    }
+
+    [Fact]
+    public void Outcome_counts_preserve_whole_turn_integrity_and_original_slot_counts()
+    {
+        var now = DateTimeOffset.UnixEpoch;
+        var result = CaptureOutcomeGroup.Summarize(now, [
+            new("failed", "created", 1), new("saved", "created,reused,conflict", 1),
+            new("none", "invalid_evidence", 1), new("empty", "", 1), new("other", "", 1)]);
+        Assert.Equal(now.AddDays(-1), result.WindowStart);
+        Assert.Equal(new CaptureTurnCounts(5, 1, 1, 1, 1, 1), result.Turns);
+        Assert.Equal(new CaptureCandidateCounts(4, 1, 1, 1, 1, new(1,0,0,0), new(1,0,0,0,0)), result.Candidates);
+        var other = CaptureOutcomeGroup.Summarize(now, [
+            new("saved", "created,?", 2), new("none", "created", 1), new("saved", "reused", 1),
+            new("empty", "created", 1), new("none", "reused,reused", 3)]);
+        Assert.Equal(new CaptureTurnCounts(8, 0, 0, 3, 0, 5), other.Turns);
+        Assert.Equal(6, other.Candidates!.Reused);
+        Assert.Equal(6, other.Candidates.Total);
+    }
+
     [Fact]
     public void Processing_and_timeout_queries_translate_without_reading_messages()
     {
@@ -455,4 +550,33 @@ public sealed class AgentSessionSettingsTests
     private static ContextDepotDbContext CreateDb() => new(
         new DbContextOptionsBuilder<ContextDepotDbContext>().UseNpgsql("Host=localhost;Database=unused").Options,
         new WorkspaceAccessContext());
+
+    [Fact]
+    public void Every_public_rejection_and_skip_reason_has_one_counter()
+    {
+        var reasons = new[] { "invalid_evidence", "semantic_mismatch", "insufficient_support", "safety_rejected",
+            "conflict", "supersedes", "refinement", "uncertain_relation", "recall_incomplete" };
+        var snapshot = CaptureOutcomeGroup.Summarize(DateTimeOffset.UnixEpoch,
+            reasons.Select(reason => new CaptureOutcomeGroup("none", reason, 1)));
+        var counts = snapshot.Candidates!;
+        Assert.Equal(4, counts.Rejected);
+        Assert.Equal(5, counts.Skipped);
+        var json = System.Text.Json.JsonSerializer.SerializeToElement(counts, System.Text.Json.JsonSerializerOptions.Web);
+        var counters = json.GetProperty("rejectionReasons").EnumerateObject()
+            .Concat(json.GetProperty("skipReasons").EnumerateObject()).ToArray();
+        Assert.Equal(reasons, counters.Select(x => x.Name));
+        Assert.All(counters, x => Assert.Equal(1, x.Value.GetInt64()));
+    }
+
+    [Fact]
+    public void Same_turn_reuse_requires_an_earlier_created_or_reused_slot()
+    {
+        var result = CaptureOutcomeGroup.Summarize(DateTimeOffset.UnixEpoch, [
+            new("none", "same_turn", 1), new("none", "conflict,same_turn", 1),
+            new("saved", "same_turn,created", 1), new("none", "reused,same_turn", 1),
+            new("saved", "created,same_turn,same_turn", 1)]);
+        Assert.Equal(new CaptureTurnCounts(5, 0, 1, 1, 0, 3), result.Turns);
+        Assert.Equal(5, result.Candidates!.Total);
+        Assert.Equal(4, result.Candidates.Reused);
+    }
 }
