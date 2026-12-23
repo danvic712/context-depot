@@ -66,6 +66,7 @@ public sealed class SessionCaptureCallBudget(ContextDepotDbContext db, IOptionsM
             if (kind is ProviderCallKind.RoutingChat or ProviderCallKind.RoutingEmbedding)
             {
                 if (route.EncryptedProgress is not null || route.ProcessingStage is not null) return new("lease_lost");
+                if (RoutingDenied(route.ResolverVersion, settings) is { } denied) return denied;
             }
             else if (progress?.Project is null || verifying != (progress.ProjectPlan is not null) ||
                 progress.PlanHash != lease.PlanHash || (!verifying && route.ProcessingStage != "extraction"))
@@ -81,7 +82,8 @@ public sealed class SessionCaptureCallBudget(ContextDepotDbContext db, IOptionsM
         var until = await FindWaitUntilAsync(db, lease.KeyId, settings.MaxCallsPerHour, now, cancellationToken);
         if (until is not null)
         {
-            if (expires <= until) return new("expired");
+            var deferred = Defer(until.Value, expires);
+            if (deferred.Status == "expired") return deferred;
             if (message is not null)
             {
                 // Persist the precise boundary for Finish; waiting consumes neither a call nor an attempt.
@@ -91,7 +93,7 @@ public sealed class SessionCaptureCallBudget(ContextDepotDbContext db, IOptionsM
                 await db.SaveChangesAsync(cancellationToken);
                 await transaction.CommitAsync(cancellationToken);
             }
-            return new("wait", until);
+            return deferred;
         }
         if (route is not null)
         {
@@ -119,9 +121,23 @@ public sealed class SessionCaptureCallBudget(ContextDepotDbContext db, IOptionsM
             .Select(x => new { Count = x.ProviderCallCount, At = x.LastProviderCallAt!.Value }).ToArrayAsync(cancellationToken);
         var events = await db.SessionCaptureEvents.IgnoreQueryFilters().Where(x => x.AccessKeyId == keyId && x.Phase == "user" && x.LastProviderCallAt >= since && x.ProviderCallCount > 0)
             .Select(x => new { Count = x.ProviderCallCount, At = x.LastProviderCallAt!.Value }).ToArrayAsync(cancellationToken);
-        var contributors = routes.Concat(events).ToArray();
-        return contributors.Sum(x => x.Count) < maxCalls ? null :
-            contributors.Length == 0 ? now.AddHours(1) : contributors.Min(x => x.At).AddHours(1).AddMilliseconds(1);
+        return WaitBoundary(routes.Concat(events).Select(x => (x.Count, x.At)), maxCalls, now);
+    }
+
+    /// <summary>Recheck after the authorization locks, before reserving either routing call.</summary>
+    internal static BudgetReservation? RoutingDenied(string? version, SessionCaptureOptions settings) =>
+        InlineProject.IsInline(version) && !settings.EnableInlineProjectRouting ? new("no_match") : null;
+
+    internal static BudgetReservation Defer(DateTimeOffset until, DateTimeOffset? expires) =>
+        expires <= until ? new("expired") : new("wait", until);
+
+    // Each contributing row releases its cumulative reservations together at the end of its window.
+    internal static DateTimeOffset? WaitBoundary(IEnumerable<(int Count, DateTimeOffset At)> rows,
+        int maxCalls, DateTimeOffset now)
+    {
+        var contributors = rows.Where(x => x.At >= now.AddHours(-1) && x.Count > 0).ToArray();
+        return contributors.Sum(x => (long)x.Count) < maxCalls ? null :
+            contributors.Min(x => x.At).AddHours(1).AddMilliseconds(1);
     }
 
 }

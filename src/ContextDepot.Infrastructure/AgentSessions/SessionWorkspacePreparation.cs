@@ -152,9 +152,10 @@ public sealed partial class SessionWorkspacePreparation(ContextDepotDbContext db
         var turn = new CapturedTurn(input.Id, reply.Id, locator.KeyId, workspace.Id, lease.LeaseUntil,
             lease.UserContent, lease.AssistantContent, route.Agent, lease.LeaseToken, route.ExpiresAt, plan);
         var items = MemoryCaptureProcessor.Prepare(scope.ServiceProvider.GetRequiredService<IContextAppService>(), turn, path);
+        var independent = options.CurrentValue.EnableIndependentAttributes;
         var outcomes = CaptureQualityPolicy.Decide(plan, items,
             plan.Candidates.ToDictionary(x => x.Index, x => new CaptureCandidateOutcome(x.Index, "created")), progress.Verdicts,
-            independentAttributes: options.CurrentValue.EnableIndependentAttributes);
+            independentAttributes: independent);
         if (!outcomes.Any(x => x.Outcome == "created")) return Nothing();
         foreach (var message in messages)
         {
@@ -200,8 +201,8 @@ public sealed partial class SessionWorkspacePreparation(ContextDepotDbContext db
         if (latest.Current.Chat?.ModelName != runtime.Value.Chat?.ModelName ||
             latest.Current.Chat?.Endpoint != runtime.Value.Chat?.Endpoint)
             return new("transient_failure", ResultCode: "knowledge_changed");
-        if (!options.CurrentValue.Enabled || now >= lease.LeaseUntil || now >= lease.ExpiresAt)
-            return new("transient_failure", ResultCode: "lease_lost");
+        if (CaptureBatch.CommitFailure(turn, now, options.CurrentValue, independent, recover: null) is { } failure)
+            return new("transient_failure", ResultCode: failure);
         await transaction.CommitAsync(ct);
         metrics?.Committed(outcomes);
         return new("committed", workspace.Id);

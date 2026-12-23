@@ -37,10 +37,11 @@ public sealed class DatabaseApplicationSettingsSnapshotLoader(
         Func<CancellationToken, Task> persist, CancellationToken cancellationToken)
     {
         using var lease = await LockAsync(cancellationToken);
-        if (request.Enabled is bool enabled)
+        var (keyName, enabled) = Repositories.AgentSessionSettingsRepository.Setting(request);
+        if (keyName != ReviewEvidenceSettings.EnabledKey)
         {
             await persist(cancellationToken);
-            configurationProvider.PublishSessionMemory(enabled);
+            configurationProvider.PublishSessionMemory(keyName, enabled);
             return;
         }
 
@@ -49,7 +50,7 @@ public sealed class DatabaseApplicationSettingsSnapshotLoader(
         if (request.AllowCaptureEvidence == true)
         {
             var db = scope.ServiceProvider.GetRequiredService<ContextDepotDbContext>();
-            var key = await review.Keys.ReadAsync(db, cancellationToken);
+            var key = await SessionSettingsStorage.ExecuteAsync(() => review.Keys.ReadAsync(db, cancellationToken), cancellationToken);
             if (key is null)
             {
                 review.Authorize(null);

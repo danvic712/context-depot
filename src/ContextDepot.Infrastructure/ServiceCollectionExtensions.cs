@@ -1,4 +1,5 @@
 using ContextDepot.Application.ActivityRecords.Contracts;
+using ContextDepot.Application.AgentSessions;
 using ContextDepot.Application.AgentSessions.Contracts;
 using ContextDepot.Application.Bootstrap.Contracts;
 using ContextDepot.Application.Contexts.Contracts;
@@ -80,6 +81,7 @@ public static class ServiceCollectionExtensions
         var settingsConfigurationProvider = settingsConfigurationSource.Provider
             ?? throw new InvalidOperationException(InfrastructureErrorCodes.ApplicationSettingsProviderNotInitialized);
         services.AddSingleton(settingsConfigurationProvider);
+        services.PostConfigure<SessionCaptureOptions>(settingsConfigurationProvider.ConfigureSessionCapture);
         services.AddSingleton<DatabaseApplicationSettingsSnapshotBuilder>();
         services.AddSingleton<DatabaseApplicationSettingsSnapshotLoader>();
         services.AddSingleton<TelemetryRuntimeState>();

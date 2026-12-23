@@ -7,13 +7,15 @@ using ContextDepot.Application.AgentSessions.Enums;
 using ContextDepot.Application.Shared.Exceptions;
 using ContextDepot.Domain.AgentSessions;
 using ContextDepot.Infrastructure.AgentSessions;
+using ContextDepot.Application.Workspaces;
+using ContextDepot.Infrastructure.RuntimeConfiguration;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 
 namespace ContextDepot.Infrastructure.Repositories;
 
 public sealed class SessionCaptureInboxRepository(ContextDepotDbContext db, ISessionContentProtector protector,
-    IOptionsMonitor<SessionCaptureOptions> options) : ISessionCaptureInboxRepository
+    IOptionsMonitor<SessionCaptureOptions> options, ScopedInferenceRuntimeSnapshot runtime) : ISessionCaptureInboxRepository
 {
     public async Task<SessionCaptureReceipt> AcceptAsync(AuthorizedCaptureEnvelope envelope, CancellationToken cancellationToken)
     {
@@ -101,6 +103,30 @@ public sealed class SessionCaptureInboxRepository(ContextDepotDbContext db, ISes
             .Select(r => new RouteLocator(r.AccessKeyId, r.Id)).ToArrayAsync(cancellationToken);
     }
 
+    /// <summary>Read current grants and paths, locking the hierarchy during the inline commit.</summary>
+    internal static async Task<AuthorizedWorkspaceSnapshot> SnapshotAsync(ContextDepotDbContext db, RouteLocator locator, CancellationToken cancellationToken)
+    {
+        var access = await db.AccessKeys.IgnoreQueryFilters().Where(k => k.Id == locator.KeyId && k.RevokedAt == null)
+            .Select(k => new { k.CanCreateRootWorkspaces, Grants = k.WorkspaceGrants.Select(g => g.WorkspaceId).ToArray() })
+            .SingleOrDefaultAsync(cancellationToken);
+        if (access is null) return new(locator.KeyId, []);
+        if (access.Grants.Length == 0) return new(locator.KeyId, [], access.CanCreateRootWorkspaces);
+        var ids = access.Grants.Order().Take(513).ToArray();
+        var rows = await db.Workspaces.IgnoreQueryFilters().AsNoTracking().ToArrayAsync(cancellationToken);
+        var topology = new WorkspaceTopology(rows.Select(w => new WorkspaceTreeNode(w.Id, w.ParentWorkspaceId, w.Slug)));
+        if (db.Database.CurrentTransaction is not null)
+        {
+            // Under serializable isolation a concurrent rename or move must invalidate this snapshot.
+            var ancestors = topology.AncestorsIncludingSelf(ids).ToArray();
+            await db.Database.SqlQuery<Guid>($"""
+                SELECT id AS "Value" FROM public.workspaces WHERE id = ANY({ancestors}) ORDER BY id FOR SHARE
+                """).ToArrayAsync(cancellationToken);
+        }
+        var granted = ids.ToHashSet();
+        return new(locator.KeyId, rows.Where(w => granted.Contains(w.Id)).OrderBy(w => w.Id)
+            .Select(w => new RoutingWorkspace(w.Id, w.Name, topology.Paths[w.Id], w.Description)).ToArray(), access.CanCreateRootWorkspaces);
+    }
+
     public async Task<RouteLease?> TryClaimRouteAsync(RouteLocator locator, CancellationToken cancellationToken)
     {
         db.ChangeTracker.Clear();
@@ -132,6 +158,17 @@ public sealed class SessionCaptureInboxRepository(ContextDepotDbContext db, ISes
                 await transaction.CommitAsync(cancellationToken);
                 return null;
             }
+            var inlineEnabled = options.CurrentValue.EnableInlineProjectRouting;
+            var semantic = runtime.Value.Embedding is not null;
+            if (route.EncryptedProgress is null)
+                route.ResolverVersion = InlineProject.Pin(route.ResolverVersion, text, inlineEnabled, semantic);
+            if (!InlineProject.CanResume(route.ResolverVersion, inlineEnabled, semantic, route.EncryptedProgress is not null))
+            {
+                Terminate(route, messages, now, "skipped", "workspace_no_match");
+                await db.SaveChangesAsync(cancellationToken);
+                await transaction.CommitAsync(cancellationToken);
+                return null;
+            }
             route.State = "resolving";
             route.LeaseToken = Guid.NewGuid();
             route.LeaseUntil = now.AddSeconds(route.EncryptedProgress is null
@@ -141,7 +178,7 @@ public sealed class SessionCaptureInboxRepository(ContextDepotDbContext db, ISes
             await db.SaveChangesAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
             return new(locator, route.LeaseToken.Value, route.LeaseUntil.Value, route.ExpiresAt, text, user!.ContentHash,
-                route.EncryptedRoutingVector, route.RoutingVectorHash, route.RoutingEmbeddingFingerprint, assistant, route.EncryptedProgress);
+                route.EncryptedRoutingVector, route.RoutingVectorHash, route.RoutingEmbeddingFingerprint, assistant, route.EncryptedProgress, route.ResolverVersion);
         }
         await db.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
@@ -167,7 +204,9 @@ public sealed class SessionCaptureInboxRepository(ContextDepotDbContext db, ISes
     public async Task<RouteCompletion> CompleteRouteAsync(RouteLease lease, RouteDecision decision, CancellationToken cancellationToken)
     {
         db.ChangeTracker.Clear();
-        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        var isolation = InlineProject.IsInline(lease.ResolverVersion)
+            ? System.Data.IsolationLevel.Serializable : System.Data.IsolationLevel.ReadCommitted;
+        await using var transaction = await db.Database.BeginTransactionAsync(isolation, cancellationToken);
         await LockKeyAsync(lease.Locator.KeyId, cancellationToken);
         var route = await LockRouteAsync(lease.Locator, cancellationToken);
         var now = await NowAsync(cancellationToken);
@@ -184,13 +223,29 @@ public sealed class SessionCaptureInboxRepository(ContextDepotDbContext db, ISes
         }
         else
         {
-            route.ResolverVersion = decision.ResolverVersion;
+            var inline = InlineProject.IsInline(route.ResolverVersion);
+            if (!inline) route.ResolverVersion = decision.ResolverVersion;
+            else if (!options.CurrentValue.EnableInlineProjectRouting)
+                decision = new("no_match");
             switch (decision.Decision)
             {
                 case "resolved" when decision.WorkspaceId is Guid workspaceId:
                     await SessionAccessGuard.EnsureAsync(db, route.AccessKeyId, workspaceId, cancellationToken);
                     now = await NowAsync(cancellationToken);
                     if (!ValidLease(route, lease, now) || !options.CurrentValue.Enabled) return RouteCompletion.LeaseLost;
+                    if (inline)
+                    {
+                        var fresh = await SnapshotAsync(db, lease.Locator, cancellationToken);
+                        now = await NowAsync(cancellationToken);
+                        var settings = options.CurrentValue;
+                        if (!ValidLease(route, lease, now) || !settings.Enabled) return RouteCompletion.LeaseLost;
+                        var rejection = InlineRejection(lease, decision, fresh, settings);
+                        if (rejection is not null)
+                        {
+                            Terminate(route, messages, now, "skipped", rejection);
+                            break;
+                        }
+                    }
                     if (decision.Plan is { } plan)
                     {
                         if (route.PersistenceAttemptCount >= options.CurrentValue.PersistenceMaxAttempts)
@@ -222,10 +277,20 @@ public sealed class SessionCaptureInboxRepository(ContextDepotDbContext db, ISes
         }
         await db.SaveChangesAsync(cancellationToken);
         now = await NowAsync(cancellationToken);
-        if (route.State == "resolved" && (!options.CurrentValue.Enabled || route.ExpiresAt <= now || lease.LeaseUntil <= now))
+        if (route.State == "resolved" && (InlineProject.IsInline(route.ResolverVersion) &&
+            !options.CurrentValue.EnableInlineProjectRouting || !options.CurrentValue.Enabled || route.ExpiresAt <= now || lease.LeaseUntil <= now))
             return RouteCompletion.LeaseLost;
         await transaction.CommitAsync(cancellationToken);
         return CommittedOutcome(route, paused, decision.Decision == "budget_deferred");
+    }
+
+    internal static string? InlineRejection(RouteLease lease, RouteDecision decision,
+        AuthorizedWorkspaceSnapshot fresh, SessionCaptureOptions settings)
+    {
+        if (!settings.EnableInlineProjectRouting || fresh.KeyId != lease.Locator.KeyId ||
+            decision.SelectedWorkspace?.Id != decision.WorkspaceId ||
+            InlineProject.Parse(lease.UserContent) is not { } project) return "workspace_no_match";
+        return project.Rejection(decision.SelectedWorkspace, fresh);
     }
 
     internal static RouteCompletion CommittedOutcome(SessionCaptureTurnRoute route, bool paused, bool deferred) =>
@@ -365,7 +430,7 @@ public sealed class SessionCaptureInboxRepository(ContextDepotDbContext db, ISes
         if (Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text))) != message.ContentHash) throw new CryptographicException();
         return text;
     }
-    private static bool ValidLease(SessionCaptureTurnRoute? route, RouteLease lease, DateTimeOffset now) => route is not null &&
+    internal static bool ValidLease(SessionCaptureTurnRoute? route, RouteLease lease, DateTimeOffset now) => route is not null &&
         route.State == "resolving" && route.LeaseToken == lease.LeaseToken && route.LeaseUntil > now && route.ExpiresAt > now;
     private bool Exhausted(SessionCaptureTurnRoute route) => route.ProcessingStage switch
     {

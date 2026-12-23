@@ -143,11 +143,13 @@ test("waits for a confirmed setting, keeps it after save failure, and retries th
     expect(requests[1]?.headers.get("X-ContextDepot-Management")).toBe("web");
     expect(requests[1]?.data).toBe('{"collectionEnabled":true}');
     expect(control()?.disabled).toBe(true);
+    expect(control()?.hasAttribute("data-pending")).toBe(true);
     expect(control()?.getAttribute("aria-checked")).toBe("false");
 
     await act(() => finish(new AxiosError("network unavailable")));
     expect(control()?.getAttribute("aria-checked")).toBe("false");
     expect(control()?.disabled).toBe(false);
+    expect(control()?.hasAttribute("data-pending")).toBe(false);
     const alert = container.querySelector("[role=alert]");
     expect(alert?.textContent).toContain("The last confirmed setting is shown");
     await act(() => alert?.querySelector("button")?.click());

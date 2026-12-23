@@ -22,7 +22,17 @@ const window = new Window({ url: "http://localhost/settings" });
 const originalGlobals = new Map<string, PropertyDescriptor | undefined>();
 let root: Root;
 let container: HTMLElement;
+const qualityDefaults = {
+  enableShortSummaries: false,
+  enableDecisionReview: false,
+  enableQuoteRecovery: false,
+  enableEvidenceIds: false,
+  enableIndependentAttributes: false,
+  enableVectorGapRecovery: false,
+};
+let quality = { ...qualityDefaults };
 let enabled = true;
+let enableInlineProjectRouting = false;
 let allowCaptureEvidence = false;
 let captureEvidenceAvailable = true;
 let refreshCount = 0;
@@ -62,28 +72,26 @@ const server = Bun.serve({
       return Response.json({ ...queue, enabled });
     }
     if (request.method === "PUT") {
-      const body = (await request.json()) as {
-        enabled: boolean;
-        allowCaptureEvidence?: boolean;
-      };
-      if (body.allowCaptureEvidence !== undefined) {
-        if (
-          Object.keys(body).length !== 1 ||
-          request.headers.get("X-ContextDepot-Management") !== "web"
-        )
-          return new Response(null, { status: 400 });
-        if (!putFails || persistFailedPut)
-          allowCaptureEvidence = body.allowCaptureEvidence;
-        if (putFails) return new Response(null, { status: 503 });
-        return Response.json({
-          enabled,
-          allowCaptureEvidence,
-          captureEvidenceAvailable,
-        });
-      }
-      puts.push(body.enabled);
+      const entries = Object.entries(await request.json());
+      const [field, value] = entries[0] ?? [];
+      if (
+        entries.length !== 1 ||
+        typeof field !== "string" ||
+        typeof value !== "boolean" ||
+        request.headers.get("X-ContextDepot-Management") !== "web"
+      )
+        return new Response(null, { status: 400 });
+      if (field === "enabled") puts.push(value);
       await putGate;
-      if (!putFails || persistFailedPut) enabled = body.enabled;
+      if (!putFails || persistFailedPut) {
+        if (field === "enabled") enabled = value;
+        else if (field === "enableInlineProjectRouting")
+          enableInlineProjectRouting = value;
+        else if (field === "allowCaptureEvidence") allowCaptureEvidence = value;
+        else if (Object.hasOwn(quality, field))
+          quality[field as keyof typeof quality] = value;
+        else return new Response(null, { status: 400 });
+      }
       if (putFails) return new Response(null, { status: 503 });
     } else {
       getCount++;
@@ -93,6 +101,8 @@ const server = Bun.serve({
     return Response.json({
       enabled,
       allowCaptureEvidence,
+      enableInlineProjectRouting,
+      ...quality,
       captureEvidenceAvailable,
     });
   },
@@ -147,6 +157,8 @@ afterEach(async () => {
   if (root) await act(() => root.unmount());
   container?.remove();
   enabled = true;
+  quality = { ...qualityDefaults };
+  enableInlineProjectRouting = false;
   allowCaptureEvidence = false;
   getFails = false;
   captureEvidenceAvailable = true;
@@ -212,7 +224,7 @@ const retry = () =>
   )!;
 
 describe("Session memory settings", () => {
-  test("route placeholder reserves both switches without exposing interactive controls", async () => {
+  test("route placeholder reserves all switches without exposing interactive controls", async () => {
     await language("zh");
     const placeholder = document.createElement("section");
     placeholder.innerHTML = renderToStaticMarkup(
@@ -220,7 +232,7 @@ describe("Session memory settings", () => {
     );
     expect(
       placeholder.querySelectorAll(".settings-session-memory-toggle"),
-    ).toHaveLength(2);
+    ).toHaveLength(9);
     expect(
       placeholder.querySelector("#review-evidence-label")?.textContent,
     ).toContain("允许在知识审核中查看捕获证据");
@@ -277,6 +289,99 @@ describe("Session memory settings", () => {
     expect(container.querySelector(".settings-inline-note")).toBeNull();
   });
 
+  test("quality controls persist independently across languages and leave permissions unchanged", async () => {
+    await mount("zh");
+    const controls = () =>
+      Array.from(
+        container.querySelectorAll<HTMLButtonElement>(
+          '.settings-capture-quality [role="switch"]',
+        ),
+      );
+    await until(() => controls().length === 6);
+    expect(container.textContent).toContain("捕获质量优化");
+    const fields = Object.keys(quality) as (keyof typeof quality)[];
+    for (const [index, field] of fields.entries()) {
+      await click(controls()[index]!);
+      await until(
+        () => controls()[index]?.getAttribute("aria-checked") === "true",
+      );
+      expect(quality[field]).toBe(true);
+      expect(Object.values(quality).filter(Boolean)).toHaveLength(index + 1);
+    }
+    await act(() => root.unmount());
+    container.remove();
+    await mount("en");
+    await until(() => controls().length === 6);
+    expect(container.textContent).toContain("Capture quality");
+    expect(
+      controls().every((item) => item.getAttribute("aria-checked") === "true"),
+    ).toBe(true);
+    await click(controls()[0]!);
+    await until(() => controls()[0]?.getAttribute("aria-checked") === "false");
+    expect(Object.values(quality).filter(Boolean)).toHaveLength(5);
+    expect(enabled).toBe(true);
+    expect(allowCaptureEvidence).toBe(false);
+    expect(enableInlineProjectRouting).toBe(false);
+    expect(puts).toEqual([]);
+  });
+
+  for (const committed of [false, true]) {
+    test(
+      "quality save failure reloads the persisted value when committed is " +
+        committed,
+      async () => {
+        quality.enableShortSummaries = true;
+        await mount();
+        const evidenceIds = () =>
+          container.querySelector<HTMLButtonElement>("#evidence-ids-enabled");
+        await until(() => !!evidenceIds());
+        putFails = true;
+        persistFailedPut = committed;
+        await click(evidenceIds()!);
+        await until(() => getCount === 2 && evidenceIds()?.disabled === false);
+        expect(evidenceIds()?.getAttribute("aria-checked")).toBe(
+          String(committed),
+        );
+        expect(
+          container
+            .querySelector("#short-summaries-enabled")
+            ?.getAttribute("aria-checked"),
+        ).toBe("true");
+        expect(container.textContent).toContain(
+          "Your change may already be saved",
+        );
+        expect(puts).toEqual([]);
+      },
+    );
+  }
+
+  test("inline routing saves independently and reconciles a lost acknowledgement", async () => {
+    allowCaptureEvidence = true;
+    await mount("zh");
+    const routing = () =>
+      container.querySelector<HTMLButtonElement>(
+        "#inline-project-routing-enabled",
+      );
+    await until(() => !!routing());
+    expect(container.textContent).toContain("识别反引号中的项目名");
+    expect(routing()?.getAttribute("aria-checked")).toBe("false");
+    await click(routing()!);
+    await until(() => routing()?.getAttribute("aria-checked") === "true");
+    await act(() => root.unmount());
+    container.remove();
+    await mount("en");
+    await until(() => routing()?.getAttribute("aria-checked") === "true");
+    expect(container.textContent).toContain(
+      "Recognize project names in backticks",
+    );
+    putFails = persistFailedPut = true;
+    await click(routing()!);
+    await until(() => routing()?.getAttribute("aria-checked") === "false");
+    expect(enabled).toBe(true);
+    expect(allowCaptureEvidence).toBe(true);
+    expect(puts).toEqual([]);
+  });
+
   test("saves review evidence independently and restores both settings on reload", async () => {
     await mount("zh");
     const evidence = () =>
@@ -331,7 +436,7 @@ describe("Session memory settings", () => {
     expect(refreshCount).toBe(1);
   });
 
-  test("auto-saves both toggles and blocks duplicate input while saving", async () => {
+  test("auto-saves capture changes and blocks duplicate input while saving", async () => {
     await mount();
     await until(() => control() !== null);
     holdPut();
@@ -413,6 +518,8 @@ describe("Session memory settings", () => {
   });
 
   test("both locales explain global live scope, paused expiry, saved memory and client requirements with an inference link", async () => {
+    // Guidance is visible while paused. Keep unrelated outcome requests out of the locale switch.
+    enabled = false;
     for (const lang of ["en", "zh"] as const) {
       if (lang === "en") {
         await mount(lang);
@@ -570,6 +677,40 @@ describe("Recent capture outcomes", () => {
     await until(
       () => !container.textContent?.includes("两个快照范围内均无可见回合"),
     );
+  });
+
+  test("keeps expanded statistics mounted while switching capture quality on and off", async () => {
+    await mount("zh");
+    await until(() => countShown(64));
+    const reasons = container.querySelector<HTMLElement>("#capture-rejected")!;
+    await click(
+      container.querySelector<HTMLButtonElement>(
+        '[aria-controls="capture-rejected"]',
+      )!,
+    );
+    const option = container.querySelector<HTMLButtonElement>(
+      "#short-summaries-enabled",
+    )!;
+    for (const checked of ["true", "false"]) {
+      holdPut();
+      try {
+        await click(option);
+        expect(option.disabled).toBe(true);
+        expect(option.hasAttribute("data-pending")).toBe(true);
+        expect(control()?.hasAttribute("data-pending")).toBe(true);
+        expect(countShown(64)).toBe(true);
+        expect(reasons.isConnected).toBe(true);
+      } finally {
+        releasePut!();
+      }
+      await until(
+        () =>
+          !option.disabled && option.getAttribute("aria-checked") === checked,
+      );
+      expect(container.querySelector("#capture-rejected")).toBe(reasons);
+      expect(reasons.hidden).toBe(false);
+      expect(outcomeRequests).toHaveLength(1);
+    }
   });
 
   test("shows the example counts for all rejection and skip reasons", async () => {

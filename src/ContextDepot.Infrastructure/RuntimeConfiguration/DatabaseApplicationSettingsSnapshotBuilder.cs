@@ -12,8 +12,11 @@ namespace ContextDepot.Infrastructure.RuntimeConfiguration;
 
 public sealed class DatabaseApplicationSettingsSnapshotBuilder
 {
-    private static readonly IReadOnlyDictionary<string, string> SupportedKeys =
-        new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+    private static readonly IReadOnlyDictionary<string, string> SupportedKeys = BuildSupportedKeys();
+
+    private static IReadOnlyDictionary<string, string> BuildSupportedKeys()
+    {
+        var keys = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
         {
             ["Retrieval:Semantic:ScopeTopK"] = "ContextDepot:Retrieval:Semantic:ScopeTopK",
             ["Retrieval:Semantic:CandidateTopKPerSource"] = "ContextDepot:Retrieval:Semantic:CandidateTopKPerSource",
@@ -28,10 +31,12 @@ public sealed class DatabaseApplicationSettingsSnapshotBuilder
             ["VectorCoverage:CacheDurationSeconds"] = "ContextDepot:VectorCoverage:CacheDurationSeconds",
             ["Appearance:Language"] = "ContextDepot:Appearance:Language",
             ["Appearance:Theme"] = "ContextDepot:Appearance:Theme",
-            ["AgentSessions:Enabled"] = "AgentSessions:Enabled",
             [ActivityCollectionSetting.Key] = ActivityCollectionSetting.Key,
             [ActivityCollectionSetting.IncludeKnowledgeDetailsKey] = ActivityCollectionSetting.IncludeKnowledgeDetailsKey
         };
+        foreach (var key in Repositories.AgentSessionSettingsRepository.CaptureKeys) keys.Add(key, key);
+        return keys;
+    }
 
     public IReadOnlyDictionary<string, string?> Build(IEnumerable<ApplicationSetting> records)
     {
@@ -73,7 +78,7 @@ public sealed class DatabaseApplicationSettingsSnapshotBuilder
         try
         {
             using var document = JsonDocument.Parse(valueJson);
-            if ((key.Equals("AgentSessions:Enabled", StringComparison.OrdinalIgnoreCase) ||
+            if ((Repositories.AgentSessionSettingsRepository.CaptureKeys.Contains(key, StringComparer.OrdinalIgnoreCase) ||
                 key.Equals(ActivityCollectionSetting.Key, StringComparison.OrdinalIgnoreCase) ||
                 key.Equals(ActivityCollectionSetting.IncludeKnowledgeDetailsKey, StringComparison.OrdinalIgnoreCase)) &&
                 document.RootElement.ValueKind is not (JsonValueKind.True or JsonValueKind.False))

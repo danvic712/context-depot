@@ -6,8 +6,8 @@ using ContextDepot.Application.AgentSessions.Dtos;
 using ContextDepot.Application.AgentSessions.Enums;
 using ContextDepot.Application.AgentSessions;
 using ContextDepot.Application.Shared.Exceptions;
-using ContextDepot.Application.Workspaces;
 using ContextDepot.Infrastructure.Access;
+using ContextDepot.Infrastructure.Repositories;
 using ContextDepot.Infrastructure.Exceptions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -135,7 +135,7 @@ public sealed class SessionCaptureCycleRunner(IServiceScopeFactory scopes,
             {
                 using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
                 timeout.CancelAfter(TimeSpan.FromSeconds(options.CurrentValue.RoutingTimeoutSeconds));
-                var snapshot = await SnapshotAsync(workScope.ServiceProvider.GetRequiredService<ContextDepotDbContext>(), locator, timeout.Token);
+                var snapshot = await SessionCaptureInboxRepository.SnapshotAsync(workScope.ServiceProvider.GetRequiredService<ContextDepotDbContext>(), locator, timeout.Token);
                 var resumed = lease.EncryptedProgress is null ? null :
                     workScope.ServiceProvider.GetRequiredService<CaptureVerification>().Read(lease.EncryptedProgress).Project;
                 var safety = new ExtractionPlanValidator(workScope.ServiceProvider.GetRequiredService<ISecretDetector>());
@@ -148,6 +148,8 @@ public sealed class SessionCaptureCycleRunner(IServiceScopeFactory scopes,
                     snapshot.Workspaces.Count == 0 && !snapshot.CanCreateRootWorkspaces
                     ? new("permanent_failure", ResultCode: "skipped_unauthorized") :
                     await workScope.ServiceProvider.GetRequiredService<ISessionWorkspaceRouter>().RouteAsync(lease, snapshot, timeout.Token);
+                if (decision.Preparation is not null && InlineProject.IsInline(lease.ResolverVersion))
+                    decision = new("permanent_failure", ResultCode: "invalid_routing_response");
                 if (decision.Preparation is not null)
                 {
                     var preparation = workScope.ServiceProvider.GetRequiredService<SessionWorkspacePreparation>();
@@ -179,19 +181,6 @@ public sealed class SessionCaptureCycleRunner(IServiceScopeFactory scopes,
             return true;
         }
         return false;
-    }
-
-    private static async Task<AuthorizedWorkspaceSnapshot> SnapshotAsync(ContextDepotDbContext db, RouteLocator locator, CancellationToken ct)
-    {
-        var access = await db.AccessKeys.IgnoreQueryFilters().Where(k => k.Id == locator.KeyId && k.RevokedAt == null)
-            .Select(k => new { k.CanCreateRootWorkspaces, Grants = k.WorkspaceGrants.Select(g => g.WorkspaceId).ToArray() })
-            .SingleOrDefaultAsync(ct);
-        if (access is null) return new(locator.KeyId, []);
-        if (access.Grants.Length == 0) return new(locator.KeyId, [], access.CanCreateRootWorkspaces);
-        var all = await db.Workspaces.IgnoreQueryFilters().AsNoTracking().ToArrayAsync(ct);
-        var paths = new WorkspaceTopology(all.Select(w => new WorkspaceTreeNode(w.Id, w.ParentWorkspaceId, w.Slug))).Paths;
-        return new(locator.KeyId, all.Where(w => access.Grants.Contains(w.Id)).OrderBy(w => w.Id).Take(513)
-            .Select(w => new RoutingWorkspace(w.Id, w.Name, paths[w.Id], w.Description)).ToArray(), access.CanCreateRootWorkspaces);
     }
 
     private AsyncServiceScope InternalScope()

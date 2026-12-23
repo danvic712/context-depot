@@ -43,8 +43,11 @@ public static class ServiceCollectionExtensions
     {
         ArgumentNullException.ThrowIfNull(configuration);
         services.AddSingleton(TimeProvider.System);
+        var sessionSection = configuration.GetSection("AgentSessions");
+        services.AddSingleton<IOptionsChangeTokenSource<SessionCaptureOptions>>(
+            new ConfigurationChangeTokenSource<SessionCaptureOptions>(sessionSection));
         services.AddOptions<SessionCaptureOptions>()
-            .Bind(configuration.GetSection("AgentSessions"))
+            .Configure(options => options.BindLegacySettings(sessionSection))
             .Validate(o => o.MaxAttempts is >= 1 and <= 5 &&
                 o.RetentionHours is >= 1 and <= 168 && o.MaxCallsPerHour is >= 1 and <= 300 &&
                 o.MaxPendingEventsPerKey is >= 2 and <= 10000 && o.ExtractionTimeoutSeconds is >= 1 and <= 120,

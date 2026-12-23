@@ -129,13 +129,23 @@ public sealed class CaptureBatch(ContextDepotDbContext db, SessionCapturePlanRep
                     SessionCapturePolicy.Complete(row, result, SessionCaptureDisposition.Completed, 0, current);
                 await db.SaveChangesAsync(ct);
                 var finished = await SessionCaptureLocks.NowAsync(db, ct);
-                if (!options.CurrentValue.Enabled || finished >= turn.LeaseUntil || finished >= turn.EffectiveExpiresAt)
-                    return new(SessionCaptureDisposition.Retry, null, "lease_lost");
+                if (CommitFailure(turn, finished, options.CurrentValue, independent, recover) is { } failure)
+                    return new(SessionCaptureDisposition.Retry, null, failure);
                 await tx.CommitAsync(ct);
                 metrics?.Committed(outcomes);
                 return new(SessionCaptureDisposition.Completed, result) { Committed = true };
             }
         }
+    }
+
+    /// <summary>Recheck live policy after the last database wait. New workspaces have no history to probe.</summary>
+    internal static string? CommitFailure(CapturedTurn turn, DateTimeOffset now, SessionCaptureOptions current,
+        bool independent, bool? recover)
+    {
+        if (!current.Enabled || now >= turn.LeaseUntil || now >= turn.EffectiveExpiresAt) return "lease_lost";
+        if (independent != current.EnableIndependentAttributes ||
+            recover.HasValue && recover.Value != current.EnableVectorGapRecovery) return "knowledge_changed";
+        return null;
     }
 
     /// <summary>Recheck even degraded trial snapshots under the workspace lock.</summary>

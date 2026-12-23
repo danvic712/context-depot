@@ -189,7 +189,8 @@ function TelemetryForm({
               </FieldLabel>
               <Switch
                 id="telemetry-enabled"
-                disabled={saving || conflict}
+                pending={saving}
+                disabled={conflict}
                 checked={draft.enabled}
                 onCheckedChange={(enabled) => setDraft({ ...draft, enabled })}
               />
@@ -211,7 +212,8 @@ function TelemetryForm({
                 </FieldLabel>
                 <Switch
                   id="telemetry-traces"
-                  disabled={saving || conflict}
+                  pending={saving}
+                  disabled={conflict}
                   checked={draft.tracesEnabled}
                   onCheckedChange={(tracesEnabled) =>
                     setDraft({ ...draft, tracesEnabled })
@@ -224,7 +226,8 @@ function TelemetryForm({
                 </FieldLabel>
                 <Switch
                   id="telemetry-metrics"
-                  disabled={saving || conflict}
+                  pending={saving}
+                  disabled={conflict}
                   checked={draft.metricsEnabled}
                   onCheckedChange={(metricsEnabled) =>
                     setDraft({ ...draft, metricsEnabled })

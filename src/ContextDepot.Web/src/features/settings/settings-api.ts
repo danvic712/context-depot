@@ -1,18 +1,37 @@
 import { httpRequest } from "@/lib/http-client";
 
+/** Stored session switches and the server-reported readiness of review evidence. */
 export interface AgentSessionSettings {
   enabled: boolean;
   allowCaptureEvidence: boolean;
+  enableInlineProjectRouting: boolean;
+  enableShortSummaries: boolean;
+  enableDecisionReview: boolean;
+  enableQuoteRecovery: boolean;
+  enableEvidenceIds: boolean;
+  enableIndependentAttributes: boolean;
+  enableVectorGapRecovery: boolean;
   captureEvidenceAvailable: boolean;
 }
-export type SessionSettingSwitch = "enabled" | "allowCaptureEvidence";
+/** Writable fields accepted individually by the session settings endpoint. */
+export type SessionSettingSwitch = Exclude<
+  keyof AgentSessionSettings,
+  "captureEvidenceAvailable"
+>;
 
-/** Require both stored switches and server readiness. Discard any additional fields. */
+/** Require all stored switches and server readiness. Discard any additional fields. */
 export function parseAgentSessionSettings(data: unknown): AgentSessionSettings {
   const settings = object(data);
   return {
     enabled: boolean(settings.enabled),
     allowCaptureEvidence: boolean(settings.allowCaptureEvidence),
+    enableInlineProjectRouting: boolean(settings.enableInlineProjectRouting),
+    enableShortSummaries: boolean(settings.enableShortSummaries),
+    enableDecisionReview: boolean(settings.enableDecisionReview),
+    enableQuoteRecovery: boolean(settings.enableQuoteRecovery),
+    enableEvidenceIds: boolean(settings.enableEvidenceIds),
+    enableIndependentAttributes: boolean(settings.enableIndependentAttributes),
+    enableVectorGapRecovery: boolean(settings.enableVectorGapRecovery),
     captureEvidenceAvailable: boolean(settings.captureEvidenceAvailable),
   };
 }
@@ -24,7 +43,7 @@ export function getAgentSessionSettings(signal: AbortSignal) {
     parse: parseAgentSessionSettings,
   });
 }
-/** Submit exactly one switch and read back the confirmed state of both. */
+/** Submit exactly one switch and read back the confirmed settings. */
 export function saveAgentSessionSettings(
   enabled: boolean,
   signal: AbortSignal,

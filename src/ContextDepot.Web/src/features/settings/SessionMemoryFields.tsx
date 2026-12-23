@@ -16,10 +16,55 @@ const switches = [
     scope: "settingsSessionMemoryScope",
   },
   {
+    field: "enableInlineProjectRouting",
+    id: "inline-project-routing",
+    label: "settingsInlineProjectRoutingEnable",
+    scope: "settingsInlineProjectRoutingScope",
+  },
+  {
     field: "allowCaptureEvidence",
     id: "review-evidence",
     label: "settingsReviewEvidenceEnable",
     scope: "settingsReviewEvidenceScope",
+  },
+] as const;
+
+const qualitySwitches = [
+  {
+    field: "enableShortSummaries",
+    id: "short-summaries",
+    label: "settingsEnableShortSummaries",
+    scope: "settingsEnableShortSummariesScope",
+  },
+  {
+    field: "enableDecisionReview",
+    id: "decision-review",
+    label: "settingsEnableDecisionReview",
+    scope: "settingsEnableDecisionReviewScope",
+  },
+  {
+    field: "enableQuoteRecovery",
+    id: "quote-recovery",
+    label: "settingsEnableQuoteRecovery",
+    scope: "settingsEnableQuoteRecoveryScope",
+  },
+  {
+    field: "enableEvidenceIds",
+    id: "evidence-ids",
+    label: "settingsEnableEvidenceIds",
+    scope: "settingsEnableEvidenceIdsScope",
+  },
+  {
+    field: "enableIndependentAttributes",
+    id: "independent-attributes",
+    label: "settingsEnableIndependentAttributes",
+    scope: "settingsEnableIndependentAttributesScope",
+  },
+  {
+    field: "enableVectorGapRecovery",
+    id: "vector-gap-recovery",
+    label: "settingsEnableVectorGapRecovery",
+    scope: "settingsEnableVectorGapRecoveryScope",
   },
 ] as const;
 
@@ -28,16 +73,17 @@ type Props =
   | {
       placeholder?: false;
       data: AgentSessionSettings | undefined;
-      busy: boolean;
+      pending: boolean;
+      saving: SessionSettingSwitch | undefined;
       onSnapshotCheck: (consistent: boolean) => void;
       onChange: (field: SessionSettingSwitch, enabled: boolean) => void;
     };
 
-/** Keep both switches and the translated guidance in the same layout while the route loads. */
+/** Keep all switches and the translated guidance in the same layout while the route loads. */
 export function SessionMemoryFields(props: Props) {
   const { t } = useTranslation(undefined, { useSuspense: false });
   const data = props.placeholder ? undefined : props.data;
-  const busy = props.placeholder || props.busy;
+  const busy = props.placeholder || props.pending || props.saving !== undefined;
   const text = (value: string) =>
     props.placeholder ? (
       <span className="settings-placeholder-text">{value}</span>
@@ -45,64 +91,79 @@ export function SessionMemoryFields(props: Props) {
       value
     );
 
+  const renderSwitch = ({
+    field,
+    id,
+    label,
+    scope,
+  }: (typeof switches)[number] | (typeof qualitySwitches)[number]) => {
+    const unavailable =
+      field === "allowCaptureEvidence" &&
+      data?.captureEvidenceAvailable === false;
+    const checked = data?.[field];
+    const state = unavailable
+      ? "settingsReviewEvidenceUnavailable"
+      : checked === undefined
+        ? "settingsSessionMemoryUnknown"
+        : checked
+          ? "settingsSessionMemoryOn"
+          : "settingsSessionMemoryOff";
+    return (
+      <section
+        key={id}
+        className="settings-session-memory-toggle"
+        aria-busy={busy}
+        aria-labelledby={id + "-label"}
+      >
+        <header>
+          <span className="settings-session-memory-label">
+            <label id={id + "-label"} htmlFor={id + "-enabled"}>
+              {text(t(label))}
+            </label>
+            <span
+              id={id + "-state"}
+              className="settings-session-memory-state"
+              data-unavailable={unavailable || undefined}
+              role="status"
+            >
+              {text(t(state))}
+            </span>
+          </span>
+          <p id={id + "-scope"} className="settings-session-memory-scope">
+            {text(t(unavailable ? "settingsReviewEvidenceRecovery" : scope))}
+          </p>
+        </header>
+        {!props.placeholder && checked !== undefined ? (
+          <Switch
+            id={id + "-enabled"}
+            checked={checked}
+            pending={busy}
+            disabled={unavailable && !checked}
+            aria-describedby={id + "-state " + id + "-scope"}
+            onCheckedChange={(value) => props.onChange(field, value)}
+          />
+        ) : busy ? (
+          <SettingsSwitchSkeleton />
+        ) : null}
+      </section>
+    );
+  };
   return (
     <>
-      {switches.map(({ field, id, label, scope }) => {
-        const unavailable =
-          field === "allowCaptureEvidence" &&
-          data?.captureEvidenceAvailable === false;
-        const checked = data?.[field];
-        const state = unavailable
-          ? "settingsReviewEvidenceUnavailable"
-          : checked === undefined
-            ? "settingsSessionMemoryUnknown"
-            : checked
-              ? "settingsSessionMemoryOn"
-              : "settingsSessionMemoryOff";
-        return (
-          <section
-            key={id}
-            className="settings-session-memory-toggle"
-            aria-busy={busy}
-            aria-labelledby={id + "-label"}
-          >
-            <header>
-              <span className="settings-session-memory-label">
-                <label id={id + "-label"} htmlFor={id + "-enabled"}>
-                  {text(t(label))}
-                </label>
-                <span
-                  id={id + "-state"}
-                  className="settings-session-memory-state"
-                  data-unavailable={unavailable || undefined}
-                  role="status"
-                >
-                  {text(t(state))}
-                </span>
-              </span>
-              <p id={id + "-scope"} className="settings-session-memory-scope">
-                {text(
-                  t(unavailable ? "settingsReviewEvidenceRecovery" : scope),
-                )}
-              </p>
-            </header>
-            {!props.placeholder && checked !== undefined ? (
-              <Switch
-                id={id + "-enabled"}
-                checked={checked}
-                disabled={busy || (unavailable && !checked)}
-                aria-describedby={id + "-state " + id + "-scope"}
-                onCheckedChange={(value) => props.onChange(field, value)}
-              />
-            ) : busy ? (
-              <SettingsSwitchSkeleton />
-            ) : null}
-          </section>
-        );
-      })}
+      {switches.map(renderSwitch)}
+      <section
+        className="settings-capture-quality"
+        aria-labelledby="capture-quality-title"
+      >
+        <h3 id="capture-quality-title">{text(t("settingsCaptureQuality"))}</h3>
+        <section className="settings-capture-quality-fields">
+          {qualitySwitches.map(renderSwitch)}
+        </section>
+      </section>
       {data &&
         !props.placeholder &&
-        !props.busy &&
+        props.saving !== "enabled" &&
+        props.saving !== "allowCaptureEvidence" &&
         (data.enabled ? (
           <CaptureOverview onSnapshotCheck={props.onSnapshotCheck} />
         ) : (

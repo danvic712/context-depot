@@ -216,6 +216,7 @@
 }
 .settings #storage .status-badge,
 .settings #retrieval .status-badge {
+  min-height: 1.75rem;
   padding: 0.25rem 0;
   background: transparent;
 }
@@ -1586,8 +1587,45 @@
 .settings-session-memory-toggle .settings-session-memory-scope {
   margin-top: 0.375rem;
 }
+@media (prefers-reduced-motion: no-preference) {
+  .settings [data-slot="switch"] {
+    transition: background-color var(--motion-normal) ease-out;
+  }
+  .settings [data-slot="switch-thumb"] {
+    transition:
+      translate var(--motion-normal) ease-out,
+      scale var(--motion-fast) ease-out;
+  }
+  .settings [data-slot="switch"]:enabled:active [data-slot="switch-thumb"] {
+    scale: 0.9;
+  }
+}
 .settings-session-memory-toggle [data-slot="switch"] {
   flex: none;
+}
+.settings-capture-quality {
+  padding-block: 1rem;
+  border-bottom: 1px solid var(--border);
+}
+.settings-capture-quality h3 {
+  margin: 0 0 0.75rem;
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+.settings-capture-quality-fields {
+  display: grid;
+  gap: 1rem 2rem;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.settings-capture-quality-fields > .settings-session-memory-toggle {
+  padding-block: 0;
+  border-bottom: none;
+  align-items: flex-start;
+}
+@container session-memory (max-width: 42rem) {
+  .settings-capture-quality-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 .settings-session-memory-guidance {
   display: grid;
@@ -1676,7 +1714,6 @@
 .settings-overview-status {
   display: inline-flex;
   align-items: center;
-  min-height: 1.75rem;
   flex: none;
 }
 

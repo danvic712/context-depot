@@ -117,7 +117,8 @@ export function ActivityRecordsSettings() {
               id="activity-records-enabled"
               aria-describedby="activity-records-description"
               checked={data.collectionEnabled}
-              disabled={busy || !!resource.error}
+              pending={busy}
+              disabled={!!resource.error}
               onCheckedChange={(collectionEnabled) =>
                 void save({ collectionEnabled })
               }
@@ -136,7 +137,8 @@ export function ActivityRecordsSettings() {
               id="activity-records-knowledge-details"
               aria-describedby="activity-records-knowledge-description"
               checked={data.includeKnowledgeDetails}
-              disabled={busy || !!resource.error}
+              pending={busy}
+              disabled={!!resource.error}
               onCheckedChange={(includeKnowledgeDetails) =>
                 void save({ includeKnowledgeDetails })
               }

@@ -135,7 +135,7 @@ public sealed class SettingsController(IAccessKeyAppService accessKeys, Inferenc
         Ok(await activitySettings.SaveAsync(request, cancellationToken));
 
     /// <summary>
-    /// Reads the session memory and review evidence switches without returning the fingerprint key.
+    /// Reads session memory, capture quality and review evidence switches without returning the fingerprint key.
     /// </summary>
     /// <param name="cancellationToken">
     /// Cancels request processing.
@@ -143,7 +143,7 @@ public sealed class SettingsController(IAccessKeyAppService accessKeys, Inferenc
     /// <returns>
     /// The stored session memory setting.
     /// </returns>
-    /// <response code="200">Both switches and the local readiness of the review evidence key.</response>
+    /// <response code="200">All stored switches and the local readiness of the review evidence key.</response>
     /// <response code="403">The request is outside the settings management boundary.</response>
     /// <response code="503">Storage is unavailable or installation is incomplete.</response>
     [HttpGet("agent-sessions")]
@@ -154,10 +154,10 @@ public sealed class SettingsController(IAccessKeyAppService accessKeys, Inferenc
         Ok(await agentSessions.GetAsync(cancellationToken));
 
     /// <summary>
-    /// Updates one application-wide switch for session memory or access to capture evidence in knowledge review.
+    /// Updates one application-wide switch for session memory, capture quality or access to capture evidence in knowledge review.
     /// </summary>
     /// <param name="request">
-    /// Supply exactly one boolean, enabled or allowCaptureEvidence. The omitted switch is unchanged.
+    /// Supply exactly one boolean from the request schema. Other switches are unchanged.
     /// </param>
     /// <param name="cancellationToken">
     /// Cancels request processing.
@@ -166,7 +166,7 @@ public sealed class SettingsController(IAccessKeyAppService accessKeys, Inferenc
     /// The stored setting after saving and refreshing the current configuration.
     /// </returns>
     /// <response code="200">The persisted switches and local evidence readiness after publication.</response>
-    /// <response code="400">InvalidRequest when neither or both switches are supplied, a value is invalid, or the evidence key is unavailable during enablement.</response>
+    /// <response code="400">InvalidRequest when zero or multiple switches are supplied, a value is invalid, or the evidence key is unavailable during enablement.</response>
     /// <response code="403">The settings management header or origin check failed.</response>
     /// <response code="415">Unsupported request body media type.</response>
     /// <response code="503">Storage is unavailable or installation is incomplete.</response>

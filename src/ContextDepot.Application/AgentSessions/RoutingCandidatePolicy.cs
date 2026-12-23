@@ -7,23 +7,33 @@ public static class RoutingCandidatePolicy
 {
     public const string Version = "workspace-router-v2";
 
+    /// <summary>Bound the candidate union before requiring exact support for an inline project.</summary>
     public static RoutingCandidateSet Select(AuthorizedWorkspaceSnapshot scope, string user,
-        IReadOnlyDictionary<Guid, double> similarities, bool semanticConfigured, bool semanticTruncated = false)
+        IReadOnlyDictionary<Guid, double> similarities, bool semanticConfigured, bool semanticTruncated = false,
+        bool inline = false)
     {
-        var version = Version + (semanticConfigured ? "" : "-lexical-only");
+        var version = inline ? (semanticConfigured ? InlineProject.Version : InlineProject.LexicalVersion)
+            : Version + (semanticConfigured ? "" : "-lexical-only");
         if (scope.Workspaces.Count > 512 || semanticTruncated)
             return new([], version, new("ambiguous", ResultCode: "workspace_ambiguous", ResolverVersion: version));
-        user = RoutingEvidence.Topic(user);
+        var project = inline ? InlineProject.Parse(user) : null;
+        if (inline && project is null)
+            return new([], version, InlineProject.Abstain(user, version));
+        user = project?.Statement.Text ?? RoutingEvidence.Topic(user);
+        bool Exact(string value) => project is null ? ContainsExact(user, value) :
+            project.IsExact(value);
         var tokens = BootstrapQueryTokenizer.Tokenize(user);
-        var candidates = scope.Workspaces.Select(w => new RoutingCandidate(w,
-            ContainsExact(user, w.Path), ContainsExact(user, w.Name),
+        var candidates = scope.Workspaces.DistinctBy(w => w.Id).Select(w => new RoutingCandidate(w,
+            Exact(w.Path), Exact(w.Name),
             BootstrapQueryTokenizer.CountMatches(tokens, BootstrapQueryTokenizer.Tokenize($"{w.Name} {w.Path} {w.Description}")),
             similarities.GetValueOrDefault(w.Id)))
             .Where(c => c.HasSupport).OrderByDescending(c => c.ExactPath).ThenByDescending(c => c.ExactName)
             .ThenByDescending(c => c.MetadataMatches).ThenByDescending(c => c.MaxSimilarity)
             .ThenBy(c => c.Workspace.Path, StringComparer.Ordinal).ThenBy(c => c.Workspace.Id).ToArray();
-        if (candidates.Length > 12)
+        if (candidates.Length > 12 || inline && candidates.Count(c => c.ExactName || c.ExactPath) > 1)
             return new([], version, new("ambiguous", ResultCode: "workspace_ambiguous", ResolverVersion: version));
+        if (inline && !candidates.Any(c => c.ExactName || c.ExactPath))
+            return new([], version, new("no_match", ResolverVersion: version));
         return candidates.Length == 0
             ? new([], version, new("no_match", ResultCode: "no_match", ResolverVersion: version))
             : new(candidates, version);

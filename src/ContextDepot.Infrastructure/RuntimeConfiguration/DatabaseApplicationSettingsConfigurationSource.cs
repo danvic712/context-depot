@@ -7,5 +7,5 @@ public sealed class DatabaseApplicationSettingsConfigurationSource : IConfigurat
     public DatabaseApplicationSettingsConfigurationProvider? Provider { get; private set; }
 
     public IConfigurationProvider Build(IConfigurationBuilder builder) =>
-        Provider = new DatabaseApplicationSettingsConfigurationProvider();
+        Provider ??= new DatabaseApplicationSettingsConfigurationProvider();
 }

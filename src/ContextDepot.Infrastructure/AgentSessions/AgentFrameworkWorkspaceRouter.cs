@@ -23,11 +23,14 @@ public sealed class AgentFrameworkWorkspaceRouter(IServiceProvider services,
         timeout.CancelAfter(TimeSpan.FromSeconds(15));
         try
         {
-            if (string.IsNullOrWhiteSpace(RoutingEvidence.Topic(lease.UserContent)))
+            var inline = InlineProject.IsInline(lease.ResolverVersion);
+            if (inline && InlineProject.Parse(lease.UserContent) is null)
+                return InlineProject.Abstain(lease.UserContent, lease.ResolverVersion!);
+            if (!inline && string.IsNullOrWhiteSpace(RoutingEvidence.Topic(lease.UserContent)))
                 return new("no_match", ResultCode: "no_match");
             var set = await candidates.GetCandidatesAsync(lease, scope, timeout.Token);
             RoutingWorkspace[]? parents = null;
-            if (lease.AssistantContent is not null && set.Outcome?.Decision is null or "no_match")
+            if (!inline && lease.AssistantContent is not null && set.Outcome?.Decision is null or "no_match")
             {
                 var eligible = set.Candidates.Select(c => c.Workspace)
                     .Concat(scope.Workspaces.Where(w => !w.Path.Contains('/'))).DistinctBy(w => w.Id).ToArray();
@@ -57,6 +60,7 @@ public sealed class AgentFrameworkWorkspaceRouter(IServiceProvider services,
                 comparison-only references. For a purely semantic match quote the entire user statement.
                 Do not invent identifiers or evidence. No tools are available.
                 """;
+            if (inline) instructions += "\nQuote the entire subject clause verbatim including any inline backticks, predicate and final punctuation. Exclude a leading comparison clause. Select existing workspaces only.";
             if (parents is not null) instructions += "\n" + """
                 When the main subject is a clearly named project and its workspace does not exist among the candidates,
                 you may choose an existing category from parents and return exactly
@@ -85,7 +89,10 @@ public sealed class AgentFrameworkWorkspaceRouter(IServiceProvider services,
                 path = Prefix(parent.Path, 500),
                 description = Prefix(parent.Description ?? "", 1000)
             });
-            var response = await CaptureCall.RunAsync(metrics, ProviderCallKind.RoutingChat, () => agent.RunAsync(JsonSerializer.Serialize(new { user = lease.UserContent, candidates = metadata, parents = parentMetadata }),
+            var prompt = inline
+                ? JsonSerializer.Serialize(new { user = lease.UserContent, candidates = metadata })
+                : JsonSerializer.Serialize(new { user = lease.UserContent, candidates = metadata, parents = parentMetadata });
+            var response = await CaptureCall.RunAsync(metrics, ProviderCallKind.RoutingChat, () => agent.RunAsync(prompt,
                 options: new ChatClientAgentRunOptions
                 {
                     ChatOptions = new ChatOptions
@@ -122,6 +129,8 @@ public sealed class AgentFrameworkWorkspaceRouter(IServiceProvider services,
             if (decision.GetString() is "no_match" or "ambiguous")
                 return properties.Length == 1 ? new(decision.GetString()!, ResultCode: decision.GetString(), ResolverVersion: set.ResolverVersion) : Invalid();
             var explicitTargets = set.Candidates.Where(x => x.ExactName || x.ExactPath).ToArray();
+            var inline = InlineProject.IsInline(set.ResolverVersion);
+            if (inline && decision.GetString() == "prepare") return Invalid();
             var topic = RoutingEvidence.Topic(user);
             if (decision.GetString() is ("resolved" or "prepare") && (explicitTargets.Length > 1 ||
                 explicitTargets.Any(x => RoutingEvidence.JointSubject(topic, x.Workspace.Name))))
@@ -152,11 +161,21 @@ public sealed class AgentFrameworkWorkspaceRouter(IServiceProvider services,
             if (decision.GetString() != "resolved" || properties.Length != 3 ||
                 !root.TryGetProperty("candidateId", out var id) || !root.TryGetProperty("evidence", out var evidence)) return Invalid();
             var quote = evidence.GetString()!;
-            if (string.IsNullOrWhiteSpace(quote) || quote.Length is < 2 or > 2000 || !user.Contains(quote, StringComparison.Ordinal)) return Invalid();
+            if (string.IsNullOrWhiteSpace(quote) || quote.Length is < 2 or > 2000) return Invalid();
+            if (!inline && !user.Contains(quote, StringComparison.Ordinal)) return Invalid();
             var index = Enumerable.Range(0, set.Candidates.Count).FirstOrDefault(i => id.GetString() == $"c{i + 1}", -1);
             if (index < 0) return Invalid();
             var candidate = set.Candidates[index];
             if (!candidate.HasSupport || !scope.Workspaces.Any(w => w.Id == candidate.Workspace.Id)) return Invalid();
+            if (inline)
+            {
+                var project = InlineProject.Parse(user);
+                if (project is null || project.Statement.Text != quote ||
+                    project.Rejection(candidate.Workspace, scope) is not null)
+                    return new("no_match", ResolverVersion: set.ResolverVersion);
+                return new("resolved", candidate.Workspace.Id, ResolverVersion: set.ResolverVersion)
+                    { SelectedWorkspace = candidate.Workspace };
+            }
             if (explicitTargets.Length == 1 && explicitTargets[0].Workspace.Id != candidate.Workspace.Id ||
                 !RoutingEvidence.Supports(user, quote, candidate))
                 return new("no_match", ResultCode: "no_match", ResolverVersion: set.ResolverVersion);
