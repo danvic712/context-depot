@@ -13,7 +13,8 @@ public static class CaptureTurnWorkflow
         bool useVectors, bool finalAttempt,
         Func<ValidatedMemoryCandidate, bool, Task<CaptureCandidateOutcome>> compare,
         Func<ValidatedMemoryCandidate[], Task<BudgetReservation?>> verify,
-        Func<CaptureCandidateOutcome[], Task<CaptureProcessingResult>> commit, bool empty = false)
+        Func<CaptureCandidateOutcome[], Task<CaptureProcessingResult>> commit, bool empty = false,
+        bool independentAttributes = false)
     {
         var plan = turn.Plan!;
         var ready = plan.Candidates.Where(x => items.ContainsKey(x.Index)).ToArray();
@@ -36,7 +37,8 @@ public static class CaptureTurnWorkflow
             if (await verify(pending) is { } deferred) return Denied(deferred);
             if (pending.Any(x => !verdicts.ContainsKey(x.Index))) return Denied(new("incomplete"));
         }
-        var decisions = CaptureQualityPolicy.Decide(plan, items, proposed, verdicts, allowConversion: empty || useVectors);
+        var decisions = CaptureQualityPolicy.Decide(plan, items, proposed, verdicts, allowConversion: empty || useVectors,
+            independentAttributes: independentAttributes);
         try
         {
             return await commit(decisions);

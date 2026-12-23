@@ -10,9 +10,16 @@ namespace ContextDepot.Infrastructure.AgentSessions;
 
 /// <summary>Reserves exactly one external provider request, shared by routing and extraction.</summary>
 public sealed class SessionCaptureCallBudget(ContextDepotDbContext db, IOptionsMonitor<SessionCaptureOptions> options,
-    ISessionContentProtector protector) : ISessionCaptureCallBudget
+    ISessionContentProtector protector, ICaptureMetrics? metrics = null) : ISessionCaptureCallBudget
 {
     public async Task<BudgetReservation> TryReserveAsync(CaptureWorkLease lease, ProviderCallKind kind, CancellationToken cancellationToken)
+    {
+        var result = await ReserveAsync(lease, kind, cancellationToken);
+        metrics?.Observe(kind.ToString(), result.Status);
+        return result;
+    }
+
+    private async Task<BudgetReservation> ReserveAsync(CaptureWorkLease lease, ProviderCallKind kind, CancellationToken cancellationToken)
     {
         var verifying = kind is ProviderCallKind.VerificationChat or ProviderCallKind.CandidateEmbedding;
         if (lease.OwnerKind is not ("route" or "extraction") ||

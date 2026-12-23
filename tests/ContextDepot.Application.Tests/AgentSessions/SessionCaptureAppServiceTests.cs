@@ -26,6 +26,7 @@ public sealed class SessionCaptureAppServiceTests
 
     private readonly Mock<IOptionsMonitor<SessionCaptureOptions>> options = new();
 
+    private readonly Mock<ICaptureMetrics> metrics = new();
     private readonly Mock<ICaptureWakeup> wakeup = new();
 
     [Theory]
@@ -37,6 +38,8 @@ public sealed class SessionCaptureAppServiceTests
         repository.Setup(r => r.EnqueueAsync(It.IsAny<SessionCaptureEvent>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new SessionCaptureReceipt("accepted") { BecameReady = ready });
         await service.CaptureAsync(Request, default);
+        metrics.Verify(m => m.Observe("explicit", "accepted", It.IsAny<long>()), Times.Once());
+        metrics.Verify(m => m.Observe("pair", "ready", 0), ready ? Times.Once() : Times.Never());
         wakeup.Verify(w => w.Signal(), ready ? Times.Once() : Times.Never());
     }
 
@@ -54,7 +57,7 @@ public sealed class SessionCaptureAppServiceTests
         options.SetupGet(o => o.CurrentValue).Returns(new SessionCaptureOptions { Enabled = enabled });
         return new(options.Object, access.Object,
             workspaces.Object, repository.Object, protector.Object, ids.Object, TimeProvider.System, sessions.Object,
-            inbox.Object, new ContextDepot.Application.Shared.Safety.HighConfidenceSecretDetector(), wakeup.Object);
+            inbox.Object, new ContextDepot.Application.Shared.Safety.HighConfidenceSecretDetector(), wakeup.Object, metrics.Object);
     }
 
     [Fact]

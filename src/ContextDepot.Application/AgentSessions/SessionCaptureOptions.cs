@@ -5,6 +5,16 @@ public sealed class SessionCaptureOptions
     public bool Enabled { get; set; }
     /// <summary>Opt in to bounded recovery of missing context vectors during capture.</summary>
     public bool EnableVectorGapRecovery { get; set; }
+    /// <summary>Allow meaningful short statements to reach mandatory verification.</summary>
+    public bool EnableShortSummaries { get; set; }
+    /// <summary>Let verification establish commitment without a fixed phrase.</summary>
+    public bool EnableDecisionReview { get; set; }
+    /// <summary>Recover unique complete sentences from minor quote differences.</summary>
+    public bool EnableQuoteRecovery { get; set; }
+    /// <summary>Ask for source sentence indices instead of copied quotes.</summary>
+    public bool EnableEvidenceIds { get; set; }
+    /// <summary>Compare explicit UI language and index rebuild schedules separately.</summary>
+    public bool EnableIndependentAttributes { get; set; }
     public int MaxAttempts { get; set; } = 3;
     public int RetentionHours { get; set; } = 24;
     public int MaxCallsPerHour { get; set; } = 30;

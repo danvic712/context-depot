@@ -14,12 +14,16 @@ namespace ContextDepot.Application.AgentSessions;
 public sealed class SessionCaptureAppService(IOptionsMonitor<SessionCaptureOptions> options,
     IWorkspaceAccessContext access, IWorkspaceAppService workspaces,
     ISessionCaptureRepository repository, ISessionContentProtector protector, IIdGenerator ids,
-    TimeProvider clock, ISessionRepository sessions, ISessionCaptureInboxRepository inbox, ISecretDetector secrets, ICaptureWakeup? wakeup = null) : ISessionCaptureAppService
+    TimeProvider clock, ISessionRepository sessions, ISessionCaptureInboxRepository inbox, ISecretDetector secrets, ICaptureWakeup? wakeup = null,
+    ICaptureMetrics? metrics = null) : ISessionCaptureAppService
 {
     /// <summary>Notify the local worker only after the repository commits an accepted message.</summary>
     public async Task<SessionCaptureReceipt> CaptureAsync(SessionCaptureRequest request, CancellationToken cancellationToken)
     {
+        var started = System.Diagnostics.Stopwatch.GetTimestamp();
         var result = await AcceptAsync(request, cancellationToken);
+        metrics?.Observe(request.WorkspaceMode == "auto" ? "auto" : "explicit", result.Status, started);
+        if (result.BecameReady) metrics?.Observe("pair", "ready");
         if (result.BecameReady) wakeup?.Signal();
         return result;
     }

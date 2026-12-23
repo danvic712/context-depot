@@ -3,6 +3,7 @@ using System.Text;
 using ContextDepot.Application.AgentSessions;
 using ContextDepot.Application.AgentSessions.Contracts;
 using ContextDepot.Application.AgentSessions.Dtos;
+using ContextDepot.Application.AgentSessions.Enums;
 using ContextDepot.Application.Shared.Exceptions;
 using ContextDepot.Domain.AgentSessions;
 using ContextDepot.Infrastructure.AgentSessions;
@@ -163,20 +164,22 @@ public sealed class SessionCaptureInboxRepository(ContextDepotDbContext db, ISes
         return true;
     }
 
-    public async Task<bool> CompleteRouteAsync(RouteLease lease, RouteDecision decision, CancellationToken cancellationToken)
+    public async Task<RouteCompletion> CompleteRouteAsync(RouteLease lease, RouteDecision decision, CancellationToken cancellationToken)
     {
         db.ChangeTracker.Clear();
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
         await LockKeyAsync(lease.Locator.KeyId, cancellationToken);
         var route = await LockRouteAsync(lease.Locator, cancellationToken);
         var now = await NowAsync(cancellationToken);
-        if (route is null || route.State != "resolving" || route.LeaseToken != lease.LeaseToken || route.LeaseUntil <= now) return false;
+        if (route is null || route.State != "resolving" || route.LeaseToken != lease.LeaseToken || route.LeaseUntil <= now) return RouteCompletion.LeaseLost;
         var messages = await MessagesAsync(route.Id, cancellationToken);
+        var paused = false;
         if (route.ExpiresAt <= now) Terminate(route, messages, now, "skipped", "skipped_expired");
         else if (!await AuthorizedAsync(route.AccessKeyId, decision.WorkspaceId, cancellationToken))
             Terminate(route, messages, now, "skipped", "skipped_unauthorized");
         else if (!options.CurrentValue.Enabled)
         {
+            paused = true;
             route.State = "pending"; route.NextAttemptAt = now.AddMinutes(2); ClearLease(route);
         }
         else
@@ -187,7 +190,7 @@ public sealed class SessionCaptureInboxRepository(ContextDepotDbContext db, ISes
                 case "resolved" when decision.WorkspaceId is Guid workspaceId:
                     await SessionAccessGuard.EnsureAsync(db, route.AccessKeyId, workspaceId, cancellationToken);
                     now = await NowAsync(cancellationToken);
-                    if (!ValidLease(route, lease, now) || !options.CurrentValue.Enabled) return false;
+                    if (!ValidLease(route, lease, now) || !options.CurrentValue.Enabled) return RouteCompletion.LeaseLost;
                     if (decision.Plan is { } plan)
                     {
                         if (route.PersistenceAttemptCount >= options.CurrentValue.PersistenceMaxAttempts)
@@ -220,10 +223,27 @@ public sealed class SessionCaptureInboxRepository(ContextDepotDbContext db, ISes
         await db.SaveChangesAsync(cancellationToken);
         now = await NowAsync(cancellationToken);
         if (route.State == "resolved" && (!options.CurrentValue.Enabled || route.ExpiresAt <= now || lease.LeaseUntil <= now))
-            return false;
+            return RouteCompletion.LeaseLost;
         await transaction.CommitAsync(cancellationToken);
-        return true;
+        return CommittedOutcome(route, paused, decision.Decision == "budget_deferred");
     }
+
+    internal static RouteCompletion CommittedOutcome(SessionCaptureTurnRoute route, bool paused, bool deferred) =>
+        (route.State, route.ResultCode) switch
+        {
+            ("resolved", _) => RouteCompletion.Resolved,
+            ("pending", _) when paused => RouteCompletion.Paused,
+            ("pending", _) when deferred => RouteCompletion.BudgetDeferred,
+            ("pending", _) => RouteCompletion.TransientFailure,
+            ("skipped", "skipped_expired") => RouteCompletion.Expired,
+            (_, "skipped_unauthorized") => RouteCompletion.Unauthorized,
+            ("skipped", "skipped_sensitive") => RouteCompletion.Sensitive,
+            ("skipped", "skipped_no_new_memory") => RouteCompletion.NoMemory,
+            ("skipped", "workspace_no_match") => RouteCompletion.NoMatch,
+            ("skipped", "workspace_ambiguous") => RouteCompletion.Ambiguous,
+            ("failed", "retry_exhausted") => RouteCompletion.RetryExhausted,
+            _ => RouteCompletion.PermanentFailure
+        };
 
     public async Task<IReadOnlyList<RouteLocator>> FindPromotableAsync(int limit, CancellationToken cancellationToken) =>
         await db.SessionCaptureTurnRoutes.IgnoreQueryFilters().AsNoTracking().Where(r => r.State == "resolved" &&

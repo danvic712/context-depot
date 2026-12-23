@@ -9,6 +9,41 @@ namespace ContextDepot.Application.Tests.AgentSessions;
 
 public sealed class CaptureQualityTests
 {
+    [Theory]
+    [InlineData("ContextDepot 的界面统一使用中文。", "ContextDepot 的界面统一使用英文。")]
+    [InlineData("ContextDepot 的索引每天自动重建。", "ContextDepot 的索引每月自动重建。")]
+    public void Project_value_conflicts_override_even_a_cached_supported_verdict(string source, string claim)
+    {
+        var candidate = Candidate(0, source) with { Summary = claim };
+        var plan = Validator.Validate([new("fact", candidate.Key, Summary: claim, Quotes: [source])], source);
+        Assert.Equal("semantic_mismatch", Assert.Single(plan.Rejected!).Reason);
+        Assert.Equal("semantic_mismatch", Assert.Single(Decide([candidate])).Reason);
+        Assert.False(CaptureQualityPolicy.ContradictsEvidence(Candidate(0, source)));
+    }
+
+    [Fact]
+    public void Q06_Exclude_only_a_proven_unrelated_property()
+    {
+        const string key = "contextdepot.ui";
+        var item = Candidate(0, "ContextDepot 的界面统一使用中文。", key);
+        var old = Item("ContextDepot 的索引每天自动重建。", "contextdepot.index");
+        var other = Item("ContextDepot 的界面统一使用英文。", key);
+        var now = DateTimeOffset.UtcNow;
+        CaptureCandidateOutcome Compare(params ContextItem[] prior) =>
+            CaptureQualityPolicy.Compare(item, prior, false, false, false, now, independentAttributes: true);
+        Assert.Equal("uncertain_relation", CaptureQualityPolicy.Compare(item, [old], false, false, false, now).Reason);
+        Assert.Equal("created", Compare(old).Outcome);
+        Assert.Equal("conflict", Compare(old, other).Reason);
+        Assert.Equal("conflict", Compare(other, old).Reason);
+        Assert.Equal("uncertain_relation", Compare(Item(old.Content, key)).Reason);
+        Assert.Equal("skipped", Compare(Item(old.Content + other.Content)).Outcome);
+        Assert.Equal("reused", Compare(old, Item(item.Summary, key)).Outcome);
+        Assert.Equal("recall_incomplete", CaptureQualityPolicy.Compare(item, [old], true, false, false, now,
+            independentAttributes: true).Reason);
+        Assert.Equal("skipped", CaptureQualityPolicy.Compare(item, [old], false, true, false, now,
+            independentAttributes: true).Outcome);
+    }
+
     [Fact]
     public void Unit_reuse_requires_full_evidence_and_complete_recall()
     {

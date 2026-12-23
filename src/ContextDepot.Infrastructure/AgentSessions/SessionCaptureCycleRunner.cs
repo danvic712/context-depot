@@ -74,26 +74,35 @@ public sealed class SessionCaptureCycleRunner(IServiceScopeFactory scopes,
     private async Task<bool> ExtractAsync(CancellationToken cancellationToken)
     {
         await using var queueScope = InternalScope();
+        var metrics = queueScope.ServiceProvider.GetService<ICaptureMetrics>();
         var queue = queueScope.ServiceProvider.GetRequiredService<ISessionCaptureRepository>();
         var turn = await queue.ClaimAsync(cancellationToken);
         if (turn is null) return false;
+        var startedAt = System.Diagnostics.Stopwatch.GetTimestamp();
+        async Task FinishAsync(CaptureProcessingResult result)
+        {
+            var persisted = result.Committed ? result.Disposition :
+                await queue.FinishAsync(turn, result, cancellationToken);
+            metrics?.Observe("processing", persisted?.ToString() ?? "lease_lost", startedAt);
+        }
+
         try
         {
             await using var processingScope = scopes.CreateAsyncScope();
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             timeout.CancelAfter(TimeSpan.FromSeconds(options.CurrentValue.ExtractionTimeoutSeconds));
             var result = await processingScope.ServiceProvider.GetRequiredService<MemoryCaptureProcessor>().ProcessAsync(turn, timeout.Token);
-            await queue.FinishAsync(turn, result, cancellationToken);
+            await FinishAsync(result);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
         catch (ContextDepotApplicationException exception) when (exception.ErrorCode is ApplicationErrorCodes.WorkspaceUnavailable or ApplicationErrorCodes.SessionUnavailable or ApplicationErrorCodes.SessionCaptureLeaseLost)
         {
-            await queue.FinishAsync(turn, new(SessionCaptureDisposition.Completed, "skipped_unauthorized"), cancellationToken);
+            await FinishAsync(new(SessionCaptureDisposition.Completed, "skipped_unauthorized"));
         }
         catch (Exception exception)
         {
             var disposition = ShouldRetry(exception) ? SessionCaptureDisposition.Retry : SessionCaptureDisposition.Failed;
-            logger.LogWarning("Session capture processing failed for receipt {ReceiptId}; disposition={Disposition}.", turn.UserEventId, disposition);
+            logger.LogWarning("Session capture processing failed with disposition {Disposition}.", disposition);
             var code = exception switch
             {
                 InvalidOperationException { Message: InfrastructureErrorCodes.SessionMemoryChatUnavailable } => "chat_unavailable",
@@ -103,7 +112,7 @@ public sealed class SessionCaptureCycleRunner(IServiceScopeFactory scopes,
                 ContextDepotApplicationException { ErrorCode: ApplicationErrorCodes.ContextCreateOnlyCapacity } => "capacity_deferred",
                 _ => "extraction_failed"
             };
-            await queue.FinishAsync(turn, new(disposition, disposition == SessionCaptureDisposition.Retry ? null : code, code), cancellationToken);
+            await FinishAsync(new(disposition, disposition == SessionCaptureDisposition.Retry ? null : code, code));
         }
         return true;
     }
@@ -117,8 +126,10 @@ public sealed class SessionCaptureCycleRunner(IServiceScopeFactory scopes,
         {
             await using var workScope = InternalScope();
             var inbox = workScope.ServiceProvider.GetRequiredService<ISessionCaptureInboxRepository>();
+            var metrics = workScope.ServiceProvider.GetService<ICaptureMetrics>();
             var lease = await inbox.TryClaimRouteAsync(locator, cancellationToken);
             if (lease is null) continue;
+            var startedAt = System.Diagnostics.Stopwatch.GetTimestamp();
             RouteDecision decision;
             try
             {
@@ -141,7 +152,12 @@ public sealed class SessionCaptureCycleRunner(IServiceScopeFactory scopes,
                 {
                     var preparation = workScope.ServiceProvider.GetRequiredService<SessionWorkspacePreparation>();
                     var started = await preparation.BeginAsync(lease, decision, cancellationToken);
-                    if (started is null) return true;
+                    if (started is null)
+                    {
+                        metrics?.Observe("routing", "lease_lost", startedAt);
+                        return true;
+                    }
+                    if (resumed is null) metrics?.Observe("routing", "prepare");
                     lease = started;
                     decision = await preparation.PrepareAsync(lease, decision, cancellationToken);
                 }
@@ -154,11 +170,12 @@ public sealed class SessionCaptureCycleRunner(IServiceScopeFactory scopes,
                     ContextDepotApplicationException { ErrorCode: ApplicationErrorCodes.WorkspaceConcurrencyConflict };
                 decision = new(transient ? "transient_failure" : "permanent_failure", ResultCode:
                     exception is System.Text.Json.JsonException ? "invalid_routing_response" : "routing_unavailable");
-                logger.LogWarning("Session routing failed for turn receipt {ReceiptId}; transient={Transient}.", locator.RouteId, transient);
+                logger.LogWarning("Session routing failed with transient={Transient}.", transient);
             }
-            if (decision.Decision == "committed") return true;
-            await inbox.CompleteRouteAsync(lease, decision, cancellationToken);
-            if (decision.Decision == "resolved") await inbox.PromoteAsync(locator, cancellationToken);
+            var outcome = decision.Decision == "committed" ? RouteCompletion.Committed :
+                await inbox.CompleteRouteAsync(lease, decision, cancellationToken);
+            metrics?.Observe("routing", System.Text.Json.JsonNamingPolicy.SnakeCaseLower.ConvertName(outcome.ToString()), startedAt);
+            if (outcome == RouteCompletion.Resolved) await inbox.PromoteAsync(locator, cancellationToken);
             return true;
         }
         return false;

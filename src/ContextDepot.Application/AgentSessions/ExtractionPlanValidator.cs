@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.RegularExpressions;
 using ContextDepot.Application.AgentSessions.Contracts;
+using ContextDepot.Application.AgentSessions.Enums;
 using ContextDepot.Application.AgentSessions.Dtos;
 using ContextDepot.Application.Contexts.Contracts;
 using ContextDepot.Application.Contexts.Dtos;
@@ -11,7 +12,7 @@ using ContextDepot.Domain.Contexts.Enums;
 
 namespace ContextDepot.Application.AgentSessions;
 
-public sealed partial class ExtractionPlanValidator(ISecretDetector secrets)
+public sealed partial class ExtractionPlanValidator(ISecretDetector secrets, SessionCaptureOptions? options = null)
 {
     private static readonly EmbeddedLocaleCatalog Catalog = new(typeof(ExtractionPlanValidator).Assembly);
     private static readonly Regex PersonalDataVocabulary = Vocabulary("SessionMemoryPersonalDataPattern");
@@ -19,6 +20,41 @@ public sealed partial class ExtractionPlanValidator(ISecretDetector secrets)
     private static readonly Regex DecisionVocabulary = Vocabulary("SessionMemoryDecisionPattern");
     private static readonly Regex UnconfirmedDecisionVocabulary = Vocabulary("SessionMemoryUnconfirmedDecisionPattern");
 
+    private readonly SessionCaptureOptions rules = options ?? new();
+    private bool Expanded => rules.EnableShortSummaries || rules.EnableDecisionReview ||
+        rules.EnableQuoteRecovery || rules.EnableEvidenceIds;
+
+    /// <summary>Keep the v1/v2 wire invariant intact when reading existing plans.</summary>
+    public static bool ValidSummary(string? summary, string key, bool allowShort) =>
+        summary is { Length: > 0 and <= 2000 } && (allowShort
+            ? summary.Any(char.IsLetterOrDigit) && !summary.Trim().Equals(key, StringComparison.OrdinalIgnoreCase)
+            : summary.Length >= 8);
+
+    /// <summary>Recheck canonical fragments without reinterpreting a saved plan using live feature flags.</summary>
+    public bool MatchesSource(ValidatedExtractionPlan plan, string user)
+    {
+        var expanded = plan.Version == ValidatedExtractionPlan.EvidenceVersion;
+        var shortText = expanded && (plan.ReviewHints?.HasFlag(CaptureReviewHints.ShortSummaries) ?? true);
+        var decisions = expanded && (plan.ReviewHints?.HasFlag(CaptureReviewHints.Decisions) ?? true);
+        ExtractionPlanValidator Recheck(bool canonical) => new(secrets, new()
+        {
+            EnableShortSummaries = shortText, EnableDecisionReview = decisions, EnableEvidenceIds = canonical
+        });
+        var check = Recheck(false);
+        var canonical = expanded ? Recheck(true) : null;
+        foreach (var item in plan.Candidates)
+        {
+            var input = new MemoryCandidate(item.Kind, item.Key, Summary: item.Summary,
+                Quotes: item.Evidence.Select(e => e.Text).ToArray());
+            bool Matches(ExtractionPlanValidator validator) =>
+                validator.Validate([input], user).Candidates is [var result] &&
+                result.Evidence.SequenceEqual(item.Evidence);
+            if (!Matches(check) && (canonical == null || !Matches(canonical))) return false;
+        }
+        return true;
+    }
+
+    /// <summary>Validate each candidate independently, preserving source slot numbers.</summary>
     public ValidatedExtractionPlan Validate(IReadOnlyList<MemoryCandidate> candidates, string user)
     {
         var accepted = new List<ValidatedMemoryCandidate>();
@@ -32,7 +68,11 @@ public sealed partial class ExtractionPlanValidator(ISecretDetector secrets)
                 rejected.Add(new(i, "rejected", CaptureReason.SemanticMismatch));
             else accepted.Add(item with { Index = i });
         }
-        return new(ValidatedExtractionPlan.CurrentVersion, accepted, rejected);
+        if (!Expanded) return new(ValidatedExtractionPlan.CurrentVersion, accepted, rejected);
+        var hints = CaptureReviewHints.None;
+        if (rules.EnableShortSummaries) hints |= CaptureReviewHints.ShortSummaries;
+        if (rules.EnableDecisionReview) hints |= CaptureReviewHints.Decisions;
+        return new(ValidatedExtractionPlan.EvidenceVersion, accepted, rejected) { ReviewHints = hints };
     }
 
     private ValidatedMemoryCandidate? ValidateStatement(MemoryCandidate candidate, string user)
@@ -43,16 +83,27 @@ public sealed partial class ExtractionPlanValidator(ISecretDetector secrets)
             candidate.Key is not { Length: > 0 and <= 200 } || !KeyPattern().IsMatch(candidate.Key)) return null;
         if (candidate.Summary is null && (candidate.Confidence is < 0.9m or > 1m || candidate.Content != candidate.Evidence)) return null;
         var summary = candidate.Summary ?? candidate.Content;
-        if (summary is not { Length: >= 8 and <= 2000 }) return null;
+        if (!ValidSummary(summary, candidate.Key, rules.EnableShortSummaries)) return null;
+        if (Expanded && !rules.EnableShortSummaries &&
+            !ValidSummary(summary, candidate.Key, true)) return null;
         var quotes = candidate.Quotes ?? new[] { candidate.Evidence };
         if (quotes.Count is < 1 or > 3) return null;
         var fragments = new List<EvidenceFragment>();
+        var source = rules.EnableQuoteRecovery || rules.EnableEvidenceIds ? CaptureSentences.Split(user) : null;
         var invalid = false;
         foreach (var quote in quotes.Distinct(StringComparer.Ordinal))
         {
+            if (source != null)
+            {
+                var resolved = CaptureSentences.Resolve(source, quote, rules.EnableQuoteRecovery);
+                if (resolved == null || kind == ContextKind.Decision && UnconfirmedDecisionVocabulary.IsMatch(resolved.Text))
+                    return null;
+                fragments.Add(resolved);
+                continue;
+            }
             if (string.IsNullOrEmpty(quote) || quote.Length > 2000 || !IsCompleteStatement(user, quote)) { invalid = true; break; }
             var start = user.IndexOf(quote, StringComparison.Ordinal);
-            if (user.IndexOf(quote, start + 1, StringComparison.Ordinal) >= 0 || HasRepeatedStatement(user, quote) ||
+            if (user.IndexOf(quote, start + 1, StringComparison.Ordinal) >= 0 || CaptureSentences.HasRepeatedStatement(user, quote) ||
                 (kind == ContextKind.Decision && UnconfirmedDecisionVocabulary.IsMatch(quote)))
             { invalid = true; break; }
             fragments.Add(new(start, quote.Length, quote));
@@ -60,25 +111,11 @@ public sealed partial class ExtractionPlanValidator(ISecretDetector secrets)
         fragments.Sort((a, b) => a.Start.CompareTo(b.Start));
         if (invalid || fragments.Count == 0 || fragments.Sum(x => x.Length) > 2000 ||
             fragments.Zip(fragments.Skip(1)).Any(x => x.First.Start + x.First.Length > x.Second.Start)) return null;
-        if (kind == ContextKind.Decision && !fragments.Any(x => DecisionVocabulary.IsMatch(x.Text))) return null;
+        if (Expanded && kind == ContextKind.Decision &&
+            fragments.Any(x => CaptureSentences.ContainsQuestion(x.Text))) return null;
+        if (!rules.EnableDecisionReview && kind == ContextKind.Decision && !fragments.Any(x => DecisionVocabulary.IsMatch(x.Text))) return null;
         return new(0, kind.ToString().ToLowerInvariant(), candidate.Key, summary, fragments.ToArray());
     }
-
-    private static bool HasRepeatedStatement(string user, string quote)
-    {
-        // A larger quote must not conceal ambiguous repeated sentences. Preserve decimal and version dots.
-        foreach (var part in SentenceBoundary().Split(quote))
-        {
-            var sentence = part.Trim();
-            if (sentence.Length < 8 || sentence.Length == quote.Length) continue;
-            var offset = user.IndexOf(sentence, StringComparison.Ordinal);
-            if (offset >= 0 && user.IndexOf(sentence, offset + 1, StringComparison.Ordinal) >= 0) return true;
-        }
-        return false;
-    }
-
-    [GeneratedRegex(@"(?<=[。！？!?；;\r\n])|(?<=\.)(?=\s|$)", RegexOptions.CultureInvariant)]
-    private static partial Regex SentenceBoundary();
 
     /// <summary>Check the full provider input before reserving a call, including resumed work.</summary>
     public bool CanSend(string? value) => value is null ||
@@ -114,6 +151,8 @@ public sealed partial class ExtractionPlanValidator(ISecretDetector secrets)
         // A period inside an identifier, decimal or version is not a sentence boundary.
         bool InternalDot(int pos) => pos > 0 && pos + 1 < user.Length && user[pos] == '.' &&
             char.IsLetterOrDigit(user[pos - 1]) && char.IsLetterOrDigit(user[pos + 1]);
+        if (end < user.Length && CaptureSentences.IsTerminal(evidence[^1]) && CaptureSentences.IsTerminal(user[end]))
+            return false;
         return !InternalDot(offset - 1) && !InternalDot(end - 1) &&
             (offset == 0 || boundaries.Contains(user[offset - 1])) &&
             (end == user.Length || boundaries.Contains(evidence[^1]));

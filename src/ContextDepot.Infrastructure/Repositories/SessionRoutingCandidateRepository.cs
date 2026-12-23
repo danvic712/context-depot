@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using ContextDepot.Infrastructure.AgentSessions;
 using ContextDepot.Application.AgentSessions;
 using ContextDepot.Application.AgentSessions.Contracts;
 using ContextDepot.Application.AgentSessions.Dtos;
@@ -15,7 +16,7 @@ namespace ContextDepot.Infrastructure.Repositories;
 public sealed class SessionRoutingCandidateRepository(ScopedInferenceRuntimeSnapshot runtime,
     EmbeddingGeneratorService embeddings, ISemanticRetrievalRepository semantic,
     ISessionCaptureInboxRepository inbox, ISessionCaptureCallBudget budget,
-    ISessionContentProtector protector, TimeProvider time) : ISessionRoutingCandidateRepository
+    ISessionContentProtector protector, TimeProvider time, ICaptureMetrics? metrics = null) : ISessionRoutingCandidateRepository
 {
     public async Task<RoutingCandidateSet> GetCandidatesAsync(RouteLease lease, AuthorizedWorkspaceSnapshot scope,
         CancellationToken cancellationToken)
@@ -46,7 +47,8 @@ public sealed class SessionRoutingCandidateRepository(ScopedInferenceRuntimeSnap
             var reservation = await budget.TryReserveAsync(new(scope.KeyId, "route", lease.Locator.RouteId,
                 lease.LeaseToken), ProviderCallKind.RoutingEmbedding, cancellationToken);
             if (reservation.Status != "granted") return new([], Outcome: SessionCapturePolicy.ReservationDecision(reservation));
-            var generated = await embeddings.GenerateAsync([lease.UserContent], cancellationToken);
+            var generated = await CaptureCall.RunAsync(metrics, ProviderCallKind.RoutingEmbedding,
+                () => embeddings.GenerateAsync([lease.UserContent], cancellationToken));
             vector = generated.Single().ToArray();
             if (vector.Length != profile.Dimensions || vector.Any(v => !float.IsFinite(v)))
                 return new([], Outcome: new("transient_failure", ResultCode: "embedding_unavailable"));

@@ -12,7 +12,8 @@ using Microsoft.Extensions.AI;
 namespace ContextDepot.Infrastructure.AgentSessions;
 
 public sealed class AgentFrameworkWorkspaceRouter(IServiceProvider services,
-    ISessionRoutingCandidateRepository candidates, ISessionCaptureCallBudget budget, ISecretDetector secrets) : ISessionWorkspaceRouter
+    ISessionRoutingCandidateRepository candidates, ISessionCaptureCallBudget budget, ISecretDetector secrets,
+    ICaptureMetrics? metrics = null) : ISessionWorkspaceRouter
 {
     public async Task<RouteDecision> RouteAsync(RouteLease lease, AuthorizedWorkspaceSnapshot scope, CancellationToken cancellationToken)
     {
@@ -84,12 +85,12 @@ public sealed class AgentFrameworkWorkspaceRouter(IServiceProvider services,
                 path = Prefix(parent.Path, 500),
                 description = Prefix(parent.Description ?? "", 1000)
             });
-            var response = await agent.RunAsync(JsonSerializer.Serialize(new { user = lease.UserContent, candidates = metadata, parents = parentMetadata }),
+            var response = await CaptureCall.RunAsync(metrics, ProviderCallKind.RoutingChat, () => agent.RunAsync(JsonSerializer.Serialize(new { user = lease.UserContent, candidates = metadata, parents = parentMetadata }),
                 options: new ChatClientAgentRunOptions
                 {
                     ChatOptions = new ChatOptions
                     { MaxOutputTokens = 512, ResponseFormat = ChatResponseFormat.Json }
-                }, cancellationToken: timeout.Token);
+                }, cancellationToken: timeout.Token));
             return ParseResponse(response.Text, lease.UserContent, set, scope, parents);
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)

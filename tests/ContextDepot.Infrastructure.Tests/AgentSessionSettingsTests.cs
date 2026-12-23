@@ -51,7 +51,7 @@ public sealed class AgentSessionSettingsTests
             CaptureOutcomeGroup.GroupVisible(events.AsQueryable(), new[] { key }.AsQueryable(),
                 grants.AsQueryable(), signatures.AsQueryable(), new(), now));
 
-        Add("created,reused,conflict", "saved", 1);
+        Add("created,reused,conflict", "saved", 1).ExtractorVersion = ValidatedExtractionPlan.EvidenceVersion;
         Add("invalid_evidence", "skipped_no_new_memory");
         Add("", "skipped_no_new_memory").ExtractionReason = "no_durable_knowledge";
         Add("created", "saved").ExtractorVersion = ValidatedExtractionPlan.LegacyVersion;

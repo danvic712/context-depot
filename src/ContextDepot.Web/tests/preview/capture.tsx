@@ -1,6 +1,5 @@
 import { createRoot } from "react-dom/client";
-import { CaptureOutcomes } from "../../src/features/settings/CaptureOutcomes";
-import { CaptureProcessing } from "../../src/features/settings/CaptureProcessing";
+import { CaptureOverview } from "../../src/features/settings/CaptureOverview";
 import { httpClient } from "../../src/lib/http-client";
 import { initializeI18n } from "../../src/lib/i18n";
 import samples from "../fixtures/capture-statistics.json";
@@ -18,9 +17,4 @@ httpClient.defaults.adapter = async (config) => {
 };
 
 await initializeI18n("zh");
-createRoot(document.getElementById("preview")!).render(
-  <>
-    <CaptureProcessing />
-    <CaptureOutcomes />
-  </>,
-);
+createRoot(document.getElementById("preview")!).render(<CaptureOverview />);

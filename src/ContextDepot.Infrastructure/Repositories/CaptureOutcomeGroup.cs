@@ -55,7 +55,8 @@ internal sealed record CaptureOutcomeGroup(string State, string Slots, long Coun
                       select new
                       {
                           State = u.Status == "failed" || pair.Assistant.Status == "failed" ? "failed" :
-                              u.ExtractorVersion != ValidatedExtractionPlan.CurrentVersion ? "other" :
+                              u.ExtractorVersion != ValidatedExtractionPlan.CurrentVersion &&
+                              u.ExtractorVersion != ValidatedExtractionPlan.EvidenceVersion ? "other" :
                               u.ResultCode == "skipped_no_new_memory" && u.ExtractionReason == "no_durable_knowledge" ? "empty" :
                               u.ExtractionReason != null ? "other" :
                               u.ResultCode == "saved" ? "saved" : u.ResultCode == "skipped_no_new_memory" ? "none" : "other",

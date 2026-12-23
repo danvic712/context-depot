@@ -20,7 +20,7 @@ namespace ContextDepot.Infrastructure.AgentSessions;
 public sealed class CaptureBatch(ContextDepotDbContext db, SessionCapturePlanRepository plans,
     CaptureVerification verification, ISessionCaptureCallBudget budget, ScopedInferenceRuntimeSnapshot runtime, InferenceRuntimeSnapshotAccessor latest,
     EmbeddingGeneratorService embeddings, CaptureRecall recall, ICaptureEvidenceProtector evidenceProtector,
-    IOptionsMonitor<SessionCaptureOptions> options, ReviewCapture reviews) : ICaptureBatch
+    IOptionsMonitor<SessionCaptureOptions> options, ReviewCapture reviews, ICaptureMetrics? metrics = null) : ICaptureBatch
 {
     /// <inheritdoc />
     public async Task<CaptureProcessingResult> ExecuteAsync(CapturedTurn turn,
@@ -31,7 +31,7 @@ public sealed class CaptureBatch(ContextDepotDbContext db, SessionCapturePlanRep
         var message = await db.SessionCaptureEvents.AsNoTracking().SingleAsync(x => x.Id == turn.UserEventId, ct);
         var hash = CapturePlanCodec.Hash(CapturePlanCodec.Serialize(plan));
         var lease = new CaptureWorkLease(turn.AccessKeyId, "extraction", turn.UserEventId, turn.LeaseToken!.Value, PlanHash: hash);
-        var progress = verification.Read(message.EncryptedProgress);
+        var progress = verification.Read(message.EncryptedProgress, plan);
         if (hash != message.ExtractionPlanHash || progress.PlanHash is not null && progress.PlanHash != hash)
             throw new InvalidOperationException(InfrastructureErrorCodes.SessionMemoryContentUnavailable);
         progress.PlanHash = hash;
@@ -43,7 +43,9 @@ public sealed class CaptureBatch(ContextDepotDbContext db, SessionCapturePlanRep
         var empty = !await active.AnyAsync(ct);
         var candidates = plan.Candidates.Where(x => items.ContainsKey(x.Index)).ToArray();
         var profile = runtime.Value.Embedding;
-        var recover = options.CurrentValue.EnableVectorGapRecovery;
+        var settings = options.CurrentValue;
+        var recover = settings.EnableVectorGapRecovery;
+        var independent = settings.EnableIndependentAttributes;
         var coverage = !empty && candidates.Length != 0 && profile is not null
             ? await recall.CoverageAsync(workspace, profile.ProfileFingerprint, now, recover, ct) : null;
         var covered = coverage?.Usable == true;
@@ -56,7 +58,8 @@ public sealed class CaptureBatch(ContextDepotDbContext db, SessionCapturePlanRep
             if (reservation.Status != "granted") return CaptureTurnWorkflow.Denied(reservation);
             try
             {
-                var vectors = await embeddings.GenerateAsync(candidates.Select(x => x.Summary).ToArray(), ct);
+                var vectors = await CaptureCall.RunAsync(metrics, ProviderCallKind.CandidateEmbedding,
+                    () => embeddings.GenerateAsync(candidates.Select(x => x.Summary).ToArray(), ct));
                 progress.Vectors = vectors.Select(v => v.ToArray()).ToArray();
                 progress.Profile = profile!.ProfileFingerprint;
                 progress.VectorSlots = slots;
@@ -82,12 +85,13 @@ public sealed class CaptureBatch(ContextDepotDbContext db, SessionCapturePlanRep
         return await CaptureTurnWorkflow.RunAsync(turn, items, progress.Verdicts, covered,
             message.VerificationAttemptCount + 1 >= options.CurrentValue.MaxAttempts,
             (candidate, useVectors) => recall.CompareAsync(workspace, candidate,
-                useVectors ? progress.Vectors![Array.IndexOf(slots, candidate.Index)] : null, empty, now, ct, reviews.Enabled, coverage),
+                useVectors ? progress.Vectors![Array.IndexOf(slots, candidate.Index)] : null,
+                empty, now, ct, reviews.Enabled, coverage, independent),
             async pending =>
             {
                 await verification.SaveAsync(lease, progress, ct);
-                return await verification.VerifyAsync(lease, progress, pending, turn.UserContent, ct);
-            }, CommitAsync, empty);
+                return await verification.VerifyAsync(lease, progress, pending, turn.UserContent, plan, ct);
+            }, CommitAsync, empty, independent);
 
         async Task<CaptureProcessingResult> CommitAsync(CaptureCandidateOutcome[] outcomes)
         {
@@ -109,7 +113,7 @@ public sealed class CaptureBatch(ContextDepotDbContext db, SessionCapturePlanRep
             return await CommitIfCurrentAsync(coverage, recover, options.CurrentValue.EnableVectorGapRecovery,
                 profile?.ProfileFingerprint, latest.Current.Embedding?.ProfileFingerprint,
                 () => recall.CoverageAsync(workspace, profile!.ProfileFingerprint, current, recover, ct),
-                async () => locked == revision &&
+                async () => locked == revision && independent == options.CurrentValue.EnableIndependentAttributes &&
                     latest.Current.Chat?.ModelName == runtime.Value.Chat?.ModelName &&
                     latest.Current.Chat?.Endpoint == runtime.Value.Chat?.Endpoint &&
                     !await active.AnyAsync(x => x.ValidFrom > now && x.ValidFrom <= current ||
@@ -128,7 +132,8 @@ public sealed class CaptureBatch(ContextDepotDbContext db, SessionCapturePlanRep
                 if (!options.CurrentValue.Enabled || finished >= turn.LeaseUntil || finished >= turn.EffectiveExpiresAt)
                     return new(SessionCaptureDisposition.Retry, null, "lease_lost");
                 await tx.CommitAsync(ct);
-                return new(SessionCaptureDisposition.Completed, result);
+                metrics?.Committed(outcomes);
+                return new(SessionCaptureDisposition.Completed, result) { Committed = true };
             }
         }
     }

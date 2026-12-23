@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using ContextDepot.Application.AgentSessions.Contracts;
 using ContextDepot.Application.AgentSessions.Enums;
 using ContextDepot.Application.Retrieval;
 using ContextDepot.Application.AgentSessions.Dtos;
@@ -49,7 +50,8 @@ public static partial class CaptureQualityPolicy
             var template = QuantityTemplate(claim);
             var matches = clauses.Where(c => constraint != null
                 ? CaptureConstraint.Statement(c) is { } source && source.SameTarget(constraint)
-                : QuantityTemplate(c) == template || property != null && AttributeOf(c) == property &&
+                : ProjectRelation(claim, c, false) == CaptureRelation.Conflict ||
+                    QuantityTemplate(c) == template || property != null && AttributeOf(c) == property &&
                     EnvironmentOf(c) == scope && !DifferentTargets(claim, c)).ToArray();
             if (matches is [var match] && ContradictsStatement(match, claim)) return true;
         }
@@ -66,7 +68,8 @@ public static partial class CaptureQualityPolicy
         if (CaptureConstraint.Statement(source) is { } original && CaptureConstraint.Statement(claim) is { } summary)
             return !original.Supports(summary);
 
-        if (DifferentTargets(claim, source)) return true;
+        if (ProjectRelation(claim, source, false) == CaptureRelation.Conflict || DifferentTargets(claim, source))
+            return true;
         var values = Values(source);
         var asserted = Values(claim);
         if (values.Length == 2 && ReversesChange(source, claim, values, asserted)) return true;
@@ -96,6 +99,7 @@ public static partial class CaptureQualityPolicy
     /// <summary>Do not offer an unrelated service or scope as the original target of a correction.</summary>
     internal static bool DifferentTargets(string summary, string history)
     {
+        if (ProjectRelation(summary, history, true) == CaptureRelation.Occupied) return true;
         if (CaptureConstraint.Statement(summary) is { } current && CaptureConstraint.Statement(history) is { } previous)
             return !current.SameTarget(previous);
         if (EnvironmentOf(summary) is { } scope && EnvironmentOf(history) is { } oldScope && scope != oldScope)
@@ -105,6 +109,25 @@ public static partial class CaptureQualityPolicy
         var subject = ServiceName().Match(summary);
         var other = ServiceName().Match(history);
         return subject.Success && other.Success && subject.Groups[1].Value != other.Groups[1].Value;
+    }
+
+    // Parse entire single-property statements only. A compound statement remains a potential blocker.
+    [GeneratedRegex(@"\A([A-Za-z][A-Za-z0-9_-]*)\s*的?\s*(?:界面(?:语言为|统一使用|统一用)(中文|英文)|索引(每天|每周|每月)自动重建)[。.]?\z")]
+    private static partial Regex ProjectRule();
+
+    private static bool Grounded(ValidatedMemoryCandidate item) =>
+        item.Evidence is [var evidence] && evidence.Text.TrimEnd('。', '.') == item.Summary.TrimEnd('。', '.') &&
+        ProjectRule().IsMatch(evidence.Text);
+
+    private static CaptureRelation? ProjectRelation(string summary, string history, bool occupied)
+    {
+        var a = ProjectRule().Match(summary);
+        var b = ProjectRule().Match(history);
+        if (!a.Success || !b.Success || a.Groups[1].Value != b.Groups[1].Value) return null;
+        if (a.Groups[2].Success != b.Groups[2].Success)
+            return occupied ? CaptureRelation.Occupied : CaptureRelation.Independent;
+        return a.Groups[2].Value != b.Groups[2].Value || a.Groups[3].Value != b.Groups[3].Value
+            ? CaptureRelation.Conflict : null;
     }
 
     // Use explicit service labels only to rule out unsafe targets, never to authorize a write.
@@ -156,8 +179,10 @@ public static partial class CaptureQualityPolicy
 
     // Compare new statements only with their supporting evidence. Stored text has already passed capture.
     private static CaptureRelation Relation(ValidatedMemoryCandidate a, string key, string text, bool sameKind,
-        ValidatedMemoryCandidate? peer = null)
+        ValidatedMemoryCandidate? peer = null, bool independentAttributes = false)
     {
+        if (independentAttributes && Grounded(a) && (peer is null || Grounded(peer)) &&
+            ProjectRelation(a.Summary, text, a.Key == key) is { } relation) return relation;
         if (Normalize(a.Summary) == Normalize(text)) return sameKind ? CaptureRelation.Equal : CaptureRelation.Uncertain;
         bool occupied = a.Key == key;
         if (peer != null && DistinctSubjects(a, peer)) return occupied ? CaptureRelation.Occupied : CaptureRelation.Independent;
@@ -209,7 +234,7 @@ public static partial class CaptureQualityPolicy
     /// <summary>Evaluate every pair before choosing a representative. At most three slots participate.</summary>
     public static CaptureCandidateOutcome[] Decide(ValidatedExtractionPlan plan,
         IReadOnlyDictionary<int, PreparedCaptureContext> prepared, IReadOnlyDictionary<int, CaptureCandidateOutcome> proposed,
-        IReadOnlyDictionary<int, string> verdicts, bool allowConversion = true)
+        IReadOnlyDictionary<int, string> verdicts, bool allowConversion = true, bool independentAttributes = false)
     {
         var outcomes = (plan.Rejected ?? []).ToDictionary(x => x.Index, x => new CaptureCandidateOutcome(x.Index, "rejected", Reason: x.Reason));
         var ready = new List<ValidatedMemoryCandidate>();
@@ -235,7 +260,7 @@ public static partial class CaptureQualityPolicy
         foreach (var a in ready)
             foreach (var b in ready.Where(b => b.Index > a.Index))
             {
-                var relation = Relation(a, b.Key, b.Summary, a.Kind == b.Kind, b);
+                var relation = Relation(a, b.Key, b.Summary, a.Kind == b.Kind, b, independentAttributes);
                 if (relation == CaptureRelation.Independent) continue;
                 if (relation is CaptureRelation.Equal or CaptureRelation.Converted)
                 {
@@ -281,19 +306,31 @@ public static partial class CaptureQualityPolicy
 
     /// <summary>Collect only the historical rows responsible for this decision, without replaying recall.</summary>
     public static CaptureCandidateOutcome Compare(ValidatedMemoryCandidate item, IReadOnlyList<ContextItem> matches,
-        bool truncated, bool degraded, bool empty, DateTimeOffset now, List<ContextItem>? blockers = null)
+        bool truncated, bool degraded, bool empty, DateTimeOffset now, List<ContextItem>? blockers = null,
+        bool independentAttributes = false, ICaptureMetrics? metrics = null)
     {
         CaptureCandidateOutcome Skip(string reason) => new(item.Index, "skipped", Reason: reason);
-        if (truncated) return Skip(CaptureReason.RecallIncomplete);
+        // Count each signal at most once per candidate, including overlapping conditions.
+        var independent = false;
+        var occupied = false;
         var relevant = new List<(ContextItem Row, CaptureRelation Relation)>();
         foreach (var row in matches)
         {
-            var relation = Relation(item, row.Key ?? "", row.Content, row.Kind.ToString().Equals(item.Kind, StringComparison.OrdinalIgnoreCase));
-            if (relation == CaptureRelation.Independent) continue;
+            var relation = Relation(item, row.Key ?? "", row.Content,
+                row.Kind.ToString().Equals(item.Kind, StringComparison.OrdinalIgnoreCase), independentAttributes: independentAttributes);
+            if (relation == CaptureRelation.Independent) { independent = true; continue; }
+            occupied |= relation == CaptureRelation.Occupied;
             if (row.ValidFrom > now || row.ValidUntil <= now || row.ExpiresAt <= now ||
                 degraded && (relation == CaptureRelation.Converted || relation == CaptureRelation.Equal && row.Key != item.Key))
                 relation = CaptureRelation.Uncertain;
             relevant.Add((row, relation));
+        }
+        if (independent) metrics?.Observe("recall", "independent");
+        if (occupied) metrics?.Observe("recall", "occupied");
+        if (truncated)
+        {
+            metrics?.Observe("recall", "truncated");
+            return Skip(CaptureReason.RecallIncomplete);
         }
         if (relevant.Count == 0) return degraded && !empty ? Skip(CaptureReason.UncertainRelation) : new(item.Index, "created");
         if (relevant is [(_, CaptureRelation.Occupied)]) return Skip(CaptureReason.UncertainRelation);

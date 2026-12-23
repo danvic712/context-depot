@@ -1,5 +1,4 @@
-import { CaptureOutcomes } from "./CaptureOutcomes";
-import { CaptureProcessing } from "./CaptureProcessing";
+import { CaptureOverview } from "./CaptureOverview";
 import { ChevronRightIcon } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Switch } from "@/components/ui/switch";
@@ -30,6 +29,7 @@ type Props =
       placeholder?: false;
       data: AgentSessionSettings | undefined;
       busy: boolean;
+      onSnapshotCheck: (consistent: boolean) => void;
       onChange: (field: SessionSettingSwitch, enabled: boolean) => void;
     };
 
@@ -104,10 +104,7 @@ export function SessionMemoryFields(props: Props) {
         !props.placeholder &&
         !props.busy &&
         (data.enabled ? (
-          <>
-            <CaptureProcessing />
-            <CaptureOutcomes />
-          </>
+          <CaptureOverview onSnapshotCheck={props.onSnapshotCheck} />
         ) : (
           <p>{t("memoryOff")}</p>
         ))}

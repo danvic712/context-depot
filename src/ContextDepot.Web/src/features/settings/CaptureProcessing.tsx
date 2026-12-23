@@ -1,11 +1,11 @@
-import { Fragment } from "react";
+import { Fragment, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { RequestFeedback } from "@/components/feedback/RequestFeedback";
 import { Skeleton } from "@/components/ui/skeleton";
-import { useSettingsResource } from "./use-settings-resource";
-import { getProcessing } from "./settings-api";
+import type { Resource } from "@/hooks/use-request-resource";
+import type { getProcessing } from "./settings-api";
 
 const states = [
   ["queued", "memoryQueued"],
@@ -14,10 +14,20 @@ const states = [
 ] as const;
 
 /** Keep operational counts independent from saved switches and review permissions. */
-export function CaptureProcessing() {
+export function CaptureProcessing({
+  emptyResults,
+  resource,
+}: {
+  resource: Resource<Awaited<ReturnType<typeof getProcessing>>> & {
+    refresh: () => void;
+  };
+  emptyResults?: boolean;
+}) {
+  const [expanded, setExpanded] = useState(false);
   const { t, i18n } = useTranslation();
-  const resource = useSettingsResource(getProcessing);
-  const data = resource.error ? undefined : resource.data;
+  const data = resource.error || resource.pending ? undefined : resource.data;
+  const waiting =
+    data?.enabled && data.queued + data.processing + data.deferred > 0;
   return (
     <section
       className="capture-processing"
@@ -73,7 +83,29 @@ export function CaptureProcessing() {
                 data.queued + data.processing + data.deferred === 0 &&
                 `${t("memoryEmpty")} `}
               {t("memoryReceipt")}
+              <Button
+                variant="link"
+                size="sm"
+                aria-controls="capture-help"
+                aria-expanded={expanded}
+                onClick={() => setExpanded(!expanded)}
+              >
+                {t("captureHelp")}
+              </Button>
             </p>
+            <section id="capture-help" hidden={!expanded}>
+              {data?.enabled &&
+                (waiting ? (
+                  <p>{t("captureHelpPending")}</p>
+                ) : emptyResults ? (
+                  <p>{t("captureHelpEmpty")}</p>
+                ) : null)}
+              <ol className="list-decimal ps-5">
+                <li>{t("captureHelpConnection")}</li>
+                <li>{t("captureHelpReceipt")}</li>
+                <li>{t("captureHelpRead")}</li>
+              </ol>
+            </section>
           </>
         )}
       </section>

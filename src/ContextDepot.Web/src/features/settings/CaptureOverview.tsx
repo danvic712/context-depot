@@ -5,7 +5,8 @@ import { Button } from "@/components/ui/button";
 import { RequestFeedback } from "@/components/feedback/RequestFeedback";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useSettingsResource } from "./use-settings-resource";
-import { getOutcomes } from "./settings-api";
+import { CaptureProcessing } from "./CaptureProcessing";
+import { getOutcomes, getProcessing } from "./settings-api";
 
 type Snapshot = Extract<
   Awaited<ReturnType<typeof getOutcomes>>,
@@ -129,68 +130,98 @@ function OutcomeCounts({ snapshot }: { snapshot: Snapshot }) {
   );
 }
 
-function OutcomeSnapshot() {
+type OverviewProps = { onSnapshotCheck?: (consistent: boolean) => void };
+
+function OutcomeSnapshot({ onSnapshotCheck }: OverviewProps) {
   const { t, i18n } = useTranslation();
   const { error, pending, data, refresh } = useSettingsResource(getOutcomes);
   const current = !pending && !error ? data : undefined;
+  const queue = useSettingsResource(getProcessing);
+  const processing = !queue.pending && !queue.error ? queue.data : undefined;
+  const disabled = processing?.enabled === false || current?.enabled === false;
+  useEffect(() => {
+    if (disabled) onSnapshotCheck?.(false);
+    else if (processing?.enabled && current?.enabled) onSnapshotCheck?.(true);
+  }, [disabled, processing, current, onSnapshotCheck]);
+  if (disabled)
+    return (
+      <section className="capture-processing" role="status">
+        {t("captureHelpMismatch")}
+        <Button
+          variant="ghost"
+          size="sm"
+          onClick={() => {
+            queue.refresh();
+            refresh();
+          }}
+        >
+          <RefreshCw />
+          {t("memoryRefresh")}
+        </Button>
+      </section>
+    );
   const forbidden = error?.kind === "forbidden";
   return (
-    <section
-      className="capture-processing capture-outcomes"
-      aria-labelledby="capture-outcomes-title"
-      aria-busy={pending}
-      aria-live="polite"
-    >
-      <header>
-        <h3 id="capture-outcomes-title">{t("captureOutcomeTitle")}</h3>
-        {current && (
-          <time dateTime={current.asOf}>
-            {new Date(current.asOf).toLocaleString(i18n.language)}
-          </time>
+    <>
+      <CaptureProcessing
+        resource={queue}
+        emptyResults={current?.enabled && current.turns.total === 0}
+      />
+      <section
+        className="capture-processing capture-outcomes"
+        aria-labelledby="capture-outcomes-title"
+        aria-busy={pending}
+        aria-live="polite"
+      >
+        <header>
+          <h3 id="capture-outcomes-title">{t("captureOutcomeTitle")}</h3>
+          {current && (
+            <time dateTime={current.asOf}>
+              {new Date(current.asOf).toLocaleString(i18n.language)}
+            </time>
+          )}
+          {!forbidden && (
+            <Button
+              variant="ghost"
+              size="sm"
+              aria-disabled={pending}
+              onClick={pending ? undefined : refresh}
+            >
+              <RefreshCw />
+              {t("memoryRefresh")}
+            </Button>
+          )}
+        </header>
+        {forbidden ? (
+          <p role="alert">{t("captureOutcomeForbidden")}</p>
+        ) : error ? (
+          <RequestFeedback
+            compact
+            title={t("captureOutcomeFailure")}
+            failure={error}
+            onRetry={refresh}
+            pending={pending}
+          />
+        ) : !current ? (
+          <Skeleton as="span" className="block h-12 w-full" />
+        ) : (
+          <>
+            <p>{t("captureOutcomeScope")}</p>
+            <OutcomeCounts snapshot={current} />
+          </>
         )}
-        {!forbidden && (
-          <Button
-            variant="ghost"
-            size="sm"
-            aria-disabled={pending}
-            onClick={pending ? undefined : refresh}
-          >
-            <RefreshCw />
-            {t("memoryRefresh")}
-          </Button>
-        )}
-      </header>
-      {forbidden ? (
-        <p role="alert">{t("captureOutcomeForbidden")}</p>
-      ) : error ? (
-        <RequestFeedback
-          compact
-          title={t("captureOutcomeFailure")}
-          failure={error}
-          onRetry={refresh}
-          pending={pending}
-        />
-      ) : !current ? (
-        <Skeleton as="span" className="block h-12 w-full" />
-      ) : !current.enabled ? (
-        <p>{t("memoryOff")}</p>
-      ) : (
-        <>
-          <p>{t("captureOutcomeScope")}</p>
-          <OutcomeCounts snapshot={current} />
-        </>
-      )}
-    </section>
+      </section>
+    </>
   );
 }
 
 /** Load with the enabled settings and discard the snapshot while the tab is hidden. */
-export function CaptureOutcomes() {
+export function CaptureOverview(props: OverviewProps) {
   const [visible, setVisible] = useState(() => !document.hidden);
   useEffect(() => {
     const update = () => setVisible(!document.hidden);
     document.addEventListener("visibilitychange", update);
     return () => document.removeEventListener("visibilitychange", update);
   }, []);
-  return visible ? <OutcomeSnapshot /> : null;
+  return visible ? <OutcomeSnapshot {...props} /> : null;
 }

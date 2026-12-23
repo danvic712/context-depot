@@ -3,6 +3,7 @@ using ContextDepot.Application.Contexts.Contracts;
 using ContextDepot.Domain.Contexts;
 using ContextDepot.Domain.Contexts.Enums;
 using ContextDepot.Infrastructure.Jobs;
+using ContextDepot.Infrastructure.Repositories;
 using ContextDepot.Application.AgentSessions;
 using ContextDepot.Application.AgentSessions.Contracts;
 using ContextDepot.Application.AgentSessions.Dtos;
@@ -19,6 +20,82 @@ namespace ContextDepot.Infrastructure.Tests;
 
 public sealed class SessionCaptureCycleRunnerTests(Xunit.Abstractions.ITestOutputHelper output)
 {
+    [Theory]
+    [InlineData("skipped", "skipped_unauthorized", false, RouteCompletion.Unauthorized)]
+    [InlineData("skipped", "skipped_expired", false, RouteCompletion.Expired)]
+    [InlineData("pending", null, true, RouteCompletion.Paused)]
+    [InlineData("failed", "retry_exhausted", false, RouteCompletion.RetryExhausted)]
+    [InlineData("resolved", null, false, RouteCompletion.Resolved)]
+    public void Final_route_state_overrides_a_proposed_resolution(string state, string? code, bool paused, RouteCompletion expected)
+    {
+        var route = new SessionCaptureTurnRoute { State = state, ResultCode = code };
+        Assert.Equal(expected, SessionCaptureInboxRepository.CommittedOutcome(route, paused, deferred: false));
+    }
+
+    [Theory]
+    [InlineData(true, false, "Retry")]
+    [InlineData(true, true, "Failed")]
+    [InlineData(false, false, "Failed")]
+    public async Task Processing_metrics_follow_the_queue_after_a_provider_error(bool transient, bool exhausted, string expected)
+    {
+        var options = new MutableMonitor { CurrentValue = new() { Enabled = true } };
+        var queue = new Queue
+        {
+            Turn = Turn("fixture"), OnFinish = () => options.CurrentValue = new() { Enabled = false },
+            Exhausted = exhausted
+        };
+        var metrics = new Mock<ICaptureMetrics>();
+        var extraction = new Mock<IMemoryExtractionService>();
+        extraction.Setup(x => x.ExtractAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(transient ? new OperationCanceledException() : new InvalidOperationException());
+        using var provider = Provider(queue, new EmptyInbox(), () => new MemoryCaptureProcessor(new Authorized(),
+            extraction.Object, Mock.Of<IContextAppService>(), new HighConfidenceSecretDetector(), new SwitchGuardedPlans(options),
+            new GrantedBudget(), Mock.Of<ICaptureBatch>()), metrics.Object);
+        await Runner(provider, options).RunAsync(default);
+        Assert.Contains(transient ? "finish::Retry" : "finish:extraction_failed:Failed", queue.Calls);
+        metrics.Verify(x => x.Observe("processing", expected, It.IsAny<long>()), Times.Once);
+        metrics.VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    public void A_stale_worker_cannot_claim_completion_by_its_successor()
+    {
+        var now = DateTimeOffset.UnixEpoch;
+        var first = Turn("fixture");
+        var second = first with { LeaseToken = Guid.NewGuid() };
+        var messages = new[] { first.UserEventId, first.AssistantEventId }.Select(id => new SessionCaptureEvent
+        {
+            Id = id, AccessKeyId = first.AccessKeyId, WorkspaceId = first.WorkspaceId, CreatedAt = now,
+            LeaseToken = second.LeaseToken, LeaseUntil = now.AddMinutes(1), Status = "processing"
+        }).ToArray();
+        Assert.False(SessionCaptureRepository.OwnsLease(first, messages, now, 24));
+        Assert.True(SessionCaptureRepository.OwnsLease(second, messages, now, 24));
+        foreach (var message in messages)
+            SessionCapturePolicy.Complete(message, "saved", SessionCaptureDisposition.Completed, 0, now);
+        Assert.False(SessionCaptureRepository.OwnsLease(first, messages, now, 24));
+    }
+
+    [Fact]
+    public async Task A_committed_batch_reports_once_without_finalizing_the_same_lease_again()
+    {
+        var options = new MutableMonitor { CurrentValue = new() { Enabled = true } };
+        var turns = new Queue<CapturedTurn>();
+        turns.Enqueue(Turn("fixture") with { Plan = new(ValidatedExtractionPlan.CurrentVersion, []) });
+        var queue = new Queue { Next = () => turns.TryDequeue(out var turn) ? turn : null };
+        var metrics = new Mock<ICaptureMetrics>();
+        var batch = new Mock<ICaptureBatch>();
+        batch.Setup(x => x.ExecuteAsync(It.IsAny<CapturedTurn>(), It.IsAny<IReadOnlyDictionary<int, PreparedCaptureContext>>(),
+            It.IsAny<CancellationToken>())).ReturnsAsync(new CaptureProcessingResult(SessionCaptureDisposition.Completed,
+                "skipped_no_new_memory") { Committed = true });
+        using var provider = Provider(queue, new EmptyInbox(), () => new MemoryCaptureProcessor(new Authorized(),
+            Mock.Of<IMemoryExtractionService>(), Mock.Of<IContextAppService>(), new HighConfidenceSecretDetector(),
+            new SwitchGuardedPlans(options), new GrantedBudget(), batch.Object), metrics.Object);
+        await Runner(provider, options).RunAsync(default);
+        Assert.DoesNotContain(queue.Calls, call => call.StartsWith("finish:"));
+        metrics.Verify(x => x.Observe("processing", "Completed", It.IsAny<long>()), Times.Once);
+        metrics.VerifyNoOtherCalls();
+    }
+
     [Fact]
     public async Task Live_switch_keeps_cleanup_running_but_only_claims_when_enabled()
     {
@@ -292,12 +369,14 @@ public sealed class SessionCaptureCycleRunnerTests(Xunit.Abstractions.ITestOutpu
 
     private static CapturedTurn Turn(string quote) => new(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(),
         DateTimeOffset.UtcNow.AddMinutes(1), quote, "好的。", LeaseToken: Guid.NewGuid());
-    private static ServiceProvider Provider(Queue queue, EmptyInbox inbox, Func<MemoryCaptureProcessor>? processor = null)
+    private static ServiceProvider Provider(Queue queue, EmptyInbox inbox, Func<MemoryCaptureProcessor>? processor = null,
+        ICaptureMetrics? metrics = null)
     {
         var services = new ServiceCollection();
         services.AddScoped<WorkspaceAccessContext>();
         services.AddSingleton<ISessionCaptureRepository>(queue);
         services.AddSingleton<ISessionCaptureInboxRepository>(inbox);
+        if (metrics is not null) services.AddSingleton(metrics);
         if (processor is not null) services.AddScoped(_ => processor());
         return services.BuildServiceProvider();
     }
@@ -332,7 +411,7 @@ public sealed class SessionCaptureCycleRunnerTests(Xunit.Abstractions.ITestOutpu
         }
         public Task<RouteLease?> TryClaimRouteAsync(RouteLocator locator, CancellationToken cancellationToken) => Task.FromResult<RouteLease?>(null);
         public Task<bool> StoreRoutingVectorAsync(RouteLease lease, string vector, string hash, string fingerprint, CancellationToken cancellationToken) => throw new NotSupportedException();
-        public Task<bool> CompleteRouteAsync(RouteLease lease, RouteDecision decision, CancellationToken cancellationToken) => throw new NotSupportedException();
+        public Task<RouteCompletion> CompleteRouteAsync(RouteLease lease, RouteDecision decision, CancellationToken cancellationToken) => throw new NotSupportedException();
         public Task<bool> PromoteAsync(RouteLocator locator, CancellationToken cancellationToken) => Task.FromResult(false);
         public Task<IReadOnlyList<RouteLocator>> FindPromotableAsync(int limit, CancellationToken cancellationToken) => Task.FromResult<IReadOnlyList<RouteLocator>>([]);
         public Task<int> CleanupAsync(int limit, CancellationToken cancellationToken) { Cleanups++; return Task.FromResult(0); }
@@ -364,6 +443,7 @@ public sealed class SessionCaptureCycleRunnerTests(Xunit.Abstractions.ITestOutpu
         public CapturedTurn? Turn { get; init; }
         public Func<CapturedTurn?>? Next { get; init; }
         public Action<CapturedTurn, CaptureProcessingResult>? OnResult { get; init; }
+        public bool Exhausted { get; init; }
         public Action? OnFinish { get; init; }
         public Action? OnClaim { get; init; }
         public Task CleanupAsync(CancellationToken cancellationToken) { Calls.Add("cleanup"); return Task.CompletedTask; }
@@ -371,7 +451,13 @@ public sealed class SessionCaptureCycleRunnerTests(Xunit.Abstractions.ITestOutpu
         { Calls.Add("claim"); OnClaim?.Invoke(); return Task.FromResult(Next is null ? Turn : Next()); }
         public Task<SessionCaptureReceipt> EnqueueAsync(SessionCaptureEvent message, CancellationToken cancellationToken) => throw new NotSupportedException();
         public Task<SessionCaptureReceipt> EnqueueTurnAsync(SessionCaptureEvent user, SessionCaptureEvent assistant, CancellationToken cancellationToken) => throw new NotSupportedException();
-        public Task FinishAsync(CapturedTurn turn, CaptureProcessingResult result, CancellationToken cancellationToken)
-        { if (Next is null) Assert.Same(Turn, turn); OnResult?.Invoke(turn, result); OnFinish?.Invoke(); Calls.Add($"finish:{result.ResultCode}:{result.Disposition}"); return Task.CompletedTask; }
+        public Task<SessionCaptureDisposition?> FinishAsync(CapturedTurn turn, CaptureProcessingResult result, CancellationToken cancellationToken)
+        {
+            if (Next is null) Assert.Same(Turn, turn);
+            OnResult?.Invoke(turn, result);
+            OnFinish?.Invoke();
+            Calls.Add($"finish:{result.ResultCode}:{result.Disposition}");
+            return Task.FromResult<SessionCaptureDisposition?>(Exhausted ? SessionCaptureDisposition.Failed : result.Disposition);
+        }
     }
 }

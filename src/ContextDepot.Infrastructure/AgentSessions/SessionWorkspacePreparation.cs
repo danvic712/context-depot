@@ -23,7 +23,8 @@ namespace ContextDepot.Infrastructure.AgentSessions;
 public sealed partial class SessionWorkspacePreparation(ContextDepotDbContext db, IServiceScopeFactory scopes,
     ISessionCaptureCallBudget budget, IMemoryExtractionService extraction, ISecretDetector secrets,
     IOptionsMonitor<SessionCaptureOptions> options, CaptureVerification verification, ICaptureEvidenceProtector evidenceProtector,
-    ISessionContentProtector protector, InferenceRuntimeSnapshotAccessor latest, ScopedInferenceRuntimeSnapshot runtime)
+    ISessionContentProtector protector, InferenceRuntimeSnapshotAccessor latest, ScopedInferenceRuntimeSnapshot runtime,
+    ICaptureMetrics? metrics = null, IOptionsSnapshot<SessionCaptureOptions>? snapshot = null)
 {
     /// <summary>Atomically checkpoint the selected project and invalidate the short routing lease.</summary>
     internal async Task<RouteLease?> BeginAsync(RouteLease lease, RouteDecision decision, CancellationToken ct)
@@ -56,7 +57,7 @@ public sealed partial class SessionWorkspacePreparation(ContextDepotDbContext db
         if (lease.AssistantContent is null || decision.Preparation is not { } preparation)
             return new("permanent_failure", ResultCode: "invalid_routing_response");
 
-        var validator = new ExtractionPlanValidator(secrets);
+        var validator = new ExtractionPlanValidator(secrets, snapshot?.Value ?? options.CurrentValue);
         if (!validator.CanSend(lease.UserContent) || !validator.CanSend(lease.AssistantContent)) return new("sensitive");
         var remaining = lease.LeaseUntil - await SessionCaptureLocks.NowAsync(db, cancellationToken);
         if (remaining <= TimeSpan.Zero) return new("transient_failure", ResultCode: "lease_lost");
@@ -73,11 +74,15 @@ public sealed partial class SessionWorkspacePreparation(ContextDepotDbContext db
         {
             var reservation = await budget.TryReserveAsync(owner, ProviderCallKind.ExtractionChat, ct);
             if (reservation.Status != "granted") return SessionCapturePolicy.ReservationDecision(reservation);
-            var candidates = await extraction.ExtractAsync(lease.UserContent, lease.AssistantContent, ct);
-            plan = validator.Validate(candidates, lease.UserContent);
+            plan = await MemoryCaptureProcessor.ExtractPlanAsync(extraction, validator,
+                lease.UserContent, lease.AssistantContent, metrics, ct);
+            if (plan is null) return new("permanent_failure", ResultCode: "invalid_extraction_response");
+            if (!validator.MatchesSource(plan, lease.UserContent)) return Unavailable();
+            verification.BindPlan(progress, plan);
             progress.ProjectPlan = plan;
             progress.PlanHash = CapturePlanCodec.Hash(CapturePlanCodec.Serialize(plan));
             await verification.SaveAsync(owner, progress, ct);
+            metrics?.Plan(plan);
         }
         if (plan.Candidates.Any(x => !validator.Safe(x))) return new("sensitive");
         if (progress.PlanHash != CapturePlanCodec.Hash(CapturePlanCodec.Serialize(plan))) return Unavailable();
@@ -92,7 +97,7 @@ public sealed partial class SessionWorkspacePreparation(ContextDepotDbContext db
         owner = owner with { PlanHash = progress.PlanHash };
         if (plan.Candidates.Any(x => !progress.Verdicts.ContainsKey(x.Index)))
             await verification.SaveAsync(owner, progress, ct);
-        var check = await verification.VerifyAsync(owner, progress, plan.Candidates, lease.UserContent, ct);
+        var check = await verification.VerifyAsync(owner, progress, plan.Candidates, lease.UserContent, plan, ct);
         if (check?.Status == "incomplete") return new("transient_failure", ResultCode: "invalid_verification_response");
         if (check is not null) return SessionCapturePolicy.ReservationDecision(check);
         if (!plan.Candidates.Any(x => progress.Verdicts.GetValueOrDefault(x.Index) == "supported")) return Nothing();
@@ -148,7 +153,8 @@ public sealed partial class SessionWorkspacePreparation(ContextDepotDbContext db
             lease.UserContent, lease.AssistantContent, route.Agent, lease.LeaseToken, route.ExpiresAt, plan);
         var items = MemoryCaptureProcessor.Prepare(scope.ServiceProvider.GetRequiredService<IContextAppService>(), turn, path);
         var outcomes = CaptureQualityPolicy.Decide(plan, items,
-            plan.Candidates.ToDictionary(x => x.Index, x => new CaptureCandidateOutcome(x.Index, "created")), progress.Verdicts);
+            plan.Candidates.ToDictionary(x => x.Index, x => new CaptureCandidateOutcome(x.Index, "created")), progress.Verdicts,
+            independentAttributes: options.CurrentValue.EnableIndependentAttributes);
         if (!outcomes.Any(x => x.Outcome == "created")) return Nothing();
         foreach (var message in messages)
         {
@@ -197,6 +203,7 @@ public sealed partial class SessionWorkspacePreparation(ContextDepotDbContext db
         if (!options.CurrentValue.Enabled || now >= lease.LeaseUntil || now >= lease.ExpiresAt)
             return new("transient_failure", ResultCode: "lease_lost");
         await transaction.CommitAsync(ct);
+        metrics?.Committed(outcomes);
         return new("committed", workspace.Id);
     }
 

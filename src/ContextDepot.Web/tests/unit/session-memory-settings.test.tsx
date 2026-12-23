@@ -46,6 +46,7 @@ function holdPut() {
   });
 }
 const { outcomes, processing } = captureStatistics;
+let queue = processing;
 let outcomeRequests: string[] = [];
 let outcomeResponse: () => Response | Promise<Response> = () =>
   Response.json(outcomes);
@@ -58,7 +59,7 @@ const server = Bun.serve({
       return outcomeResponse();
     }
     if (url.pathname === "/api/settings/agent-sessions/processing") {
-      return Response.json({ ...processing, enabled });
+      return Response.json({ ...queue, enabled });
     }
     if (request.method === "PUT") {
       const body = (await request.json()) as {
@@ -152,6 +153,7 @@ afterEach(async () => {
   refreshCount = 0;
   putFails = false;
   persistFailedPut = false;
+  queue = processing;
   outcomeRequests = [];
   outcomeResponse = () => Response.json(outcomes);
   puts = [];
@@ -549,12 +551,25 @@ describe("Recent capture outcomes", () => {
         typeof value === "number" ? 0 : value,
       ),
     );
+    queue = { ...processing, queued: 0, processing: 0, deferred: 0 };
     outcomeResponse = () => Response.json(empty);
     await mount("zh");
     await until(
       () => !!container.textContent?.includes("当前范围内没有可见的已结束回合"),
     );
     expect(container.querySelector(".capture-outcomes dd")).toBeNull();
+    const help = container.querySelector<HTMLButtonElement>(
+      '[aria-controls="capture-help"]',
+    )!;
+    await click(help);
+    await until(
+      () => !!container.textContent?.includes("两个快照范围内均无可见回合"),
+    );
+    outcomeResponse = () => new Response(null, { status: 503 });
+    await click(outcomeRefresh()!);
+    await until(
+      () => !container.textContent?.includes("两个快照范围内均无可见回合"),
+    );
   });
 
   test("shows the example counts for all rejection and skip reasons", async () => {
@@ -633,6 +648,40 @@ describe("Recent capture outcomes", () => {
         (label) => label.textContent,
       ),
     ).toEqual(["引文或格式无效", "冲突"]);
+  });
+
+  test("rechecks settings once on conflicting snapshots without publishing stale counts", async () => {
+    outcomeResponse = () =>
+      Response.json({ enabled: false, asOf: outcomes.asOf });
+    await mount("zh");
+    await until(
+      () =>
+        getCount === 2 &&
+        outcomeRequests.length === 2 &&
+        !!container.textContent?.includes("捕获开关状态不一致"),
+    );
+    expect(container.querySelector(".capture-queue")).toBeNull();
+    expect(container.textContent).not.toContain("两个快照范围内均无可见回合");
+    expect(puts).toEqual([]);
+    expect(getCount).toBe(2);
+  });
+
+  test("opens local diagnostics without refreshing or submitting a turn", async () => {
+    await mount("zh");
+    await until(() => countShown(64));
+    const trigger = container.querySelector<HTMLButtonElement>(
+      '[aria-controls="capture-help"]',
+    )!;
+    const help = container.querySelector<HTMLElement>("#capture-help")!;
+    expect(help.hidden).toBe(true);
+    await click(trigger);
+    expect(help.hidden).toBe(false);
+    expect(help.textContent).toContain("session_capture_status");
+    expect(help.textContent).toContain("context_get");
+    expect(help.textContent).not.toContain("两个快照范围内均无可见回合");
+    await click(trigger);
+    expect(help.hidden).toBe(true);
+    expect(outcomeRequests).toHaveLength(1);
   });
 
   test("loads on entry and separates turns from candidates without an accordion", async () => {

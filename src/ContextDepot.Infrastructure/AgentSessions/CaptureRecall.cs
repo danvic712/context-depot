@@ -1,4 +1,5 @@
 using ContextDepot.Application.AgentSessions;
+using ContextDepot.Application.AgentSessions.Contracts;
 using ContextDepot.Application.Reviews;
 using ContextDepot.Application.AgentSessions.Dtos;
 using ContextDepot.Application.SemanticRetrieval.Contracts;
@@ -12,7 +13,7 @@ namespace ContextDepot.Infrastructure.AgentSessions;
 
 /// <summary>Workspace-local, bounded recall. A truncated lane cannot establish absence of conflicting knowledge.</summary>
 public sealed class CaptureRecall(ContextDepotDbContext db, ISemanticRetrievalRepository semantic,
-    IOptions<PostgreSqlVectorStoreOptions> options, ILogger<CaptureRecall> logger)
+    IOptions<PostgreSqlVectorStoreOptions> options, ILogger<CaptureRecall> logger, ICaptureMetrics? metrics = null)
 {
     internal Dictionary<int, ReviewBasis> ReviewMatches { get; } = [];
 
@@ -81,16 +82,23 @@ public sealed class CaptureRecall(ContextDepotDbContext db, ISemanticRetrievalRe
 
     internal async Task<CaptureCandidateOutcome> CompareAsync(Guid workspace, ValidatedMemoryCandidate candidate,
         float[]? vector, bool empty, DateTimeOffset now, CancellationToken ct, bool collectReview = false,
-        CaptureCoverage? coverage = null)
+        CaptureCoverage? coverage = null, bool independentAttributes = false)
     {
+        var started = System.Diagnostics.Stopwatch.GetTimestamp();
         ReviewMatches.Remove(candidate.Index);
-        CaptureCandidateOutcome Incomplete()
+        CaptureCandidateOutcome Incomplete(bool truncated = false)
         {
+            if (truncated) metrics?.Observe("recall", "truncated");
+            metrics?.Observe("recall", "incomplete", started);
             if (collectReview) ReviewMatches[candidate.Index] = new(candidate.Index, CaptureReason.RecallIncomplete, null, [], true);
             return new(candidate.Index, "skipped", Reason: CaptureReason.RecallIncomplete);
         }
-        if (coverage?.Incomplete == true) return Incomplete();
-        if (empty) return new(candidate.Index, "created");
+        if (coverage?.Incomplete == true) return Incomplete(coverage.Status == CaptureCoverage.State.Overflow);
+        if (empty)
+        {
+            metrics?.Observe("recall", "empty", started);
+            return new(candidate.Index, "created");
+        }
         var properties = CaptureTerms.Split(candidate.Key);
         var words = CaptureTerms.Split(candidate.Summary);
         if (properties.Length == 0 || words.Length == 0) return Incomplete();
@@ -135,7 +143,7 @@ public sealed class CaptureRecall(ContextDepotDbContext db, ISemanticRetrievalRe
             ids.AddRange(lane.Take(take - 1));
         }
         var merged = CaptureCoverage.Merge(ids, coverage?.Gaps);
-        if (merged is null) return Incomplete();
+        if (merged is null) return Incomplete(truncated: true);
         var matches = await active.Where(x => merged.Contains(x.Id)).ToArrayAsync(ct);
         truncated |= matches.Length != merged.Length;
         var degraded = vector is null;
@@ -151,7 +159,10 @@ public sealed class CaptureRecall(ContextDepotDbContext db, ISemanticRetrievalRe
         logger.LogDebug("Capture recall exact={Exact} properties={Properties} lexical={Lexical} semantic={Semantic} degraded={Degraded} truncated={Truncated}",
             exactCount, propertyCount, lexicalCount, semanticCount, vector is null, truncated);
         List<Domain.Contexts.ContextItem>? blockers = collectReview ? [] : null;
-        var result = CaptureQualityPolicy.Compare(candidate, matches, truncated, degraded, false, now, blockers);
+        var result = CaptureQualityPolicy.Compare(candidate, matches, truncated, degraded, false, now, blockers,
+            independentAttributes, metrics);
+        if (truncated && vector is null) metrics?.Observe("recall", "degraded");
+        metrics?.Observe("recall", truncated ? "incomplete" : vector is null ? "degraded" : "complete", started);
         if (collectReview && result.Outcome == "skipped")
         {
             try

@@ -20,10 +20,7 @@ public sealed class SessionCapturePlanRepository(ContextDepotDbContext db, ISess
     public async Task<LeaseCommitResult> StorePlanAsync(CapturedTurn turn, ValidatedExtractionPlan plan, CancellationToken cancellationToken)
     {
         var plaintext = CapturePlanCodec.Serialize(plan);
-        var revalidated = new ExtractionPlanValidator(secrets).Validate(plan.Candidates.Select(x =>
-            new MemoryCandidate(x.Kind, x.Key, Summary: x.Summary, Quotes: x.Evidence.Select(e => e.Text).ToArray())).ToArray(), turn.UserContent);
-        if (revalidated.Candidates.Count != plan.Candidates.Count ||
-            revalidated.Candidates.Where((x, i) => !x.Evidence.SequenceEqual(plan.Candidates[i].Evidence)).Any())
+        if (!new ExtractionPlanValidator(secrets).MatchesSource(plan, turn.UserContent))
             return new("conflict");
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
         var user = await LockAndValidateAsync(turn, cancellationToken);
