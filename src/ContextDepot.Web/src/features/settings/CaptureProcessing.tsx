@@ -103,6 +103,7 @@ export function CaptureProcessing({
               <ol className="list-decimal ps-5">
                 <li>{t("captureHelpConnection")}</li>
                 <li>{t("captureHelpReceipt")}</li>
+                <li>{t("captureHelpExcluded")}</li>
                 <li>{t("captureHelpRead")}</li>
               </ol>
             </section>

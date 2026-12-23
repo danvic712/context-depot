@@ -58,6 +58,8 @@ function holdPut() {
 const { outcomes, processing } = captureStatistics;
 let queue = processing;
 let outcomeRequests: string[] = [];
+let qualityWrites = 0;
+let processingRequests = 0;
 let outcomeResponse: () => Response | Promise<Response> = () =>
   Response.json(outcomes);
 const server = Bun.serve({
@@ -69,6 +71,7 @@ const server = Bun.serve({
       return outcomeResponse();
     }
     if (url.pathname === "/api/settings/agent-sessions/processing") {
+      processingRequests++;
       return Response.json({ ...queue, enabled });
     }
     if (request.method === "PUT") {
@@ -82,6 +85,7 @@ const server = Bun.serve({
       )
         return new Response(null, { status: 400 });
       if (field === "enabled") puts.push(value);
+      if (Object.hasOwn(quality, field)) qualityWrites++;
       await putGate;
       if (!putFails || persistFailedPut) {
         if (field === "enabled") enabled = value;
@@ -167,6 +171,8 @@ afterEach(async () => {
   persistFailedPut = false;
   queue = processing;
   outcomeRequests = [];
+  qualityWrites = 0;
+  processingRequests = 0;
   outcomeResponse = () => Response.json(outcomes);
   puts = [];
   getCount = 0;
@@ -591,6 +597,181 @@ const countShown = (amount: number) =>
   );
 
 describe("Recent capture outcomes", () => {
+  // Grouped signatures: 3 reuse-only pairs, 2 mixed pairs, 1 excluded pair, 1 invalid order.
+  const partition = { reuseOnly: 3, reuseWithExclusions: 2, noneAccepted: 1 };
+  const grouped = {
+    ...outcomes,
+    turns: {
+      total: 7,
+      failed: 0,
+      withCreated: 0,
+      withoutCreated: 6,
+      noDurableKnowledge: 0,
+      other: 1,
+    },
+    candidates: {
+      total: 12,
+      created: 0,
+      reused: 8,
+      rejected: 3,
+      skipped: 1,
+      rejectionReasons: {
+        invalid_evidence: 2,
+        semantic_mismatch: 0,
+        insufficient_support: 1,
+        safety_rejected: 0,
+      },
+      skipReasons: {
+        conflict: 1,
+        supersedes: 0,
+        refinement: 0,
+        uncertain_relation: 0,
+        recall_incomplete: 0,
+      },
+    },
+    withoutCreatedBreakdown: partition,
+  };
+
+  test("isolates bad breakdowns from valid base totals and supports legacy snapshots", () => {
+    const legacy = parseOutcomes(outcomes);
+    expect(legacy.enabled && legacy.withoutCreatedBreakdown).toBeUndefined();
+    for (const value of [
+      null,
+      {},
+      { ...partition, noneAccepted: 2 },
+      { ...partition, noneAccepted: -1, reuseOnly: 5 },
+      { ...partition, reuseOnly: 2.5, noneAccepted: 1.5 },
+      { ...partition, reuseOnly: Number.MAX_SAFE_INTEGER + 1 },
+      { ...partition, reuseOnly: 1, noneAccepted: 3 },
+    ]) {
+      const result = parseOutcomes({
+        ...grouped,
+        withoutCreatedBreakdown: value,
+      });
+      expect(result.enabled && result.withoutCreatedBreakdown).toBeNull();
+      expect(result.enabled && result.turns.total).toBe(7);
+    }
+    const badReuse = parseOutcomes({
+      ...grouped,
+      candidates: { ...grouped.candidates, reused: 4, total: 8 },
+    });
+    expect(badReuse.enabled && badReuse.withoutCreatedBreakdown).toBeNull();
+  });
+
+  test("expands non-creation independently, preserves it on save and clears stale details on refresh", async () => {
+    outcomeResponse = () => Response.json(grouped);
+    await mount("zh");
+    await until(() => countShown(12));
+    const details = () =>
+      container.querySelector<HTMLElement>("#capture-without-created");
+    const toggle = container.querySelector<HTMLButtonElement>(
+      '[aria-controls="capture-without-created"]',
+    )!;
+    expect(details()?.hidden).toBe(true);
+    await click(toggle);
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    expect(
+      Array.from(details()!.querySelectorAll("dl"), (item) => item.textContent),
+    ).toEqual(["仅复用3", "部分复用2", "全部未采用1"]);
+    await click(
+      container.querySelector<HTMLButtonElement>(
+        '[aria-controls="capture-rejected"]',
+      )!,
+    );
+    const option = container.querySelector<HTMLButtonElement>(
+      "#short-summaries-enabled",
+    )!;
+    const processingRefresh = container.querySelector<HTMLButtonElement>(
+      ".capture-processing:not(.capture-outcomes) header button",
+    )!;
+    await until(() => !processingRefresh.disabled);
+    await click(processingRefresh);
+    await until(() => processingRequests === 2 && !processingRefresh.disabled);
+    expect(details()?.hidden).toBe(false);
+    option.focus();
+    holdPut();
+    try {
+      await click(option);
+      await until(() => qualityWrites === 1);
+      expect(option.disabled).toBe(false);
+      expect(option.getAttribute("aria-disabled")).toBe("true");
+      expect(document.activeElement === option).toBe(true);
+      await click(option);
+      expect(details()?.hidden).toBe(false);
+    } finally {
+      releasePut!();
+    }
+    await until(() => option.getAttribute("aria-checked") === "true");
+    expect(option.hasAttribute("aria-disabled")).toBe(false);
+    expect(document.activeElement === option).toBe(true);
+    expect(qualityWrites).toBe(1);
+    expect(details()?.hidden).toBe(false);
+    expect(
+      container.querySelector<HTMLElement>("#capture-rejected")?.hidden,
+    ).toBe(false);
+    expect(outcomeRequests).toHaveLength(1);
+    outcomeResponse = () =>
+      Response.json({ ...grouped, withoutCreatedBreakdown: null });
+    await click(outcomeRefresh()!);
+    await until(() => !!container.textContent?.includes("暂时无法细分"));
+    expect(details()).toBeNull();
+    expect(countShown(12)).toBe(true);
+  });
+
+  test("keeps a valid zero breakdown as a plain count when all turns created items", async () => {
+    outcomeResponse = () =>
+      Response.json({
+        ...grouped,
+        turns: {
+          ...grouped.turns,
+          total: 7,
+          withCreated: 6,
+          withoutCreated: 0,
+        },
+        candidates: { ...grouped.candidates, created: 6, reused: 2 },
+        withoutCreatedBreakdown: {
+          reuseOnly: 0,
+          reuseWithExclusions: 0,
+          noneAccepted: 0,
+        },
+      });
+    await mount("zh");
+    await until(() => countShown(12));
+    expect(
+      container.querySelector('[aria-controls="capture-without-created"]'),
+    ).toBeNull();
+    expect(container.textContent).not.toContain("暂时无法细分");
+    expect(container.textContent).toContain("有候选但未新增0");
+  });
+
+  test("clears a stale breakdown on refresh and access denial", async () => {
+    outcomeResponse = () => Response.json(grouped);
+    await mount();
+    await until(() => countShown(12));
+    const trigger = () =>
+      container.querySelector<HTMLButtonElement>(
+        '[aria-controls="capture-without-created"]',
+      );
+    await click(trigger()!);
+    expect(
+      container.querySelector("#capture-without-created")?.textContent,
+    ).toContain("Partial reuse");
+    const { promise, resolve } = Promise.withResolvers<Response>();
+    outcomeResponse = () => promise;
+    try {
+      await click(outcomeRefresh()!);
+      await until(() => outcomeRequests.length === 2);
+      expect(trigger()).toBeNull();
+      expect(container.querySelector("#capture-without-created")).toBeNull();
+    } finally {
+      resolve(new Response(null, { status: 403 }));
+    }
+    await until(
+      () => !!container.querySelector(".capture-outcomes [role=alert]"),
+    );
+    expect(container.textContent).not.toContain("Partial reuse");
+  });
+
   test("rejects inconsistent totals and omits counters when disabled", () => {
     expect(() =>
       parseOutcomes({ ...outcomes, turns: { ...outcomes.turns, total: 36 } }),
@@ -695,8 +876,7 @@ describe("Recent capture outcomes", () => {
       holdPut();
       try {
         await click(option);
-        expect(option.disabled).toBe(true);
-        expect(option.hasAttribute("data-pending")).toBe(true);
+        expect(option.getAttribute("aria-disabled")).toBe("true");
         expect(control()?.hasAttribute("data-pending")).toBe(true);
         expect(countShown(64)).toBe(true);
         expect(reasons.isConnected).toBe(true);
@@ -705,7 +885,8 @@ describe("Recent capture outcomes", () => {
       }
       await until(
         () =>
-          !option.disabled && option.getAttribute("aria-checked") === checked,
+          !option.hasAttribute("aria-disabled") &&
+          option.getAttribute("aria-checked") === checked,
       );
       expect(container.querySelector("#capture-rejected")).toBe(reasons);
       expect(reasons.hidden).toBe(false);
@@ -819,6 +1000,9 @@ describe("Recent capture outcomes", () => {
     expect(help.hidden).toBe(false);
     expect(help.textContent).toContain("session_capture_status");
     expect(help.textContent).toContain("context_get");
+    expect(help.textContent).toContain("无法确认本轮是否送达");
+    expect(help.textContent).toContain("统计无法确认检索是否命中");
+    expect(help.textContent).toContain("召回不完整");
     expect(help.textContent).not.toContain("两个快照范围内均无可见回合");
     await click(trigger);
     expect(help.hidden).toBe(true);

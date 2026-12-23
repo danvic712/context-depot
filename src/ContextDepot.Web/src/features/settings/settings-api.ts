@@ -705,6 +705,31 @@ function counts<const T extends string>(
   return values;
 }
 
+/** Missing on older servers. A malformed extension must not discard the base snapshot. */
+function parseWithoutCreated(
+  row: Record<string, unknown>,
+  total: number,
+  actions: { reused: number; rejected: number; skipped: number },
+) {
+  if (!Object.hasOwn(row, "withoutCreatedBreakdown")) return undefined;
+  try {
+    const result = counts(
+      row.withoutCreatedBreakdown,
+      ["reuseOnly", "reuseWithExclusions", "noneAccepted"],
+      total,
+    );
+    if (
+      result.reuseOnly + result.reuseWithExclusions > actions.reused ||
+      result.noneAccepted + result.reuseWithExclusions >
+        actions.rejected + actions.skipped
+    )
+      return null;
+    return result;
+  } catch {
+    return null;
+  }
+}
+
 /** Validate both denominators and allow only known reason keys. */
 export function parseOutcomes(input: unknown) {
   const row = object(input);
@@ -735,6 +760,11 @@ export function parseOutcomes(input: unknown) {
         "other",
       ]),
     },
+    withoutCreatedBreakdown: parseWithoutCreated(
+      row,
+      number(turns.withoutCreated),
+      actions,
+    ),
     candidates: { total: number(candidates.total), ...actions },
     rejectionReasons: counts(
       candidates.rejectionReasons,

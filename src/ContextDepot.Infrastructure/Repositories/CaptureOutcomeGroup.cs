@@ -69,6 +69,7 @@ internal sealed record CaptureOutcomeGroup(string State, string Slots, long Coun
     internal static CaptureOutcomeSnapshot Summarize(DateTimeOffset now, IEnumerable<CaptureOutcomeGroup> groups)
     {
         long failed = 0, saved = 0, none = 0, empty = 0, other = 0;
+        long reuseOnly = 0, mixed = 0, noneAccepted = 0;
         var counts = new Dictionary<string, long>();
         foreach (var (state, slots, count) in groups)
         {
@@ -86,7 +87,14 @@ internal sealed record CaptureOutcomeGroup(string State, string Slots, long Coun
                     continue;
                 }
                 if (state == "saved") saved += count;
-                else none += count;
+                else
+                {
+                    // Count each validated turn once, regardless of the number of slots.
+                    none += count;
+                    if (firstTarget < 0) noneAccepted += count;
+                    else if (actions.All(x => x is "reused" or CaptureReason.SameTurn)) reuseOnly += count;
+                    else mixed += count;
+                }
                 foreach (var action in actions)
                 {
                     var key = action == CaptureReason.SameTurn ? "reused" : action;
@@ -104,6 +112,7 @@ internal sealed record CaptureOutcomeGroup(string State, string Slots, long Coun
             new(failed + saved + none + empty + other, failed, saved, none, empty, other),
             new(counts.Values.Sum(), N("created"), N("reused"),
                 rejects.InvalidEvidence + rejects.SemanticMismatch + rejects.InsufficientSupport + rejects.SafetyRejected,
-                skips.Conflict + skips.Supersedes + skips.Refinement + skips.UncertainRelation + skips.RecallIncomplete, rejects, skips));
+                skips.Conflict + skips.Supersedes + skips.Refinement + skips.UncertainRelation + skips.RecallIncomplete, rejects, skips),
+            new(reuseOnly, mixed, noneAccepted));
     }
 }

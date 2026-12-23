@@ -31,7 +31,7 @@ public sealed class SettingsController(IAccessKeyAppService accessKeys, Inferenc
     /// <param name="cancellationToken">Cancels the query.</param>
     /// <returns>The snapshot time, capture status and, when enabled, counts for turns and candidates over the last 24 hours.</returns>
     /// <response code="200">The current outcomes snapshot without conversation content.</response>
-    /// <remarks>Errors include a stable code and a traceId for support. Counts are omitted when capture is disabled.</remarks>
+    /// <remarks>Errors include a stable code and a traceId for support. withoutCreatedBreakdown partitions turns.withoutCreated by reuse and exclusion. Counts are omitted when capture is disabled.</remarks>
     /// <response code="403">SettingsForbidden. Cross-site requests and MCP access keys are rejected.</response>
     /// <response code="503">DatabaseUnavailable on query failure or timeout. SetupRequired or SetupUnavailable during installation.</response>
     [HttpGet("agent-sessions/outcomes")]

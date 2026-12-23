@@ -13,6 +13,7 @@ type Snapshot = Extract<
   { enabled: true }
 >;
 type CountKey =
+  | keyof NonNullable<Snapshot["withoutCreatedBreakdown"]>
   | keyof Snapshot["turns"]
   | keyof Snapshot["candidates"]
   | keyof Snapshot["rejectionReasons"]
@@ -37,10 +38,49 @@ function Counts({
   );
 }
 
+/** Keep the count and label in one keyboard-operable control. */
+function CountToggle({
+  id,
+  label,
+  title = label,
+  count,
+  expanded,
+  onToggle,
+}: {
+  id: string;
+  label: string;
+  title?: string;
+  count: string;
+  expanded: boolean;
+  onToggle: () => void;
+}) {
+  return (
+    <Button
+      size="sm"
+      variant="ghost"
+      aria-controls={id}
+      aria-label={`${title} ${count}`}
+      aria-expanded={expanded}
+      onClick={onToggle}
+    >
+      {label}
+      <strong>{count}</strong>
+      <ChevronDown aria-hidden="true" />
+    </Button>
+  );
+}
+
 function OutcomeCounts({ snapshot }: { snapshot: Snapshot }) {
   const { t, i18n } = useTranslation();
   const [expanded, setExpanded] = useState({ rejected: false, skipped: false });
-  const { total: turns, ...turnCounts } = snapshot.turns;
+  const [showBreakdown, setShowBreakdown] = useState(false);
+  const breakdown = snapshot.withoutCreatedBreakdown;
+  const {
+    total: turns,
+    withCreated,
+    withoutCreated,
+    ...remaining
+  } = snapshot.turns;
   const {
     total: candidates,
     created,
@@ -63,7 +103,16 @@ function OutcomeCounts({ snapshot }: { snapshot: Snapshot }) {
       values: snapshot.skipReasons,
     },
   ] as const;
-  if (!turns) return <p>{t("captureOutcomeEmpty")}</p>;
+  const unavailable = breakdown === null && (
+    <p role="status">{t("captureBreakdownUnavailable")}</p>
+  );
+  if (!turns)
+    return (
+      <>
+        <p>{t("captureOutcomeEmpty")}</p>
+        {unavailable}
+      </>
+    );
   return (
     <>
       <section className="capture-counts">
@@ -71,8 +120,32 @@ function OutcomeCounts({ snapshot }: { snapshot: Snapshot }) {
           <h4>
             {t("captureOutcomeTurns")} <strong>{format(turns)}</strong>
           </h4>
-          <Counts values={turnCounts} />
+          <Counts values={{ withCreated }} />
+          {breakdown && withoutCreated > 0 ? (
+            <CountToggle
+              id="capture-without-created"
+              label={t("captureOutcome_withoutCreated")}
+              count={format(withoutCreated)}
+              expanded={showBreakdown}
+              onToggle={() => setShowBreakdown(!showBreakdown)}
+            />
+          ) : (
+            <Counts values={{ withoutCreated }} />
+          )}
+          <Counts values={remaining} />
         </section>
+        {unavailable}
+        {breakdown && withoutCreated > 0 && (
+          <section
+            id="capture-without-created"
+            hidden={!showBreakdown}
+            aria-label={t("captureOutcome_withoutCreated")}
+          >
+            <h4>{t("captureOutcome_withoutCreated")}</h4>
+            <Counts values={breakdown} />
+            <p className="basis-full">{t("captureBreakdownExplain")}</p>
+          </section>
+        )}
         <section className="capture-candidates">
           <h4>
             {t("captureOutcomeCandidates")}{" "}
@@ -83,21 +156,17 @@ function OutcomeCounts({ snapshot }: { snapshot: Snapshot }) {
               <Counts values={{ created, reused }} />
               {groups.map(({ key, count, title }) =>
                 count ? (
-                  <Button
+                  <CountToggle
                     key={key}
-                    size="sm"
-                    variant="ghost"
-                    aria-expanded={expanded[key]}
-                    aria-controls={`capture-${key}`}
-                    aria-label={`${title} ${format(count)}`}
-                    onClick={() =>
+                    id={`capture-${key}`}
+                    label={t(`captureOutcome_${key}`)}
+                    title={title}
+                    count={format(count)}
+                    expanded={expanded[key]}
+                    onToggle={() =>
                       setExpanded((prev) => ({ ...prev, [key]: !prev[key] }))
                     }
-                  >
-                    {t(`captureOutcome_${key}`)}
-                    <strong>{format(count)}</strong>
-                    <ChevronDown aria-hidden="true" />
-                  </Button>
+                  />
                 ) : (
                   <Counts key={key} values={{ [key]: count }} />
                 ),

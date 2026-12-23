@@ -101,6 +101,12 @@ export function SessionMemoryFields(props: Props) {
       field === "allowCaptureEvidence" &&
       data?.captureEvidenceAvailable === false;
     const checked = data?.[field];
+    // Native disabled would drop keyboard focus on the switch that initiated the save.
+    const savingHere =
+      !props.placeholder &&
+      props.saving === field &&
+      field !== "enabled" &&
+      field !== "allowCaptureEvidence";
     const state = unavailable
       ? "settingsReviewEvidenceUnavailable"
       : checked === undefined
@@ -137,7 +143,10 @@ export function SessionMemoryFields(props: Props) {
           <Switch
             id={id + "-enabled"}
             checked={checked}
-            pending={busy}
+            pending={busy && !savingHere}
+            aria-disabled={savingHere || undefined}
+            onClick={savingHere ? (event) => event.preventDefault() : undefined}
+            className={savingHere ? "cursor-wait" : undefined}
             disabled={unavailable && !checked}
             aria-describedby={id + "-state " + id + "-scope"}
             onCheckedChange={(value) => props.onChange(field, value)}

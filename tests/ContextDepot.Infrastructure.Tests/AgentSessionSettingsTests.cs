@@ -67,12 +67,15 @@ public sealed class AgentSessionSettingsTests
         var all = Read();
         Assert.Equal(new CaptureTurnCounts(5, 1, 1, 1, 1, 1), all.Turns);
         Assert.Equal(4, all.Candidates!.Total);
+        Assert.Equal(new CaptureWithoutCreatedBreakdown(0, 0, 1), all.WithoutCreatedBreakdown);
         grants.RemoveAt(1);
         var restricted = Read();
         Assert.Equal(4, restricted.Turns!.Total);
         Assert.Equal(1, restricted.Candidates!.Total);
         grants.Clear();
-        Assert.Equal(0, Read().Turns!.Total);
+        var revoked = Read();
+        Assert.Equal(0, revoked.Turns!.Total);
+        Assert.Equal(new CaptureWithoutCreatedBreakdown(0, 0, 0), revoked.WithoutCreatedBreakdown);
     }
 
     [Fact]
@@ -94,6 +97,26 @@ public sealed class AgentSessionSettingsTests
             Assert.Contains(token, sql);
         foreach (var token in new[] { "encrypted_content", "encrypted_extraction_plan", "review_basis", "contextId" })
             Assert.DoesNotContain(token, sql);
+    }
+
+    [Fact]
+    public void Non_creation_counts_weight_valid_signatures_once_per_turn()
+    {
+        var snapshot = CaptureOutcomeGroup.Summarize(DateTimeOffset.UnixEpoch, [
+            new("none", "reused,same_turn", 3), new("none", "invalid_evidence,reused", 2),
+            new("none", "conflict,insufficient_support", 1), new("none", "same_turn,reused", 1)]);
+        Assert.Equal(new CaptureWithoutCreatedBreakdown(3, 2, 1), snapshot.WithoutCreatedBreakdown);
+        Assert.Equal(new CaptureTurnCounts(7, 0, 0, 6, 0, 1), snapshot.Turns);
+        Assert.Equal(new CaptureCandidateCounts(12, 0, 8, 3, 1, new(2,0,1,0), new(1,0,0,0,0)), snapshot.Candidates);
+
+        var excluded = CaptureOutcomeGroup.Summarize(DateTimeOffset.UnixEpoch, [
+            new("failed", "reused", 1), new("saved", "created,same_turn", 1),
+            new("empty", "", 1), new("other", "reused", 1), new("none", "?", 1)]);
+        var json = System.Text.Json.JsonSerializer.SerializeToElement(excluded, System.Text.Json.JsonSerializerOptions.Web);
+        var counts = json.GetProperty("withoutCreatedBreakdown");
+        Assert.Equal(0, counts.GetProperty("reuseOnly").GetInt64());
+        Assert.Equal(0, counts.GetProperty("reuseWithExclusions").GetInt64());
+        Assert.Equal(0, counts.GetProperty("noneAccepted").GetInt64());
     }
 
     [Fact]

@@ -1,3 +1,4 @@
+using static ContextDepot.Application.Tests.Evaluation.CaptureComparison;
 using ContextDepot.Application.AgentSessions;
 using ContextDepot.Application.AgentSessions.Dtos;
 using ContextDepot.Application.AgentSessions.Enums;
@@ -35,6 +36,204 @@ public sealed class CaptureReplayTests(ITestOutputHelper output)
         Assert.InRange(paired, 0, 1);
     }
 
+    private sealed record Statement(string Id, string Kind, string Text, string Verdict, string Expected,
+        string? Quote = null, string? Prior = null);
+
+    [Fact]
+    public async Task P11_Compare_the_same_manifest_with_isolated_capture_settings()
+    {
+        var group = new Scope("synthetic", "explicit", "zh", "existing");
+        Statement[] samples = [
+            new("short", "preference", "我偏好中文。", "supported", "created"),
+            new("decision", "decision", "ContextDepot 今后统一使用中文。", "supported", "created"),
+            new("quote", "fact", "ContextDepot 的界面统一使用中文。", "supported", "created",
+                Quote: " ContextDepot 的界面统一使用中文"),
+            new("independent", "fact", "ContextDepot 的界面统一使用中文。", "supported", "created",
+                Prior: "ContextDepot 的索引每天自动重建。"),
+            new("temporary", "preference", "这次用中文", "insufficient", "rejected")
+        ];
+        var manifest = samples.Select(s => new Case(s.Id, group,
+            new Dictionary<string, string> { ["language"] = s.Expected })).ToArray();
+
+        async Task<Report> Run(string trial, SessionCaptureOptions options)
+        {
+            var results = new List<Observation>();
+            foreach (var sample in samples)
+            {
+                var observed = await ReplayStatementAsync(sample.Kind, sample.Text, sample.Verdict, options,
+                    sample.Quote, sample.Prior);
+                results.Add(observed.AsObservation(sample.Id, sample.Expected));
+            }
+            var report = Assert.Single(Evaluate(manifest, trial, results.ToArray()));
+            output.WriteLine(System.Text.Json.JsonSerializer.Serialize(new
+            {
+                Dataset = "p11-statements-v1", Model = "fixed", Cutoff = "after-commit",
+                options.MaxCallsPerHour, options.EnableShortSummaries, options.EnableDecisionReview,
+                options.EnableQuoteRecovery, options.EnableEvidenceIds, options.EnableIndependentAttributes,
+                options.EnableVectorGapRecovery, options.EnableInlineProjectRouting, report
+            }));
+            return report;
+        }
+
+        var baseline = await Run("baseline", new());
+        Assert.Equal(4, baseline.ExpectedCreates);
+        Assert.Equal(0, baseline.CorrectCreates);
+        Assert.Null(baseline.Precision);
+        var trials = new[]
+        {
+            await Run("short", new() { EnableShortSummaries = true }),
+            await Run("decision", new() { EnableDecisionReview = true }),
+            await Run("quote", new() { EnableQuoteRecovery = true }),
+            await Run("independent", new() { EnableIndependentAttributes = true })
+        };
+        var ranked = trials.Select(report =>
+        {
+            var comparison = Compare(baseline, report);
+            var (gains, regressions, unresolved) = comparison.Writes;
+            var recovered = report.Items.Count(i => i.Expected == "created" && !baseline.Items.Single(b => b.Id == i.Id).Correct
+                && gains.Contains(i.Id));
+            return new { report.Trial, report.Group, report.Turns, report.UnknownTurns, report.PendingTurns, report.Unknown, report.Pending,
+                recovered, gains, regressions, unresolved, comparison.Retrieval };
+        }).OrderByDescending(row => row.recovered).ToArray();
+        output.WriteLine(System.Text.Json.JsonSerializer.Serialize(ranked));
+        foreach (var row in ranked)
+        {
+            Assert.Equal([new ItemKey(row.Trial, "language")], row.gains);
+            Assert.Equal(1, row.recovered);
+            Assert.Empty(row.regressions);
+        }
+        foreach (var candidate in trials)
+        {
+            Assert.Equal(samples.Length, candidate.Funnel.Single(s => s.Name == "validation").Entered);
+            Assert.Equal(candidate.Trial == "independent" ? 1 : 2, candidate.Funnel.Single(s => s.Name == "review").Passed);
+            Assert.Equal(0.25, candidate.Recall);
+            Assert.Equal(1, candidate.Precision);
+        }
+    }
+
+    [Fact]
+    public void P11_Keep_route_abstention_in_the_manifest_but_out_of_visible_bound_turns()
+    {
+        var scope = new Scope("synthetic", "auto", "zh", "existing");
+        Case[] manifest = [
+            new("route", scope, new Dictionary<string, string> { ["a"] = "created" }),
+            new("empty", scope, new Dictionary<string, string> { ["a"] = "created" }),
+            new("new", scope, new Dictionary<string, string> { ["a"] = "created", ["b"] = "reused" }),
+            new("partial", scope, new Dictionary<string, string> { ["a"] = "reused", ["b"] = "rejected" })];
+
+        static Observation Turn(string id, string stage, Dictionary<string, Item> items, int slots)
+        {
+            var bound = stage == "route" ? 0 : 1;
+            var extracted = slots == 0 ? 0 : 1;
+            var accepted = items.Values.Count(i => i.Action is "created" or "reused");
+            return new(id, stage, items, slots, Admission: Delivery.Confirmed, Stages: [
+                new("pair", "turn", 1),
+                new("route", "turn", bound, 1 - bound),
+                new("extract", "turn", extracted, bound - extracted),
+                new("decision", "slot", accepted, slots - accepted),
+                new("commit", "transaction", extracted)
+            ]);
+        }
+
+        var report = Assert.Single(Evaluate(manifest, "synthetic-funnel", [
+            Turn("route", "route", new() { ["a"] = new("skipped", "route") }, 0),
+            Turn("empty", "empty", new() { ["a"] = new("empty", "extraction") }, 0),
+            Turn("new", "committed", new() { ["a"] = new("created"), ["b"] = new("reused") }, 2),
+            Turn("partial", "committed", new() { ["a"] = new("reused"), ["b"] = new("rejected") }, 2)]));
+        output.WriteLine(System.Text.Json.JsonSerializer.Serialize(report));
+        Assert.Equal(4, report.Turns);
+        Assert.Equal(4, report.Slots);
+        Assert.Equal([4, 4, 3, 2, 3, 2], report.Funnel.Select(s => s.Passed));
+        Assert.Equal([4, 4, 4, 3, 4, 2], report.Funnel.Select(s => s.Entered));
+        Assert.Equal(2, report.CorrectReuses);
+        Assert.Equal(1d / 3, report.Recall);
+    }
+
+    [Fact]
+    public void P11_Separate_unknown_delivery_duplicate_writes_wrong_targets_and_search_misses()
+    {
+        var scope = new Scope("synthetic", "auto", "zh", "existing");
+        var expected = new Dictionary<string, string> { ["a"] = "created" };
+        Case[] manifest = [
+            new("missing", scope, expected),
+            new("mixed", scope, new Dictionary<string, string> { ["a"] = "created", ["b"] = "reused" }),
+            new("wrong", scope with { Language = "en" }, expected)];
+        var reports = Evaluate(manifest, "baseline", [
+            new("mixed", "committed", new Dictionary<string, Item>
+            {
+                ["a"] = new("created", SearchHit: false, ExtraCopies: 1),
+                ["b"] = new("reused", "wrong_target")
+            }, Slots: 2, Calls: 1),
+            new("wrong", "committed", new Dictionary<string, Item> { ["a"] = new("created", WrongSpace: true) })]);
+        Assert.Equal(2, reports.Length);
+        var mixed = reports.Single(r => r.Group == scope);
+        Assert.Equal(1, mixed.UnknownTurns);
+        Assert.Equal(1, mixed.Unknown);
+        Assert.Null(mixed.Calls);
+        Assert.Null(mixed.Precision);
+        Assert.Equal(0.5, mixed.Recall);
+        Assert.Equal(1, mixed.Errors);
+        Assert.Equal(1, mixed.WrongReuses);
+        Assert.Equal(1, mixed.SearchMisses);
+        var wrong = reports.Single(r => r.Group.Language == "en");
+        Assert.Equal(1, wrong.WrongSpaces);
+        Assert.Equal(0, wrong.Recall);
+        Assert.Equal(0, wrong.Precision);
+    }
+
+    private sealed record StatementResult(CaptureCandidateOutcome Receipt, int Validated, string? Verdict, int Stored)
+    {
+        public Observation AsObservation(string id, string expected)
+        {
+            var verified = Verdict is null ? 0 : 1;
+            var supported = Verdict == "supported" ? 1 : 0;
+            var difference = Validated == 0 ? "validation" : supported == 0 ? "review" : "relation";
+            return new(id, "committed", new Dictionary<string, Item>
+            {
+                ["language"] = new(Receipt.Outcome, Receipt.Outcome == expected ? null : difference, Reason: Receipt.Reason)
+            }, Slots: 1, Calls: 0, WaitMs: 0, Admission: Delivery.NotApplicable,
+                Evidence: "fixed-verdict-and-receipt", Stages: [
+                new("validation", "slot", Validated, 1 - Validated),
+                new("review", "slot", supported, verified - supported),
+                new("commit", "transaction", 1)
+            ]);
+        }
+    }
+
+    private static async Task<StatementResult> ReplayStatementAsync(
+        string kind, string text, string verdict, SessionCaptureOptions options,
+        string? quote = null, string? prior = null)
+    {
+        var store = new CaptureReplayStore();
+        var validator = new ExtractionPlanValidator(new HighConfidenceSecretDetector(), options);
+        var plan = validator.Validate([new(kind, "ui.language", Summary: text, Quotes: [quote ?? text])], text);
+        var turn = store.Turn() with { UserContent = text, Plan = plan };
+        ContextItem[] history = prior is null ? [] : [
+            new(Guid.NewGuid(), turn.WorkspaceId, ContextKind.Fact, "contextdepot.index", null, prior, DateTimeOffset.UnixEpoch)];
+        var prepared = plan.Candidates.ToDictionary(x => x.Index, x => new PreparedCaptureContext(
+            new ContextItem(Guid.NewGuid(), turn.WorkspaceId, Enum.Parse<ContextKind>(kind, true),
+                x.Key, null, x.Summary, DateTimeOffset.UnixEpoch)));
+        var verdicts = new Dictionary<int, string>();
+        await CaptureTurnWorkflow.RunAsync(turn, prepared, verdicts, false, false,
+            (candidate, _) => Task.FromResult(CaptureQualityPolicy.Compare(candidate, history, false, false, history.Length == 0,
+                DateTimeOffset.UnixEpoch, independentAttributes: options.EnableIndependentAttributes)),
+            pending =>
+            {
+                foreach (var item in pending) verdicts.Add(item.Index, verdict);
+                return Task.FromResult<BudgetReservation?>(null);
+            },
+            rows => Task.FromResult(store.Commit(turn.UserEventId, prepared, rows)), empty: history.Length == 0,
+            independentAttributes: options.EnableIndependentAttributes);
+        if (store.Records.Count != 0)
+        {
+            Assert.Equal(text, Assert.Single(store.Records).Content);
+            Assert.Single(verdicts);
+        }
+        var receipt = Assert.Single(store.Receipts[turn.UserEventId]);
+        Assert.Equal(receipt.Outcome == "created", store.Records.Count == 1);
+        return new(receipt, plan.Candidates.Count, verdicts.GetValueOrDefault(receipt.Index), store.Records.Count);
+    }
+
     [Theory]
     [InlineData("preference", "我偏好中文。", "supported", true)]
     [InlineData("preference", "这次用中文", "insufficient", false)]
@@ -48,29 +247,8 @@ public sealed class CaptureReplayTests(ITestOutputHelper output)
     {
         async Task<(int Stored, int Verified)> Replay(SessionCaptureOptions options)
         {
-            var store = new CaptureReplayStore();
-            var validator = new ExtractionPlanValidator(new HighConfidenceSecretDetector(), options);
-            var plan = validator.Validate([new(kind, "ui.language", Summary: text, Quotes: [text])], text);
-            var turn = store.Turn() with { UserContent = text, Plan = plan };
-            var prepared = plan.Candidates.ToDictionary(x => x.Index, x => new PreparedCaptureContext(
-                new ContextItem(Guid.NewGuid(), turn.WorkspaceId, Enum.Parse<ContextKind>(kind, true),
-                    x.Key, null, x.Summary, DateTimeOffset.UnixEpoch)));
-            var verdicts = new Dictionary<int, string>();
-            await CaptureTurnWorkflow.RunAsync(turn, prepared, verdicts, false, false,
-                (candidate, _) => Task.FromResult(CaptureQualityPolicy.Compare(candidate, [], false, false, true,
-                    DateTimeOffset.UnixEpoch)),
-                pending =>
-                {
-                    foreach (var item in pending) verdicts.Add(item.Index, verdict);
-                    return Task.FromResult<BudgetReservation?>(null);
-                },
-                rows => Task.FromResult(store.Commit(turn.UserEventId, prepared, rows)), empty: true);
-            if (store.Records.Count != 0)
-            {
-                Assert.Equal(text, Assert.Single(store.Records).Content);
-                Assert.Single(verdicts);
-            }
-            return (store.Records.Count, verdicts.Count);
+            var observed = await ReplayStatementAsync(kind, text, verdict, options);
+            return (observed.Stored, observed.Verdict is null ? 0 : 1);
         }
 
         var baseline = await Replay(new());

@@ -87,7 +87,7 @@ try
                     {
                         "200" => JsonSerializer.SerializeToNode(new CaptureOutcomeSnapshot(
                             DateTimeOffset.UnixEpoch.AddDays(1), true, DateTimeOffset.UnixEpoch,
-                            new(5, 1, 1, 1, 1, 1), new(4, 1, 1, 1, 1, new(1, 0, 0, 0), new(1, 0, 0, 0, 0))), JsonSerializerOptions.Web),
+                            new(5, 1, 1, 1, 1, 1), new(4, 1, 1, 1, 1, new(1, 0, 0, 0), new(1, 0, 0, 0, 0)), new(0, 0, 1)), JsonSerializerOptions.Web),
                         "403" => JsonSerializer.SerializeToNode(GlobalExceptionHandler.CreateProblem(
                             ApplicationErrorCodes.SettingsForbidden, 403, "example-trace-id", "en-US"), JsonSerializerOptions.Web),
                         "503" => JsonSerializer.SerializeToNode(GlobalExceptionHandler.CreateProblem(
