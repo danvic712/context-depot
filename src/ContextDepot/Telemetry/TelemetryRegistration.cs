@@ -30,6 +30,8 @@ internal static class TelemetryRegistration
         services.AddSingleton<OtlpTransport>();
         services.AddSingleton<ProductSpanSource>();
         services.AddSingleton<TelemetryMetricCollection>();
+        services.AddScoped<Application.AgentSessions.Contracts.ICaptureMetrics>(sp =>
+            sp.GetRequiredService<TelemetryMetricCollection>().CaptureScope());
         services.AddSingleton<OtlpDispatcher>();
         services.AddHostedService(sp => sp.GetRequiredService<TelemetryMetricCollection>());
         services.AddHostedService(sp => sp.GetRequiredService<OtlpDispatcher>());

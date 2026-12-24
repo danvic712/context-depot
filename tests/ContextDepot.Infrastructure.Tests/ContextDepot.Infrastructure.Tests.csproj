@@ -15,4 +15,7 @@
   <ItemGroup>
     <ProjectReference Include="../../src/ContextDepot.Infrastructure/ContextDepot.Infrastructure.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <Compile Include="../Replay/ContinuityReplay.cs" Link="Evaluation/ContinuityReplay.cs" />
+  </ItemGroup>
 </Project>

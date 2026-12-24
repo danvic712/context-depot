@@ -10,13 +10,32 @@ namespace ContextDepot.Application.AgentSessions;
 
 public sealed class MemoryCaptureProcessor(ISessionCaptureAuthorization authorization,
     IMemoryExtractionService extraction, IContextAppService contexts, ISecretDetector secrets,
-    ISessionCapturePlanRepository plans, ISessionCaptureCallBudget budget, ICaptureBatch batch)
+    ISessionCapturePlanRepository plans, ISessionCaptureCallBudget budget, ICaptureBatch batch,
+    Microsoft.Extensions.Options.IOptionsSnapshot<SessionCaptureOptions>? options = null,
+    ICaptureMetrics? metrics = null)
 {
+    /// <summary>Run a reserved extraction. Invalid JSON has no plan, unlike a valid empty response.</summary>
+    public static async Task<ValidatedExtractionPlan?> ExtractPlanAsync(IMemoryExtractionService extractor,
+        ExtractionPlanValidator validator, string user, string assistant, ICaptureMetrics? metrics, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var candidates = await extractor.ExtractAsync(user, assistant, cancellationToken);
+            return validator.Validate(candidates, user);
+        }
+        catch (JsonException)
+        {
+            metrics?.Observe("extraction", "invalid_response");
+            return null;
+        }
+    }
+
     public async Task<CaptureProcessingResult> ProcessAsync(CapturedTurn turn, CancellationToken cancellationToken)
     {
         var workspace = await authorization.AuthorizeAsync(turn, cancellationToken);
         if (workspace is null) return new(SessionCaptureDisposition.Completed, "skipped_unauthorized");
-        if (secrets.Detect(turn.UserContent).IsSecret || secrets.Detect(turn.AssistantContent).IsSecret)
+        var validator = new ExtractionPlanValidator(secrets, options?.Value);
+        if (!validator.CanSend(turn.UserContent) || !validator.CanSend(turn.AssistantContent))
             return new(SessionCaptureDisposition.Completed, "skipped_sensitive");
         var plan = turn.Plan;
         if (plan is null)
@@ -31,17 +50,16 @@ public sealed class MemoryCaptureProcessor(ISessionCaptureAuthorization authoriz
                 "lease_lost" => new(SessionCaptureDisposition.Failed, null, "lease_lost"),
                 _ => new(SessionCaptureDisposition.Retry, null, "budget_wait", reservation.WaitUntil)
             };
-            try
-            {
-                var candidates = await extraction.ExtractAsync(turn.UserContent, turn.AssistantContent, cancellationToken);
-                plan = new ExtractionPlanValidator(secrets).Validate(candidates, turn.UserContent);
-            }
-            catch (JsonException) { return new(SessionCaptureDisposition.Failed, "invalid_extraction_response"); }
+            plan = await ExtractPlanAsync(extraction, validator, turn.UserContent, turn.AssistantContent, metrics, cancellationToken);
+            if (plan is null) return new(SessionCaptureDisposition.Failed, "invalid_extraction_response");
             var stored = await plans.StorePlanAsync(turn, plan, cancellationToken);
             if (stored.Status != "committed") return new(SessionCaptureDisposition.Failed, null, stored.Status);
+            metrics?.Plan(plan);
             turn = turn with { Plan = plan };
         }
-        if (plan.Version == ValidatedExtractionPlan.CurrentVersion)
+        if (plan.Candidates.Any(x => !validator.Safe(x)))
+            return new(SessionCaptureDisposition.Completed, "skipped_sensitive");
+        if (plan.Version is ValidatedExtractionPlan.CurrentVersion or ValidatedExtractionPlan.EvidenceVersion)
         {
             workspace = await authorization.AuthorizeAsync(turn, cancellationToken);
             if (workspace is null) return new(SessionCaptureDisposition.Completed, "skipped_unauthorized");
@@ -58,7 +76,7 @@ public sealed class MemoryCaptureProcessor(ISessionCaptureAuthorization authoriz
             try { prepared = contexts.PrepareCaptureContext(turn, candidate, workspace); }
             catch (ContextDepotApplicationException)
             {
-                var rejected = await plans.RejectCandidateAsync(turn, candidate.Index, "safety_rejected", cancellationToken);
+                var rejected = await plans.RejectCandidateAsync(turn, candidate.Index, CaptureReason.SafetyRejected, cancellationToken);
                 if (rejected.Status != "committed") return new(SessionCaptureDisposition.Failed, created ? "saved" : null, rejected.Status);
                 continue;
             }

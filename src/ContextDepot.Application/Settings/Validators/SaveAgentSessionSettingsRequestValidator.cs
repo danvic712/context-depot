@@ -8,7 +8,7 @@ public sealed class SaveAgentSessionSettingsRequestValidator : AbstractValidator
 {
     public SaveAgentSessionSettingsRequestValidator()
     {
-        RuleFor(request => request).Must(request => request.Enabled.HasValue != request.AllowCaptureEvidence.HasValue)
+        RuleFor(request => request).Must(request => request.Changes().Count() == 1)
             .WithErrorCode(ApplicationErrorCodes.InvalidRequest)
             .WithMessage(ApplicationErrorCodes.InvalidRequest);
     }

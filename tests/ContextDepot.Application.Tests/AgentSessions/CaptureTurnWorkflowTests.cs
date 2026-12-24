@@ -78,20 +78,23 @@ public sealed class CaptureTurnWorkflowTests
     }
 
     [Fact]
-    public async Task Failed_preparation_cannot_force_a_valid_preference_into_verification()
+    public async Task Only_the_prepared_preference_requires_verification()
     {
         const string preference = "我长期偏好使用中文。";
         var literal = new ValidatedMemoryCandidate(0, "preference", Candidate.Key, preference, [new(0, preference.Length, preference)]);
         var plan = new ValidatedExtractionPlan(ValidatedExtractionPlan.CurrentVersion, [literal, Candidate with { Index = 1 }]);
         await CaptureTurnWorkflow.RunAsync(turn with { UserContent = preference, Plan = plan }, items, verdicts, false, false,
-            New, _ => throw new InvalidOperationException(), rows =>
+            New, pending =>
+            {
+                Assert.Equal(literal, Assert.Single(pending));
+                verdicts[0] = "supported";
+                return Task.FromResult<BudgetReservation?>(null);
+            }, rows =>
             {
                 Assert.Equal("created", rows[0].Outcome);
                 Assert.Equal("safety_rejected", rows[1].Reason);
                 return Task.FromResult(new CaptureProcessingResult(SessionCaptureDisposition.Completed));
             });
-        Assert.Single(CaptureQualityPolicy.Required([literal], new Dictionary<int, CaptureCandidateOutcome>(),
-            "以下只是例子。" + preference + "不要采用。"));
     }
 
     [Fact]

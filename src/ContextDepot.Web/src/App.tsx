@@ -56,6 +56,8 @@ const startupFailureReasonKeys = {
 } as const satisfies Record<RequestFailureKind, string>;
 
 const routeLoadingDelayMs = 120;
+// The settings placeholder replaces the whole page. Allow brief navigations to finish without it.
+const settingsLoadingDelayMs = 320;
 
 const KnowledgeSearchDialog = lazy(
   () => import("./features/knowledge/KnowledgeSearchDialog"),
@@ -146,7 +148,9 @@ export default function App() {
     changingPage && !staysInSpaces ? navigation.location : undefined;
   const visibleDestination = useDelayedDestination(
     pendingDestination,
-    routeLoadingDelayMs,
+    pendingDestination?.pathname === "/settings"
+      ? settingsLoadingDelayMs
+      : routeLoadingDelayMs,
   );
   const loadingDestination =
     visibleDestination === pendingDestination ? pendingDestination : undefined;
@@ -327,7 +331,11 @@ export default function App() {
         ) : (
           <RouteContent
             key={routeKey}
-            skipEnter={visibleDestination?.key === location.key}
+            skipEnter={
+              visibleDestination?.key === location.key ||
+              (page === "settings" &&
+                (location.key === "default" || !!location.hash))
+            }
           >
             <ActivitySessionContext value={activitySession}>
               <Outlet context={context} />

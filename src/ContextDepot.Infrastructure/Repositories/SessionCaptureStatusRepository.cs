@@ -75,7 +75,7 @@ public sealed class SessionCaptureStatusRepository(ContextDepotDbContext db) : I
             processing is "pending" or "processing" ? messages.Min(m => m.NextAttemptAt) : route?.State == "pending" ? route.NextAttemptAt : null,
             route?.AttemptCount ?? 0, user?.AttemptCount ?? route?.ExtractionAttemptCount ?? 0,
             user?.ProcessingStage ?? route?.ProcessingStage, user?.ExtractionReason ?? route?.ExtractionReason,
-            terminal && user?.ExtractorVersion == ValidatedExtractionPlan.CurrentVersion
+            terminal && user?.ExtractorVersion is ValidatedExtractionPlan.CurrentVersion or ValidatedExtractionPlan.EvidenceVersion
                 ? PublicResults(user.CandidateOutcomesJson) : null);
         await transaction.CommitAsync(cancellationToken);
         return response;

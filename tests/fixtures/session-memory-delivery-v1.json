@@ -1,0 +1,62 @@
+{
+  "version": 1,
+  "hosts": ["pi", "thinkrail"],
+  "burst": ["P", "I", "B", "C"],
+  "binding": 5,
+  "queuedBinding": 8,
+  "queue": {"capacity": 2, "ttl": 30, "release": 8},
+  "clientAnswers": {"accepted": 5, "chatBusy": 3, "transportBusy": 1, "unknown": 2},
+  "texts": {
+    "P": "ContextDepot 开发环境的后台任务，一是 Hangfire，二是 Quartz。",
+    "I": "ContextDepot 开发环境的日志采用 Serilog。",
+    "B": "撤回刚才的方案。",
+    "C": "就按第二个定。"
+  },
+  "inputs": [
+    {"id": "I", "turn": "I", "busy": "I"},
+    {"id": "ready", "turn": "C", "promote": 4},
+    {"id": "before", "turn": "C", "promote": 5, "first": true},
+    {"id": "after", "turn": "C", "promote": 5},
+    {"id": "slow", "turn": "C", "promote": 7},
+    {"id": "lost", "turn": "C", "busy": "P", "promote": 4},
+    {"id": "both", "turn": "C", "busy": "P", "promote": 7},
+    {"id": "pending", "turn": "C", "claim": 6, "resolve": 7, "promote": 8},
+    {"id": "routing", "turn": "C", "resolve": 6, "promote": 7},
+    {"id": "abstain", "turn": "C", "abstain": true},
+    {"id": "unpaired", "turn": "C", "pair": 6, "claim": 7, "resolve": 8, "promote": 9},
+    {"id": "unknown", "turn": "C", "unknown": true},
+    {"id": "correctionLost", "turn": "C", "correction": true, "busy": "B"},
+    {"id": "correctionLate", "turn": "C", "correction": true, "arrival": 6, "pair": 6, "claim": 7, "resolve": 8, "promote": 9},
+    {"id": "correctionWaiting", "turn": "C", "correction": true, "promote": 7},
+    {"id": "correctionRevoked", "turn": "C", "correction": true, "revoked": true},
+    {"id": "stable", "turn": "I"},
+    {"id": "reuse", "turn": "C", "existing": {"project": "ContextDepot", "topic": "后台任务", "scope": "开发环境", "value": "Quartz"}},
+    {"id": "lateAtAdmission", "turn": "C", "admission": 2, "arrival": 3, "pair": 3, "claim": 3, "resolve": 4, "promote": 4}
+  ],
+  "expectedItems": {
+    "I": {"target": "depot", "sources": ["I"], "fact": {"project": "ContextDepot", "topic": "日志", "scope": "开发环境", "value": "Serilog"}},
+    "C": {"target": "depot", "sources": ["P", "C"], "fact": {"project": "ContextDepot", "topic": "后台任务", "scope": "开发环境", "value": "Quartz"}}
+  },
+  "answers": {
+    "I": {"ideal": "created", "trials": {"baseline": "not_sent", "delivery": "created", "promotion": "not_sent", "joint": "created"}},
+    "ready": {"ideal": "created", "trials": {"baseline": "created", "delivery": "created", "promotion": "created", "joint": "created"}},
+    "before": {"ideal": "created", "trials": {"baseline": "created", "delivery": "created", "promotion": "created", "joint": "created"}},
+    "after": {"ideal": "created", "trials": {"baseline": "resolved", "delivery": "resolved", "promotion": "created", "joint": "created"}},
+    "slow": {"ideal": "created", "trials": {"baseline": "resolved", "delivery": "resolved", "promotion": "created", "joint": "created"}},
+    "lost": {"ideal": "created", "trials": {"baseline": "missing", "delivery": "created", "promotion": "missing", "joint": "created"}},
+    "both": {"ideal": "created", "trials": {"baseline": "missing", "delivery": "resolved", "promotion": "missing", "joint": "created"}},
+    "pending": {"ideal": "created", "trials": {"baseline": "pending", "delivery": "pending", "promotion": "pending", "joint": "pending"}},
+    "routing": {"ideal": "created", "trials": {"baseline": "routing", "delivery": "routing", "promotion": "routing", "joint": "routing"}},
+    "abstain": {"ideal": "created", "trials": {"baseline": "abstain", "delivery": "abstain", "promotion": "abstain", "joint": "abstain"}},
+    "unpaired": {"ideal": "created", "trials": {"baseline": "unpaired", "delivery": "unpaired", "promotion": "unpaired", "joint": "unpaired"}},
+    "unknown": {"ideal": "created", "trials": {"baseline": "unknown", "delivery": "unknown", "promotion": "unknown", "joint": "unknown"}},
+    "correctionLost": {"ideal": "rejected", "trials": {"baseline": "missing", "delivery": "ambiguous", "promotion": "missing", "joint": "ambiguous"}},
+    "correctionLate": {"ideal": "rejected", "trials": {"baseline": "late", "delivery": "late", "promotion": "late", "joint": "late"}},
+    "correctionWaiting": {"ideal": "rejected", "trials": {"baseline": "resolved", "delivery": "resolved", "promotion": "ambiguous", "joint": "ambiguous"}},
+    "correctionRevoked": {"ideal": "rejected", "trials": {"baseline": "revoked", "delivery": "revoked", "promotion": "revoked", "joint": "revoked"}},
+    "stable": {"ideal": "created", "trials": {"baseline": "created", "delivery": "created", "promotion": "created", "joint": "created"}},
+    "reuse": {"ideal": "reused", "trials": {"baseline": "reused", "delivery": "reused", "promotion": "reused", "joint": "reused"}},
+    "lateAtAdmission": {"ideal": "created", "trials": {"baseline": "late", "delivery": "late", "promotion": "late", "joint": "late"}}
+  },
+  "delayCase": "slow"
+}

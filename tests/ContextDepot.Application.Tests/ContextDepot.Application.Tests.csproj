@@ -23,4 +23,7 @@
       <EmbeddedResource Include="../fixtures/markdown-heading-links.json" LogicalName="markdown-heading-links.json" />
     </ItemGroup>
 
+    <ItemGroup>
+        <Compile Include="../Replay/ContinuityReplay.cs" Link="Evaluation/ContinuityReplay.cs" />
+    </ItemGroup>
 </Project>

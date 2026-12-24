@@ -11,6 +11,7 @@ public static class SessionCapturePolicy
     /// <summary>Map denied reservations without rescheduling work beyond retention.</summary>
     public static RouteDecision ReservationDecision(BudgetReservation reservation) => reservation.Status switch
     {
+        "no_match" => new("no_match", ResultCode: "workspace_no_match"),
         "wait" => new("budget_deferred", ResultCode: "budget_deferred", NotBefore: reservation.WaitUntil),
         "expired" => new("expired", ResultCode: "skipped_expired"),
         "exhausted" => new("permanent_failure", ResultCode: "retry_exhausted"),

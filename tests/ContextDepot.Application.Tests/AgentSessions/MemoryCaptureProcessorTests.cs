@@ -69,8 +69,32 @@ public sealed class MemoryCaptureProcessorTests
     public async Task Sensitive_identifiers_or_invalid_keys_never_write(string quote, string key = "project.topic")
     {
         var processor = Create(new MemoryCandidate("fact", key, quote, quote, 0.99m));
-        Assert.Equal("skipped_no_new_memory", (await processor.ProcessAsync(Turn(quote), default)).ResultCode);
+        var sensitive = key == "project.topic";
+        Assert.Equal(sensitive ? "skipped_sensitive" : "skipped_no_new_memory", (await processor.ProcessAsync(Turn(quote), default)).ResultCode);
+        if (sensitive)
+        {
+            budget.VerifyNoOtherCalls();
+            extraction.VerifyNoOtherCalls();
+        }
         contexts.VerifyNoOtherCalls();
+    }
+
+    [Theory]
+    [InlineData("token=synthetic_secret", false)]
+    [InlineData("person@example.invalid", true)]
+    [InlineData("accessToken: synthetic_example", false)]
+    [InlineData("我的token是synthetic_value", false)]
+    [InlineData("我的token是synthetic_value", true)]
+    [InlineData("clientSecret=synthetic_value", false)]
+    [InlineData("refreshToken: synthetic_example", true)]
+    public async Task E06_Assistant_content_blocks_new_and_resumed_work_before_reservation(string text, bool resume)
+    {
+        var processor = Create();
+        var turn = Turn() with { AssistantContent = text, Plan = resume ? new(ValidatedExtractionPlan.CurrentVersion, []) : null };
+        Assert.Equal("skipped_sensitive", (await processor.ProcessAsync(turn, default)).ResultCode);
+        budget.VerifyNoOtherCalls();
+        extraction.VerifyNoOtherCalls();
+        batch.VerifyNoOtherCalls();
     }
 
     [Fact]
@@ -233,4 +257,13 @@ public sealed class MemoryCaptureProcessorTests
         plans.Verify(x => x.SaveCandidateAsync(It.IsAny<CapturedTurn>(), It.IsAny<int>(), It.IsAny<PreparedCaptureContext>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
+
+    [Fact]
+    public async Task Calendar_date_in_reply_does_not_suppress_a_user_decision()
+    {
+        var processor = Create(new MemoryCandidate("decision", "database", Decision, Decision));
+        var result = await processor.ProcessAsync(Turn() with { AssistantContent = "截至 2026-12-21 已完成。" }, default);
+        Assert.Equal("saved", result.ResultCode);
+        extraction.Verify(x => x.ExtractAsync(Decision, "截至 2026-12-21 已完成。", default), Times.Once);
+    }
 }

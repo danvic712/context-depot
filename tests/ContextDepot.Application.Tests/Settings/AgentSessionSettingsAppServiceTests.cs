@@ -12,6 +12,11 @@ public sealed class AgentSessionSettingsAppServiceTests
 {
     [Theory]
     [InlineData("{}")]
+    [InlineData("""{"EnableShortSummaries":true,"EnableVectorGapRecovery":false}""")]
+    [InlineData("""{"EnableDecisionReview":false,"AllowCaptureEvidence":true}""")]
+    [InlineData("""{"Enabled":false,"EnableInlineProjectRouting":true}""")]
+    [InlineData("""{"AllowCaptureEvidence":true,"EnableInlineProjectRouting":false}""")]
+    [InlineData("""{"Enabled":false,"AllowCaptureEvidence":false,"EnableInlineProjectRouting":false}""")]
     [InlineData("{\"Enabled\":true,\"AllowCaptureEvidence\":true}")]
     [InlineData("{\"Enabled\":null}")]
     public async Task Ambiguous_or_empty_update_is_invalid_and_never_writes(string json)
@@ -58,9 +63,31 @@ public sealed class AgentSessionSettingsAppServiceTests
         var result = await service.SaveAsync(new(AllowCaptureEvidence: allow), default);
         Assert.Equal(allow, result.AllowCaptureEvidence);
         Assert.Equal(!allow, result.Enabled);
-        Assert.Equal(3, JsonSerializer.SerializeToElement(result).EnumerateObject().Count());
+        Assert.Equal(10, JsonSerializer.SerializeToElement(result).EnumerateObject().Count());
         repository.VerifyAll();
     }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Inline_routing_saves_only_the_requested_switch(bool enabled)
+    {
+        var request = new SaveAgentSessionSettingsRequest(EnableInlineProjectRouting: enabled);
+        var repository = new Mock<IAgentSessionSettingsRepository>(MockBehavior.Strict);
+        repository.Setup(r => r.SaveAsync(request, default)).Returns(Task.CompletedTask);
+        var saved = new AgentSessionSettingsDto(false, true, true, enabled);
+        repository.Setup(r => r.GetAsync(default)).ReturnsAsync(saved);
+        var service = new AgentSessionSettingsAppService(repository.Object, new SaveAgentSessionSettingsRequestValidator(), new Publisher());
+        Assert.Equal(saved, await service.SaveAsync(request, default));
+        repository.VerifyAll();
+    }
+
+    [Theory]
+    [InlineData("""{"enableShortSummaries":true,"captureEvidenceAvailable":true}""")]
+    [InlineData("""{"enabled":false,"enableEvidenceId":true}""")]
+    public void Rejects_read_only_or_misspelled_switches_even_with_a_valid_change(string json) =>
+        Assert.Throws<JsonException>(() =>
+            JsonSerializer.Deserialize<SaveAgentSessionSettingsRequest>(json, JsonSerializerOptions.Web));
 
     [Fact]
     public async Task Save_failure_is_not_reported_as_success()

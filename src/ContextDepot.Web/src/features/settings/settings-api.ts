@@ -1,18 +1,37 @@
 import { httpRequest } from "@/lib/http-client";
 
+/** Stored session switches and the server-reported readiness of review evidence. */
 export interface AgentSessionSettings {
   enabled: boolean;
   allowCaptureEvidence: boolean;
+  enableInlineProjectRouting: boolean;
+  enableShortSummaries: boolean;
+  enableDecisionReview: boolean;
+  enableQuoteRecovery: boolean;
+  enableEvidenceIds: boolean;
+  enableIndependentAttributes: boolean;
+  enableVectorGapRecovery: boolean;
   captureEvidenceAvailable: boolean;
 }
-export type SessionSettingSwitch = "enabled" | "allowCaptureEvidence";
+/** Writable fields accepted individually by the session settings endpoint. */
+export type SessionSettingSwitch = Exclude<
+  keyof AgentSessionSettings,
+  "captureEvidenceAvailable"
+>;
 
-/** Require both stored switches and server readiness. Discard any additional fields. */
+/** Require all stored switches and server readiness. Discard any additional fields. */
 export function parseAgentSessionSettings(data: unknown): AgentSessionSettings {
   const settings = object(data);
   return {
     enabled: boolean(settings.enabled),
     allowCaptureEvidence: boolean(settings.allowCaptureEvidence),
+    enableInlineProjectRouting: boolean(settings.enableInlineProjectRouting),
+    enableShortSummaries: boolean(settings.enableShortSummaries),
+    enableDecisionReview: boolean(settings.enableDecisionReview),
+    enableQuoteRecovery: boolean(settings.enableQuoteRecovery),
+    enableEvidenceIds: boolean(settings.enableEvidenceIds),
+    enableIndependentAttributes: boolean(settings.enableIndependentAttributes),
+    enableVectorGapRecovery: boolean(settings.enableVectorGapRecovery),
     captureEvidenceAvailable: boolean(settings.captureEvidenceAvailable),
   };
 }
@@ -24,7 +43,7 @@ export function getAgentSessionSettings(signal: AbortSignal) {
     parse: parseAgentSessionSettings,
   });
 }
-/** Submit exactly one switch and read back the confirmed state of both. */
+/** Submit exactly one switch and read back the confirmed settings. */
 export function saveAgentSessionSettings(
   enabled: boolean,
   signal: AbortSignal,
@@ -660,11 +679,122 @@ export function parseProcessing(data: unknown) {
   };
 }
 
-/** Read aggregate counts only on demand. */
+/** Load the current queue separately from completed capture outcomes. */
 export function getProcessing(signal: AbortSignal) {
   return httpRequest({
     url: "/settings/agent-sessions/processing",
     signal,
     parse: parseProcessing,
+  });
+}
+
+function counts<const T extends string>(
+  input: unknown,
+  fields: readonly T[],
+  expected?: number,
+) {
+  const row = object(input);
+  const values = Object.fromEntries(
+    fields.map((key) => [key, number(row[key])]),
+  ) as Record<T, number>;
+  if (
+    fields.reduce((sum, key) => sum + values[key], 0) !==
+    (expected ?? number(row.total))
+  )
+    throw new Error("Invalid capture totals");
+  return values;
+}
+
+/** Missing on older servers. A malformed extension must not discard the base snapshot. */
+function parseWithoutCreated(
+  row: Record<string, unknown>,
+  total: number,
+  actions: { reused: number; rejected: number; skipped: number },
+) {
+  if (!Object.hasOwn(row, "withoutCreatedBreakdown")) return undefined;
+  try {
+    const result = counts(
+      row.withoutCreatedBreakdown,
+      ["reuseOnly", "reuseWithExclusions", "noneAccepted"],
+      total,
+    );
+    if (
+      result.reuseOnly + result.reuseWithExclusions > actions.reused ||
+      result.noneAccepted + result.reuseWithExclusions >
+        actions.rejected + actions.skipped
+    )
+      return null;
+    return result;
+  } catch {
+    return null;
+  }
+}
+
+/** Validate both denominators and allow only known reason keys. */
+export function parseOutcomes(input: unknown) {
+  const row = object(input);
+  const asOf = date(row.asOf);
+  if (!boolean(row.enabled)) return { enabled: false as const, asOf };
+  const windowStart = date(row.windowStart);
+  if (Date.parse(asOf) - Date.parse(windowStart) !== 86400000)
+    throw new Error("Invalid capture window");
+  const turns = object(row.turns);
+  const candidates = object(row.candidates);
+  const actions = counts(candidates, [
+    "created",
+    "reused",
+    "rejected",
+    "skipped",
+  ]);
+  return {
+    enabled: true as const,
+    asOf,
+    windowStart,
+    turns: {
+      total: number(turns.total),
+      ...counts(turns, [
+        "withCreated",
+        "withoutCreated",
+        "noDurableKnowledge",
+        "failed",
+        "other",
+      ]),
+    },
+    withoutCreatedBreakdown: parseWithoutCreated(
+      row,
+      number(turns.withoutCreated),
+      actions,
+    ),
+    candidates: { total: number(candidates.total), ...actions },
+    rejectionReasons: counts(
+      candidates.rejectionReasons,
+      [
+        "invalid_evidence",
+        "semantic_mismatch",
+        "insufficient_support",
+        "safety_rejected",
+      ],
+      actions.rejected,
+    ),
+    skipReasons: counts(
+      candidates.skipReasons,
+      [
+        "conflict",
+        "supersedes",
+        "refinement",
+        "uncertain_relation",
+        "recall_incomplete",
+      ],
+      actions.skipped,
+    ),
+  };
+}
+
+/** Request a fresh management snapshot only while the section is visible. */
+export function getOutcomes(signal: AbortSignal) {
+  return httpRequest({
+    url: "/settings/agent-sessions/outcomes",
+    signal,
+    parse: parseOutcomes,
   });
 }

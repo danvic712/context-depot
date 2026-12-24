@@ -1,3 +1,4 @@
+using ContextDepot.Application.AgentSessions.Contracts;
 using System.Diagnostics;
 using System.Diagnostics.Metrics;
 using ContextDepot.Application.ActivityRecords;
@@ -18,6 +19,22 @@ internal sealed class TelemetryMetricCollection(TelemetryRuntimeState runtime, O
     private const string ActivityLatency = "contextdepot.activity.write_duration";
     private const string TelemetryMeter = "ContextDepot.Telemetry";
     private const string DroppedMetric = "contextdepot.telemetry.dropped";
+    private const string Attempts = "contextdepot.capture.attempts";
+    private const string Duration = "contextdepot.capture.duration";
+
+    private readonly CaptureMetricSink capture = new(clock, logger);
+
+    /// <summary>Fence each request or worker scope against exporter configuration changes.</summary>
+    internal ICaptureMetrics CaptureScope() => capture.CreateScope(runtime.Capture(), RecordCapture);
+
+    private void RecordCapture(long epoch, string stage, string outcome, long started) =>
+        Record(epoch, window =>
+        {
+            TagList tags = new() { { "stage", stage }, { "outcome", outcome } };
+            window.AttemptsCount.Add(1, tags);
+            if (started != 0) window.Elapsed.Record(Stopwatch.GetElapsedTime(started).TotalSeconds, tags);
+        });
+
     private Window? current;
     private Window? collecting;
     private long? failedEpoch;
@@ -135,6 +152,8 @@ internal sealed class TelemetryMetricCollection(TelemetryRuntimeState runtime, O
             HttpDuration = http.CreateHistogram<double>(RequestDuration, "s");
             WriteDuration = activity.CreateHistogram<double>(ActivityLatency, "ms");
             LostWrites = activity.CreateCounter<long>(ActivityLoss);
+            AttemptsCount = diagnostics.CreateCounter<long>(Attempts);
+            Elapsed = diagnostics.CreateHistogram<double>(Duration, "s");
             Dropped = diagnostics.CreateCounter<long>(DroppedMetric);
         }
 
@@ -143,6 +162,8 @@ internal sealed class TelemetryMetricCollection(TelemetryRuntimeState runtime, O
         public Histogram<double> HttpDuration { get; }
         public Histogram<double> WriteDuration { get; }
         public Counter<long> LostWrites { get; }
+        public Counter<long> AttemptsCount { get; }
+        public Histogram<double> Elapsed { get; }
         public Counter<long> Dropped { get; }
 
         private static MetricStreamConfiguration View(Instrument instrument) => (instrument.Meter.Name, instrument.Name) switch
@@ -158,6 +179,8 @@ internal sealed class TelemetryMetricCollection(TelemetryRuntimeState runtime, O
                 TagKeys = [], Boundaries = [1, 5, 10, 25, 50, 100, 250, 500, 1000, 2000]
             },
             (ActivityTelemetry.ScopeName, ActivityLoss) => new MetricStreamConfiguration { TagKeys = [] },
+            (TelemetryMeter, Attempts or Duration) => new MetricStreamConfiguration
+                { CardinalityLimit = 128, TagKeys = ["stage", "outcome"] },
             (TelemetryMeter, DroppedMetric) => new MetricStreamConfiguration { CardinalityLimit = 64, TagKeys = ["signal", "reason"] },
             _ => MetricStreamConfiguration.Drop
         };

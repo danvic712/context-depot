@@ -60,16 +60,7 @@ public sealed class GlobalExceptionHandler(
             .GroupBy(error => error.PropertyName)
             .ToDictionary(group => group.Key, group => group.Select(error =>
                 KnownCode(error.ErrorCode, ApplicationErrorCodes.InvalidRequest)).ToArray());
-        var problem = new ProblemDetails
-        {
-            Status = status,
-            Title = ApplicationErrorMessages.Get(code, locale),
-            Extensions =
-            {
-                ["code"] = code,
-                ["traceId"] = httpContext.TraceIdentifier
-            }
-        };
+        var problem = CreateProblem(code, status, httpContext.TraceIdentifier, locale);
         if (exception is DocumentLinkValidationException links)
             problem.Extensions["linkErrors"] = links.LinkErrors;
         if (fieldCodes is not null)
@@ -89,6 +80,14 @@ public sealed class GlobalExceptionHandler(
             contentType: "application/problem+json", cancellationToken: cancellationToken);
         return true;
     }
+
+    /// <summary>Keep management API examples aligned with the localized error envelope.</summary>
+    internal static ProblemDetails CreateProblem(string code, int status, string traceId, string? locale) => new()
+    {
+        Status = status,
+        Title = ApplicationErrorMessages.Get(code, locale),
+        Extensions = { ["code"] = code, ["traceId"] = traceId }
+    };
 
     private static string KnownCode(string? code, string fallback) =>
         code is not null && ApplicationErrorMessages.Contains(code) ? code : fallback;

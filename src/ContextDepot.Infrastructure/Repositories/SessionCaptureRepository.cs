@@ -304,16 +304,14 @@ public sealed class SessionCaptureRepository(ContextDepotDbContext db, ISessionC
     public Task FinishAsync(CapturedTurn turn, string resultCode, SessionCaptureDisposition disposition, CancellationToken cancellationToken) =>
         FinishAsync(turn, new(disposition, resultCode), cancellationToken);
 
-    public async Task FinishAsync(CapturedTurn turn, CaptureProcessingResult result, CancellationToken cancellationToken)
+    public async Task<SessionCaptureDisposition?> FinishAsync(CapturedTurn turn, CaptureProcessingResult result, CancellationToken cancellationToken)
     {
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
         await SessionCaptureLocks.LockKeyAsync(db, turn.AccessKeyId, cancellationToken);
         var messages = await SessionCaptureLocks.LockTurnAsync(db, turn.UserEventId, turn.AssistantEventId, cancellationToken);
         foreach (var message in messages) await db.Entry(message).ReloadAsync(cancellationToken);
         var now = await SessionCaptureLocks.NowAsync(db, cancellationToken);
-        if (turn.LeaseToken is null || messages.Length != 2 || messages.Any(e => e.AccessKeyId != turn.AccessKeyId || e.WorkspaceId != turn.WorkspaceId || e.Status != "processing" ||
-            e.LeaseToken != turn.LeaseToken || e.LeaseUntil <= now || e.LeaseUntil == null ||
-            (e.CaptureExpiresAt ?? e.CreatedAt.AddHours(options.CurrentValue.RetentionHours)) <= now)) return;
+        if (!OwnsLease(turn, messages, now, options.CurrentValue.RetentionHours)) return null;
         var user = messages.Single(e => e.Phase == "user");
         var saved = HasSavedOutcome(user);
         var disposition = result.Disposition;
@@ -352,5 +350,12 @@ public sealed class SessionCaptureRepository(ContextDepotDbContext db, ISessionC
         }
         await db.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
+        return disposition;
     }
+
+    internal static bool OwnsLease(CapturedTurn turn, SessionCaptureEvent[] messages, DateTimeOffset now, int retentionHours) =>
+        turn.LeaseToken is not null && messages.Length == 2 && messages.All(e =>
+            e.AccessKeyId == turn.AccessKeyId && e.WorkspaceId == turn.WorkspaceId && e.Status == "processing" &&
+            e.LeaseToken == turn.LeaseToken && e.LeaseUntil > now &&
+            (e.CaptureExpiresAt ?? e.CreatedAt.AddHours(retentionHours)) > now);
 }

@@ -43,9 +43,13 @@ public sealed class ReviewEvidenceSettingsTests
     public void Missing_rows_or_unreadable_key_do_not_hide_the_session_switch_or_imply_readiness()
     {
         var keys = new ReviewFingerprintKey(new EphemeralDataProtectionProvider());
-        var values = new Dictionary<string, string> { [AgentSessionSettingsRepository.EnabledKey] = "true" };
+        var values = AgentSessionSettingsRepository.CaptureKeys.ToDictionary(key => key, _ => "false");
+        values[AgentSessionSettingsRepository.EnabledKey] = "true";
         AgentSessionSettingsDto Read() => AgentSessionSettingsRepository.Read(values, keys);
         Assert.Equal(new AgentSessionSettingsDto(true, false, false), Read());
+        values[AgentSessionSettingsRepository.InlineKey] = "true";
+        Assert.True(Read().EnableInlineProjectRouting);
+        values[AgentSessionSettingsRepository.InlineKey] = "false";
         values[ReviewEvidenceSettings.SecretKey] = keys.CreateProtectedKey();
         Assert.Equal(new AgentSessionSettingsDto(true, false, false), Read());
         values[ReviewEvidenceSettings.EnabledKey] = "false";

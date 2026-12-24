@@ -1,8 +1,13 @@
+using ContextDepot.Application.Settings.Dtos;
 using ContextDepot.Application;
 using ContextDepot.Application.AgentSessions;
 using ContextDepot.Application.IndexRepair;
 using ContextDepot.Application.Shared.Exceptions;
 using ContextDepot.Domain.Settings;
+using ContextDepot.Domain.AgentSessions;
+using ContextDepot.Domain.Access;
+using ContextDepot.Domain.Workspaces;
+using ContextDepot.Application.AgentSessions.Dtos;
 using ContextDepot.Infrastructure.Access;
 using ContextDepot.Infrastructure.Migrations;
 using ContextDepot.Infrastructure.Repositories;
@@ -19,6 +24,119 @@ namespace ContextDepot.Infrastructure.Tests;
 
 public sealed class AgentSessionSettingsTests
 {
+    [Fact]
+    public void D01_D02_Terminal_pairs_respect_the_window_both_expiries_and_current_grants()
+    {
+        var now = DateTimeOffset.UnixEpoch;
+        var key = new AccessKey(Guid.NewGuid(), "fixture", "test", "placeholder", now);
+        var grants = new List<WorkspaceAccessGrant> { new(key.Id, Guid.NewGuid(), now), new(key.Id, Guid.NewGuid(), now) };
+        var events = new List<SessionCaptureEvent>();
+        var signatures = new List<CaptureSlotSignature>();
+        SessionCaptureEvent Add(string slots, string code, int space = 0)
+        {
+            var turn = Guid.NewGuid().ToString();
+            SessionCaptureEvent Message(string phase) => new()
+            {
+                Id = Guid.NewGuid(), TurnId = turn, Phase = phase, Status = "completed", ResultCode = code,
+                AccessKeyId = key.Id, WorkspaceId = grants[space].WorkspaceId, CaptureExpiresAt = now.AddMinutes(1),
+                ProcessedAt = now.AddHours(-24), ExtractorVersion = ValidatedExtractionPlan.CurrentVersion
+            };
+            var user = Message("user");
+            events.Add(user);
+            events.Add(Message("assistant"));
+            signatures.Add(new(user.Id, slots));
+            return user;
+        }
+        CaptureOutcomeSnapshot Read() => CaptureOutcomeGroup.Summarize(now,
+            CaptureOutcomeGroup.GroupVisible(events.AsQueryable(), new[] { key }.AsQueryable(),
+                grants.AsQueryable(), signatures.AsQueryable(), new(), now));
+
+        Add("created,reused,conflict", "saved", 1).ExtractorVersion = ValidatedExtractionPlan.EvidenceVersion;
+        Add("invalid_evidence", "skipped_no_new_memory");
+        Add("", "skipped_no_new_memory").ExtractionReason = "no_durable_knowledge";
+        Add("created", "saved").ExtractorVersion = ValidatedExtractionPlan.LegacyVersion;
+        Add("", "retry_exhausted").Status = "failed";
+        Add("created", "saved").ProcessedAt = now;
+        Add("created", "saved").ProcessedAt = now.AddHours(-24).AddTicks(-1);
+        Add("created", "saved").Status = "processing";
+        Add("created", "saved").SessionId = Guid.NewGuid();
+        Add("created", "saved");
+        events[^1].CaptureExpiresAt = now;
+        Add("created", "saved");
+        events.RemoveAt(events.Count - 1);
+        var all = Read();
+        Assert.Equal(new CaptureTurnCounts(5, 1, 1, 1, 1, 1), all.Turns);
+        Assert.Equal(4, all.Candidates!.Total);
+        Assert.Equal(new CaptureWithoutCreatedBreakdown(0, 0, 1), all.WithoutCreatedBreakdown);
+        grants.RemoveAt(1);
+        var restricted = Read();
+        Assert.Equal(4, restricted.Turns!.Total);
+        Assert.Equal(1, restricted.Candidates!.Total);
+        grants.Clear();
+        var revoked = Read();
+        Assert.Equal(0, revoked.Turns!.Total);
+        Assert.Equal(new CaptureWithoutCreatedBreakdown(0, 0, 0), revoked.WithoutCreatedBreakdown);
+    }
+
+    [Fact]
+    public void Disabled_snapshot_omits_the_entire_breakdown()
+    {
+        var json = System.Text.Json.JsonSerializer.Serialize(new CaptureOutcomeSnapshot(DateTimeOffset.UnixEpoch, false),
+            System.Text.Json.JsonSerializerOptions.Web);
+        using var parsed = System.Text.Json.JsonDocument.Parse(json);
+        Assert.Equal(["asOf", "enabled"], parsed.RootElement.EnumerateObject().Select(x => x.Name));
+    }
+
+    [Fact]
+    public void Outcome_query_scopes_terminal_pairs_and_groups_without_materializing_content()
+    {
+        using var db = CreateDb();
+        var sql = CaptureOutcomeGroup.Query(db, new(), DateTimeOffset.UtcNow).ToQueryString();
+        foreach (var token in new[] { "GROUP BY", "session_id IS NULL", "workspace_access_grants", "revoked_at",
+            "processed_at >=", "processed_at <", "capture_expires_at", "jsonb_typeof", "count(DISTINCT", "failed", "completed" })
+            Assert.Contains(token, sql);
+        foreach (var token in new[] { "encrypted_content", "encrypted_extraction_plan", "review_basis", "contextId" })
+            Assert.DoesNotContain(token, sql);
+    }
+
+    [Fact]
+    public void Non_creation_counts_weight_valid_signatures_once_per_turn()
+    {
+        var snapshot = CaptureOutcomeGroup.Summarize(DateTimeOffset.UnixEpoch, [
+            new("none", "reused,same_turn", 3), new("none", "invalid_evidence,reused", 2),
+            new("none", "conflict,insufficient_support", 1), new("none", "same_turn,reused", 1)]);
+        Assert.Equal(new CaptureWithoutCreatedBreakdown(3, 2, 1), snapshot.WithoutCreatedBreakdown);
+        Assert.Equal(new CaptureTurnCounts(7, 0, 0, 6, 0, 1), snapshot.Turns);
+        Assert.Equal(new CaptureCandidateCounts(12, 0, 8, 3, 1, new(2,0,1,0), new(1,0,0,0,0)), snapshot.Candidates);
+
+        var excluded = CaptureOutcomeGroup.Summarize(DateTimeOffset.UnixEpoch, [
+            new("failed", "reused", 1), new("saved", "created,same_turn", 1),
+            new("empty", "", 1), new("other", "reused", 1), new("none", "?", 1)]);
+        var json = System.Text.Json.JsonSerializer.SerializeToElement(excluded, System.Text.Json.JsonSerializerOptions.Web);
+        var counts = json.GetProperty("withoutCreatedBreakdown");
+        Assert.Equal(0, counts.GetProperty("reuseOnly").GetInt64());
+        Assert.Equal(0, counts.GetProperty("reuseWithExclusions").GetInt64());
+        Assert.Equal(0, counts.GetProperty("noneAccepted").GetInt64());
+    }
+
+    [Fact]
+    public void Outcome_counts_preserve_whole_turn_integrity_and_original_slot_counts()
+    {
+        var now = DateTimeOffset.UnixEpoch;
+        var result = CaptureOutcomeGroup.Summarize(now, [
+            new("failed", "created", 1), new("saved", "created,reused,conflict", 1),
+            new("none", "invalid_evidence", 1), new("empty", "", 1), new("other", "", 1)]);
+        Assert.Equal(now.AddDays(-1), result.WindowStart);
+        Assert.Equal(new CaptureTurnCounts(5, 1, 1, 1, 1, 1), result.Turns);
+        Assert.Equal(new CaptureCandidateCounts(4, 1, 1, 1, 1, new(1,0,0,0), new(1,0,0,0,0)), result.Candidates);
+        var other = CaptureOutcomeGroup.Summarize(now, [
+            new("saved", "created,?", 2), new("none", "created", 1), new("saved", "reused", 1),
+            new("empty", "created", 1), new("none", "reused,reused", 3)]);
+        Assert.Equal(new CaptureTurnCounts(8, 0, 0, 3, 0, 5), other.Turns);
+        Assert.Equal(6, other.Candidates!.Reused);
+        Assert.Equal(6, other.Candidates.Total);
+    }
+
     [Fact]
     public void Processing_and_timeout_queries_translate_without_reading_messages()
     {
@@ -46,6 +164,8 @@ public sealed class AgentSessionSettingsTests
             Id = (Guid)initial.Values[row, 0]!, Key = ((string)initial.Values[row, 1]!)["ContextDepot:".Length..],
             UpdatedAt = (DateTimeOffset)initial.Values[row, 2]!, ValueJson = (string)initial.Values[row, 3]!
         }).ToList();
+        foreach (var key in AgentSessionSettingsRepository.CaptureKeys.Except([AgentSessionSettingsRepository.EnabledKey]))
+            records.Add(new() { Key = key, ValueJson = "false" });
         if (enabled is not null) records.Add(new() { Key = "AgentSessions:Enabled", ValueJson = enabled });
         var activity = new AddOtlpActivityRecords().UpOperations.OfType<InsertDataOperation>()
             .Single(operation => operation.Table == "application_settings");
@@ -62,7 +182,7 @@ public sealed class AgentSessionSettingsTests
         records.Single(record => record.Key == "Retrieval:Search:DefaultLimit").ValueJson = "17";
         var snapshot = new DatabaseApplicationSettingsSnapshotBuilder().Build(records);
 
-        Assert.Equal(16, snapshot.Count);
+        Assert.Equal(23, snapshot.Count);
         Assert.Equal("false", snapshot[ActivityCollectionKey]);
         Assert.Equal("dark", snapshot["ContextDepot:Appearance:Theme"]);
         Assert.Equal("17", snapshot["ContextDepot:Retrieval:Search:DefaultLimit"]);
@@ -99,6 +219,232 @@ public sealed class AgentSessionSettingsTests
         Assert.Equal("ApplicationSettingValueInvalid", Assert.Throws<InvalidOperationException>(() =>
             new DatabaseApplicationSettingsSnapshotBuilder().Build(Records(value))).Message);
 
+    private static ServiceProvider CreateSessionServices(ConfigurationManager config)
+    {
+        config["ConnectionStrings:ContextDepot"] = "Host=127.0.0.1;Port=1;Database=unused;Username=unused";
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddContextDepotApplication(config);
+        services.AddContextDepotInfrastructure(config);
+        return services.BuildServiceProvider();
+    }
+
+    [Fact]
+    public async Task Session_storage_translates_unavailability_but_preserves_cancellation()
+    {
+        Task<int> Timeout() => Task.FromException<int>(new TimeoutException());
+        var error = await Assert.ThrowsAsync<ContextDepotApplicationException>(() =>
+            SessionSettingsStorage.ExecuteAsync(Timeout, default));
+        Assert.Equal(ApplicationErrorCodes.DatabaseUnavailable, error.ErrorCode);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            SessionSettingsStorage.ExecuteAsync(Timeout, new CancellationToken(true)));
+    }
+
+    [Fact]
+    public void Configuration_reload_preserves_the_published_snapshot_and_later_database_updates()
+    {
+        using var config = new ConfigurationManager();
+        using var services = CreateSessionServices(config);
+        var provider = services.GetRequiredService<DatabaseApplicationSettingsConfigurationProvider>();
+        var monitor = services.GetRequiredService<IOptionsMonitor<SessionCaptureOptions>>();
+        var snapshot = new DatabaseApplicationSettingsSnapshotBuilder().Build(Records("true"));
+        provider.Publish(snapshot);
+        ((IConfigurationRoot)config).Reload();
+        Assert.True(provider.HasSameSnapshot(snapshot));
+        Assert.True(monitor.CurrentValue.Enabled);
+        provider.PublishSessionMemory(AgentSessionSettingsRepository.InlineKey, true);
+        Assert.True(monitor.CurrentValue.EnableInlineProjectRouting);
+    }
+
+    [Fact]
+    public void Configuration_indexer_cannot_forge_database_settings_or_contaminate_the_next_save()
+    {
+        using var config = new ConfigurationManager();
+        using var services = CreateSessionServices(config);
+        var provider = services.GetRequiredService<DatabaseApplicationSettingsConfigurationProvider>();
+        var monitor = services.GetRequiredService<IOptionsMonitor<SessionCaptureOptions>>();
+        config[AgentSessionSettingsRepository.EnabledKey] = "true";
+        Assert.False(monitor.CurrentValue.Enabled);
+        provider.Publish(new DatabaseApplicationSettingsSnapshotBuilder().Build(Records()));
+        config[AgentSessionSettingsRepository.InlineKey] = "true";
+        provider.PublishSessionMemory(AgentSessionSettingsRepository.EnabledKey, true);
+        Assert.True(monitor.CurrentValue.Enabled);
+        Assert.False(monitor.CurrentValue.EnableInlineProjectRouting);
+    }
+
+    [Fact]
+    public void Rebuilding_configuration_sources_keeps_database_refresh_connected()
+    {
+        using var config = new ConfigurationManager();
+        using var services = CreateSessionServices(config);
+        var provider = services.GetRequiredService<DatabaseApplicationSettingsConfigurationProvider>();
+        var monitor = services.GetRequiredService<IOptionsMonitor<SessionCaptureOptions>>();
+        provider.Publish(new DatabaseApplicationSettingsSnapshotBuilder().Build(Records("true")));
+        config.Sources.Insert(0, new Microsoft.Extensions.Configuration.Memory.MemoryConfigurationSource());
+        Assert.True(monitor.CurrentValue.Enabled);
+        provider.PublishSessionMemory(AgentSessionSettingsRepository.EnabledKey, false);
+        Assert.False(monitor.CurrentValue.Enabled);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("\"true\"")]
+    [InlineData("1")]
+    [InlineData("null")]
+    public void Missing_or_invalid_capture_settings_return_database_unavailable(string? value)
+    {
+        var rows = Records().ToDictionary(r => r.Key, r => r.ValueJson);
+        const string key = "AgentSessions:EnableEvidenceIds";
+        if (value is null) rows.Remove(key);
+        else rows[key] = value;
+        var keys = new ReviewFingerprintKey(new Microsoft.AspNetCore.DataProtection.EphemeralDataProtectionProvider());
+        var error = Assert.Throws<ContextDepotApplicationException>(() => AgentSessionSettingsRepository.Read(rows, keys));
+        Assert.Equal(ApplicationErrorCodes.DatabaseUnavailable, error.ErrorCode);
+    }
+
+    [Theory]
+    [InlineData("true")]
+    [InlineData("false")]
+    [InlineData("invalid")]
+    public void Database_switches_ignore_environment_before_and_after_publication(string value)
+    {
+        var prefix = $"SESSION_{Guid.NewGuid():N}_";
+        var variables = AgentSessionSettingsRepository.CaptureKeys.Select(key => prefix + key.Replace(":", "__")).ToArray();
+        foreach (var variable in variables) Environment.SetEnvironmentVariable(variable, value);
+        try
+        {
+            using var config = new ConfigurationManager();
+            using var container = CreateSessionServices(config);
+            // Even a provider added last must not control any switch or break startup.
+            config.AddEnvironmentVariables(prefix);
+            var monitor = container.GetRequiredService<IOptionsMonitor<SessionCaptureOptions>>();
+            var provider = container.GetRequiredService<DatabaseApplicationSettingsConfigurationProvider>();
+            foreach (var key in AgentSessionSettingsRepository.CaptureKeys)
+                Assert.Equal(value, config[key]);
+            Assert.All(AgentSessionSettingsRepository.CaptureKeys, key =>
+                Assert.False(ReadCaptureFlag(monitor.CurrentValue, key)));
+            var builder = new DatabaseApplicationSettingsSnapshotBuilder();
+            var rows = Records("true");
+            foreach (var row in rows.Where(row => AgentSessionSettingsRepository.CaptureKeys.Contains(row.Key)))
+                row.ValueJson = "true";
+            provider.Publish(builder.Build(rows));
+            Assert.All(AgentSessionSettingsRepository.CaptureKeys, key =>
+                Assert.True(ReadCaptureFlag(monitor.CurrentValue, key)));
+            provider.Publish(builder.Build(Records()));
+            Assert.All(AgentSessionSettingsRepository.CaptureKeys, key =>
+                Assert.False(ReadCaptureFlag(monitor.CurrentValue, key)));
+        }
+        finally
+        {
+            foreach (var variable in variables) Environment.SetEnvironmentVariable(variable, null);
+        }
+    }
+
+    private static bool ReadCaptureFlag(SessionCaptureOptions options, string key) =>
+        Assert.IsType<bool>(typeof(SessionCaptureOptions).GetProperty(key.Split(':')[1])?.GetValue(options));
+
+    [Theory]
+    [InlineData("EnableInlineProjectRouting")]
+    [InlineData("EnableShortSummaries")]
+    [InlineData("EnableDecisionReview")]
+    [InlineData("EnableQuoteRecovery")]
+    [InlineData("EnableEvidenceIds")]
+    [InlineData("EnableIndependentAttributes")]
+    [InlineData("EnableVectorGapRecovery")]
+    public async Task Quality_switch_publishes_only_its_own_boolean_and_survives_refresh(string field)
+    {
+        using var config = new ConfigurationManager();
+        using var services = CreateSessionServices(config);
+        var provider = services.GetRequiredService<DatabaseApplicationSettingsConfigurationProvider>();
+        var builder = services.GetRequiredService<DatabaseApplicationSettingsSnapshotBuilder>();
+        var monitor = services.GetRequiredService<IOptionsMonitor<SessionCaptureOptions>>();
+        var loader = services.GetRequiredService<DatabaseApplicationSettingsSnapshotLoader>();
+        var rows = Records();
+        provider.Publish(builder.Build(rows));
+        var key = "AgentSessions:" + field;
+        foreach (var enabled in new[] { true, false })
+        {
+            var json = System.Text.Json.JsonSerializer.Serialize(new Dictionary<string, bool> { [field] = enabled });
+            var request = System.Text.Json.JsonSerializer.Deserialize<SaveAgentSessionSettingsRequest>(json)!;
+            Assert.Equal((key, enabled), AgentSessionSettingsRepository.Setting(request));
+            await loader.SaveAndPublishSessionAsync(request, _ =>
+            {
+                rows.Single(r => r.Key == key).ValueJson = enabled ? "true" : "false";
+                return Task.CompletedTask;
+            }, default);
+            Assert.All(AgentSessionSettingsRepository.CaptureKeys, k =>
+                Assert.Equal(enabled && k == key, ReadCaptureFlag(monitor.CurrentValue, k)));
+            var stored = rows.ToDictionary(r => r.Key, r => r.ValueJson);
+            var dto = AgentSessionSettingsRepository.Read(stored,
+                new ReviewFingerprintKey(new Microsoft.AspNetCore.DataProtection.EphemeralDataProtectionProvider()));
+            var response = System.Text.Json.JsonSerializer.SerializeToElement(dto, System.Text.Json.JsonSerializerOptions.Web);
+            Assert.Equal(enabled, response.GetProperty(System.Text.Json.JsonNamingPolicy.CamelCase.ConvertName(field)).GetBoolean());
+            provider.Publish(builder.Build(rows));
+            Assert.Equal(enabled, ReadCaptureFlag(monitor.CurrentValue, key));
+        }
+        rows.Single(r => r.Key == key).ValueJson = "\"true\"";
+        Assert.Throws<InvalidOperationException>(() => builder.Build(rows));
+        Assert.Throws<InvalidOperationException>(() => builder.Build(rows.Where(r => r.Key != key)));
+    }
+
+    [Fact]
+    public async Task Inline_routing_uses_the_database_snapshot_and_publishes_only_after_save()
+    {
+        const string key = "AgentSessions:EnableInlineProjectRouting";
+        using var config = new ConfigurationManager();
+        using var container = CreateSessionServices(config);
+        var provider = container.GetRequiredService<DatabaseApplicationSettingsConfigurationProvider>();
+        var builder = container.GetRequiredService<DatabaseApplicationSettingsSnapshotBuilder>();
+        var monitor = container.GetRequiredService<IOptionsMonitor<SessionCaptureOptions>>();
+        Assert.False(monitor.CurrentValue.EnableInlineProjectRouting);
+        provider.Publish(builder.Build(Records("true")));
+        var loader = new DatabaseApplicationSettingsSnapshotLoader(container.GetRequiredService<IServiceScopeFactory>(),
+            provider, builder, Microsoft.Extensions.Logging.Abstractions.NullLogger<DatabaseApplicationSettingsSnapshotLoader>.Instance);
+        Assert.False(monitor.CurrentValue.EnableInlineProjectRouting);
+        var request = new SaveAgentSessionSettingsRequest(EnableInlineProjectRouting: true);
+        Assert.Equal((key, true), AgentSessionSettingsRepository.Setting(request));
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            loader.SaveAndPublishSessionAsync(request, _ => throw new InvalidOperationException(), default));
+        Assert.False(monitor.CurrentValue.EnableInlineProjectRouting);
+        await loader.SaveAndPublishSessionAsync(request, _ => Task.CompletedTask, default);
+        Assert.True(monitor.CurrentValue.EnableInlineProjectRouting);
+        Assert.True(monitor.CurrentValue.Enabled);
+        await loader.SaveAndPublishSessionAsync(new(EnableInlineProjectRouting: false), _ => Task.CompletedTask, default);
+        Assert.False(monitor.CurrentValue.EnableInlineProjectRouting);
+        Assert.True(monitor.CurrentValue.Enabled);
+        var rows = Records();
+        rows.Single(r => r.Key == key).ValueJson = "\"true\"";
+        Assert.Throws<InvalidOperationException>(() => builder.Build(rows));
+        Assert.Throws<InvalidOperationException>(() => builder.Build(rows.Where(r => r.Key != key)));
+    }
+
+    [Fact]
+    public void Capture_migration_seeds_false_without_overwriting_an_existing_value()
+    {
+        using var db = CreateDb();
+        Assert.Contains("20261221090000_AddCaptureQualitySettings", db.Database.GetMigrations());
+        var migrator = db.GetService<IMigrator>();
+        const string previous = "20261217090000_AddCaptureFingerprint";
+        const string current = "20261221090000_AddCaptureQualitySettings";
+        var upgrade = migrator.GenerateScript(previous, current);
+        var downgrade = migrator.GenerateScript(current, previous);
+        Assert.Equal(System.Data.ConnectionState.Closed, db.Database.GetDbConnection().State);
+        var migration = new AddCaptureQualitySettings();
+        var sql = Assert.IsType<SqlOperation>(Assert.Single(migration.UpOperations)).Sql;
+        Assert.Contains("'AgentSessions:EnableInlineProjectRouting', 'false'::jsonb", sql);
+        Assert.Contains("ON CONFLICT (normalized_key) DO UPDATE SET key = EXCLUDED.key;", sql);
+        var rollback = Assert.IsType<SqlOperation>(Assert.Single(migration.DownOperations)).Sql;
+        Assert.Contains(sql, upgrade);
+        Assert.Contains(rollback, downgrade);
+        Assert.Contains("WHERE (id, normalized_key) IN", rollback);
+        foreach (var key in AgentSessionSettingsRepository.CaptureKeys.Except([AgentSessionSettingsRepository.EnabledKey]))
+        {
+            Assert.Contains($"'{key}', 'false'::jsonb", sql);
+            Assert.Contains(key.ToLowerInvariant(), rollback);
+        }
+        Assert.DoesNotContain("'AgentSessions:Enabled'", sql);
+    }
+
     [Fact]
     public void Snapshot_requires_enabled_key() =>
         Assert.Equal("ApplicationSettingsMissing", Assert.Throws<InvalidOperationException>(() =>
@@ -120,7 +466,7 @@ public sealed class AgentSessionSettingsTests
 
         var snapshot = new DatabaseApplicationSettingsSnapshotBuilder().Build(records);
 
-        Assert.Equal(16, snapshot.Count);
+        Assert.Equal(23, snapshot.Count);
         Assert.False(snapshot.ContainsKey("ContextDepot:IndexRepair:PollIntervalSeconds"));
     }
 
@@ -138,7 +484,7 @@ public sealed class AgentSessionSettingsTests
 
         var snapshot = new DatabaseApplicationSettingsSnapshotBuilder().Build(records);
 
-        Assert.Equal(16, snapshot.Count);
+        Assert.Equal(23, snapshot.Count);
         Assert.DoesNotContain(snapshot.Keys, item => item.Contains("PollIntervalSeconds", StringComparison.OrdinalIgnoreCase));
     }
 
@@ -428,14 +774,11 @@ public sealed class AgentSessionSettingsTests
         Environment.SetEnvironmentVariable(prefix + "AgentSessions__MaxAttempts", "4");
         try
         {
-            var source = new DatabaseApplicationSettingsConfigurationSource();
-            var configuration = new ConfigurationBuilder().AddEnvironmentVariables(prefix).Add(source).Build();
-            using var configurationLifetime = (IDisposable)configuration;
-            var provider = source.Provider!;
+            using var config = new ConfigurationManager();
+            config.AddEnvironmentVariables(prefix);
+            using var container = CreateSessionServices(config);
+            var provider = container.GetRequiredService<DatabaseApplicationSettingsConfigurationProvider>();
             provider.Publish(new DatabaseApplicationSettingsSnapshotBuilder().Build(Records()));
-            var services = new ServiceCollection();
-            services.AddOptions<SessionCaptureOptions>().Bind(configuration.GetSection("AgentSessions"));
-            using var container = services.BuildServiceProvider();
             var monitor = container.GetRequiredService<IOptionsMonitor<SessionCaptureOptions>>();
             Assert.False(monitor.CurrentValue.Enabled);
             Assert.Equal(4, monitor.CurrentValue.MaxAttempts);
@@ -455,4 +798,33 @@ public sealed class AgentSessionSettingsTests
     private static ContextDepotDbContext CreateDb() => new(
         new DbContextOptionsBuilder<ContextDepotDbContext>().UseNpgsql("Host=localhost;Database=unused").Options,
         new WorkspaceAccessContext());
+
+    [Fact]
+    public void Every_public_rejection_and_skip_reason_has_one_counter()
+    {
+        var reasons = new[] { "invalid_evidence", "semantic_mismatch", "insufficient_support", "safety_rejected",
+            "conflict", "supersedes", "refinement", "uncertain_relation", "recall_incomplete" };
+        var snapshot = CaptureOutcomeGroup.Summarize(DateTimeOffset.UnixEpoch,
+            reasons.Select(reason => new CaptureOutcomeGroup("none", reason, 1)));
+        var counts = snapshot.Candidates!;
+        Assert.Equal(4, counts.Rejected);
+        Assert.Equal(5, counts.Skipped);
+        var json = System.Text.Json.JsonSerializer.SerializeToElement(counts, System.Text.Json.JsonSerializerOptions.Web);
+        var counters = json.GetProperty("rejectionReasons").EnumerateObject()
+            .Concat(json.GetProperty("skipReasons").EnumerateObject()).ToArray();
+        Assert.Equal(reasons, counters.Select(x => x.Name));
+        Assert.All(counters, x => Assert.Equal(1, x.Value.GetInt64()));
+    }
+
+    [Fact]
+    public void Same_turn_reuse_requires_an_earlier_created_or_reused_slot()
+    {
+        var result = CaptureOutcomeGroup.Summarize(DateTimeOffset.UnixEpoch, [
+            new("none", "same_turn", 1), new("none", "conflict,same_turn", 1),
+            new("saved", "same_turn,created", 1), new("none", "reused,same_turn", 1),
+            new("saved", "created,same_turn,same_turn", 1)]);
+        Assert.Equal(new CaptureTurnCounts(5, 0, 1, 1, 0, 3), result.Turns);
+        Assert.Equal(5, result.Candidates!.Total);
+        Assert.Equal(4, result.Candidates.Reused);
+    }
 }

@@ -1,7 +1,9 @@
+using ContextDepot.Application.AgentSessions;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using ContextDepot.Application.AgentSessions.Dtos;
+using ContextDepot.Application.AgentSessions.Enums;
 using ContextDepot.Infrastructure.Exceptions;
 
 namespace ContextDepot.Infrastructure.AgentSessions;
@@ -12,12 +14,16 @@ public static class CapturePlanCodec
     public static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { MaxDepth = 8 };
     public static string Serialize(ValidatedExtractionPlan plan)
     {
-        if (plan.Version is not (ValidatedExtractionPlan.CurrentVersion or ValidatedExtractionPlan.LegacyVersion) ||
+        if (plan.Version is not (ValidatedExtractionPlan.CurrentVersion or ValidatedExtractionPlan.EvidenceVersion or ValidatedExtractionPlan.LegacyVersion) ||
+            (plan.ReviewHints is { } hints && (plan.Version != ValidatedExtractionPlan.EvidenceVersion ||
+                (hints & ~(CaptureReviewHints.ShortSummaries | CaptureReviewHints.Decisions)) != 0)) ||
             plan.Candidates is null || plan.Candidates.Any(x => x is null) ||
             (plan.Version == ValidatedExtractionPlan.LegacyVersion && plan.Rejected is not null) ||
             !ValidSlots(plan) ||
             plan.Candidates.Any(x => string.IsNullOrEmpty(x.Key) || x.Key.Length > 200 ||
-                x.Kind is not ("fact" or "preference" or "goal" or "decision") || x.Summary is not { Length: >= 8 and <= 2000 } ||
+                x.Kind is not ("fact" or "preference" or "goal" or "decision") || !ExtractionPlanValidator.ValidSummary(x.Summary, x.Key,
+                    plan.Version == ValidatedExtractionPlan.EvidenceVersion &&
+                    (plan.ReviewHints is null || plan.ReviewHints.Value.HasFlag(CaptureReviewHints.ShortSummaries))) ||
                 x.Evidence is not { Count: >= 1 and <= 3 } ||
                 x.Evidence.Any(e => e is null || e.Start < 0 || e.Length <= 0 || e.Text is null || e.Length != e.Text.Length) ||
                 x.Evidence.Sum(e => e.Length) > 2000 ||
@@ -32,7 +38,7 @@ public static class CapturePlanCodec
         var rejected = plan.Rejected ?? [];
         var count = plan.Candidates.Count + rejected.Count;
         if (count > 3 || rejected.Any(x => x is null || x.Outcome != "rejected" ||
-            x.Reason is not ("invalid_evidence" or "semantic_mismatch" or "safety_rejected"))) return false;
+            x.Reason is not (CaptureReason.InvalidEvidence or CaptureReason.SemanticMismatch or CaptureReason.SafetyRejected))) return false;
         var indices = plan.Candidates.Select(x => x.Index).ToArray();
         return indices.SequenceEqual(indices.Order()) &&
             indices.Concat(rejected.Select(x => x.Index)).Order().SequenceEqual(Enumerable.Range(0, count));

@@ -228,4 +228,34 @@ public sealed class KnowledgeReviewTests
         Assert.Equal(2, detail.Targets.Length);
         Assert.Contains(detail.Targets, t => t.Id == other.Id && t.MatchReason == "recommended");
     }
+
+    [Theory]
+    [InlineData("orders 生产环境请求超时为 60 秒。", "billing 生产环境请求超时为 90 秒。")]
+    [InlineData("orders 生产环境禁止自动部署。", "billing 生产环境允许自动部署。")]
+    public async Task Same_key_cannot_authorize_a_different_service_in_an_older_capture(string history, string claim)
+    {
+        var original = new ContextItem(Guid.CreateVersion7(), item.WorkspaceId, ContextKind.Fact,
+            "project.prod.rule", null, history, now);
+        var prior = ReviewPolicy.Create(item.WorkspaceId, "capture", "supersedes", [original], now);
+        prior.Workspace = issue.Workspace;
+        repo.Setup(x => x.FindAsync(prior.Id, ct)).ReturnsAsync(prior);
+        repo.Setup(x => x.EvidenceAsync(prior, It.IsAny<DateTimeOffset>(), ct)).ReturnsAsync(
+            new ReviewEvidence("available", [new(0, claim, original.Key!, "fact", [claim])], now.AddHours(1)));
+        repo.Setup(x => x.MatchesAsync(item.WorkspaceId, It.IsAny<string>(), It.IsAny<string?>(),
+            It.IsAny<DateTimeOffset>(), ct)).ReturnsAsync([original]);
+        var detail = await service.DetailAsync(prior.Id, original.Id, ct);
+        Assert.True(detail.RequiresTargetConfirmation);
+        foreach (var action in new[] { "adopt", "supplement", "archive" })
+        {
+            Assert.False(detail.AllowedActions.Single(x => x.Name == action).Enabled);
+            var cmd = new ReviewCommand(1, action, original.Id, action == "supplement" ? claim : null,
+                CoexistenceConfirmed: action == "supplement", TargetConfirmed: true, TargetToken: detail.TargetToken);
+            var error = await Assert.ThrowsAsync<ContextDepotApplicationException>(() => service.PreviewAsync(prior.Id, cmd, ct));
+            Assert.Equal(ApplicationErrorCodes.ContextConcurrencyConflict, error.ErrorCode);
+            await Assert.ThrowsAsync<ContextDepotApplicationException>(() => service.DecideAsync(prior.Id,
+                cmd with { RequestId = Guid.CreateVersion7(), PreviewToken = "stale" }, ct));
+        }
+        Assert.Empty(prior.Actions);
+        Assert.Equal(ContextStatus.Active, original.Status);
+    }
 }

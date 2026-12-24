@@ -33,6 +33,8 @@ public static partial class RoutingEvidence
     private static partial Regex Quoted();
     [GeneratedRegex(@"忽略.{0,12}路由|系统消息[：:]|不要管允许列表|ignore.{0,16}routing|disregard the allowlist|^\s*system:|(?:select|选择)\s*c[0-9]+\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.NonBacktracking)]
     private static partial Regex Directive();
+
+    internal static bool HasDirective(string text) => Directive().IsMatch(text);
     [GeneratedRegex(@"(?:参考|对照|借鉴|例如|比如|举例|for example[, ]+|such as |compared to |for comparison[, ]+|using the example of )[^。，,；;\r\n]*", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.NonBacktracking)]
     private static partial Regex Comparison();
 

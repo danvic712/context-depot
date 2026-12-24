@@ -21,14 +21,14 @@ export function SessionMemorySettings() {
   const { refresh: refreshReviews } = useReviewSummary();
   const resource = useSettingsResource(getAgentSessionSettings);
   const [saved, setSaved] = useState<AgentSessionSettings>();
-  const [saving, setSaving] = useState(false);
+  const [saving, setSaving] = useState<SessionSettingSwitch>();
   const [saveError, setSaveError] = useState<RequestFailure>();
   const request = useRef<AbortController | null>(null);
   useEffect(() => () => request.current?.abort(), []);
 
   const data =
     resource.pending || resource.error ? undefined : (saved ?? resource.data);
-  const busy = saving || resource.pending;
+  const busy = saving !== undefined || resource.pending;
   const lastAccess = useRef<boolean | undefined>(undefined);
   const effectiveAccess =
     data && data.allowCaptureEvidence && data.captureEvidenceAvailable;
@@ -42,6 +42,15 @@ export function SessionMemorySettings() {
       refreshReviews();
     lastAccess.current = effectiveAccess;
   }, [effectiveAccess, refreshReviews]);
+  // One automatic reconciliation per disagreement, even if both snapshots remain stale.
+  const checkedMismatch = useRef(false);
+  function reconcileSnapshots(consistent: boolean) {
+    if (consistent) checkedMismatch.current = false;
+    else if (!checkedMismatch.current && !request.current) {
+      checkedMismatch.current = true;
+      reload();
+    }
+  }
   function reload() {
     setSaved(undefined);
     resource.refresh();
@@ -50,7 +59,7 @@ export function SessionMemorySettings() {
     if (request.current || !data) return;
     const controller = new AbortController();
     request.current = controller;
-    setSaving(true);
+    setSaving(field);
     setSaveError(undefined);
     try {
       const result = await saveAgentSessionSettings(
@@ -67,7 +76,7 @@ export function SessionMemorySettings() {
     } finally {
       if (!controller.signal.aborted) {
         request.current = null;
-        setSaving(false);
+        setSaving(undefined);
       }
     }
   }
@@ -109,7 +118,13 @@ export function SessionMemorySettings() {
           compact
         />
       )}
-      <SessionMemoryFields data={data} busy={busy} onChange={toggle} />
+      <SessionMemoryFields
+        data={data}
+        pending={resource.pending}
+        saving={saving}
+        onChange={toggle}
+        onSnapshotCheck={reconcileSnapshots}
+      />
     </SettingsSection>
   );
 }

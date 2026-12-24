@@ -1,4 +1,5 @@
 using System.Text.Json;
+using ContextDepot.Application.AgentSessions;
 using ContextDepot.Application.Contexts;
 using ContextDepot.Application.Contexts.Dtos;
 using ContextDepot.Application.Reviews.Contracts;
@@ -176,7 +177,10 @@ public sealed class KnowledgeReviewAppService(IReviewRepository repo, IWorkspace
         var records = items.Select(t => new ReviewRecord(t.Id, t.Title, t.Content, t.Kind.ToString().ToLowerInvariant(), t.Key,
             t.ValidFrom, t.ValidUntil, t.ExpiresAt, t.Status.ToString(), Current(t, now),
             Original(t.Id) ? issue.Source : t.Id == targetId ? "selected" : "recommended")).ToArray();
-        var needs = issue.ConflictOrigin is "unknown" or "sameTurn" || items.Count != 1 || target == null || !Original(target.Id) || comparison != "complete";
+        // Older captures can include an unrelated original selected solely by a shared key.
+        var unrelated = candidate != null && target != null &&
+            CaptureQualityPolicy.DifferentTargets(candidate.Summary, target.Content);
+        var needs = unrelated || issue.ConflictOrigin is "unknown" or "sameTurn" || items.Count != 1 || target == null || !Original(target.Id) || comparison != "complete";
         var terminal = row.Status is not ("open" or "snoozed");
         var ambiguous = issue.ConflictOrigin is "unknown" or "sameTurn";
         string? Reason(string name)
@@ -188,7 +192,7 @@ public sealed class KnowledgeReviewAppService(IReviewRepository repo, IWorkspace
             if (comparison == "unavailable") return "unavailable";
             if (target == null || !Current(target, now) || target.Kind == ContextKind.Observation) return "target";
             if (name == "correct") return null;
-            if (ambiguous || (issue.Source == "capture" && !Original(target.Id))) return "unknown";
+            if (unrelated || ambiguous || (issue.Source == "capture" && !Original(target.Id))) return "unknown";
             if (name == "archive") return null;
             if (comparison != "complete") return "truncated";
             if (name == "supplement") return issue.Kind == "conflict" ? "conflict" : null;

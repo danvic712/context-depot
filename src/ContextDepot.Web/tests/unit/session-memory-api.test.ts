@@ -7,6 +7,14 @@ import {
   saveAgentSessionSettings,
 } from "../../src/features/settings/settings-api";
 
+const qualityDefaults = {
+  enableShortSummaries: false,
+  enableDecisionReview: false,
+  enableQuoteRecovery: false,
+  enableEvidenceIds: false,
+  enableIndependentAttributes: false,
+  enableVectorGapRecovery: false,
+};
 let enabled = true;
 let invalid = false;
 let fail = false;
@@ -32,6 +40,8 @@ const server = Bun.serve({
     return Response.json({
       enabled,
       allowCaptureEvidence: false,
+      ...qualityDefaults,
+      enableInlineProjectRouting: false,
       captureEvidenceAvailable: true,
     });
   },
@@ -49,10 +59,14 @@ describe("Session memory API", () => {
       parseAgentSessionSettings({
         enabled: true,
         allowCaptureEvidence: false,
+        ...qualityDefaults,
+        enableInlineProjectRouting: false,
         captureEvidenceAvailable: true,
       }),
     ).toEqual({
       allowCaptureEvidence: false,
+      ...qualityDefaults,
+      enableInlineProjectRouting: false,
       captureEvidenceAvailable: true,
       enabled: true,
     });
@@ -60,23 +74,55 @@ describe("Session memory API", () => {
       parseAgentSessionSettings({
         enabled: false,
         allowCaptureEvidence: false,
+        ...qualityDefaults,
+        enableInlineProjectRouting: false,
         captureEvidenceAvailable: true,
       }),
     ).toEqual({
       allowCaptureEvidence: false,
+      ...qualityDefaults,
+      enableInlineProjectRouting: false,
       captureEvidenceAvailable: true,
       enabled: false,
     });
+    for (const field of Object.keys(qualityDefaults)) {
+      const valid = {
+        ...qualityDefaults,
+        enabled: true,
+        enableInlineProjectRouting: false,
+        allowCaptureEvidence: false,
+        captureEvidenceAvailable: true,
+      };
+      expect(() =>
+        parseAgentSessionSettings({ ...valid, [field]: undefined }),
+      ).toThrow();
+      expect(() =>
+        parseAgentSessionSettings({ ...valid, [field]: "false" }),
+      ).toThrow();
+    }
     for (const value of [
       null,
       [],
       true,
       {},
       { enabled: true },
+      {
+        enabled: true,
+        allowCaptureEvidence: false,
+        captureEvidenceAvailable: true,
+      },
+      {
+        enabled: true,
+        allowCaptureEvidence: false,
+        captureEvidenceAvailable: true,
+        enableInlineProjectRouting: "true",
+      },
       { enabled: true, allowCaptureEvidence: true },
       {
         enabled: true,
         allowCaptureEvidence: false,
+        ...qualityDefaults,
+        enableInlineProjectRouting: false,
         captureEvidenceAvailable: "false",
       },
       { enabled: false, allowCaptureEvidence: "true" },
@@ -91,21 +137,29 @@ describe("Session memory API", () => {
     const signal = new AbortController().signal;
     expect(await getAgentSessionSettings(signal)).toEqual({
       allowCaptureEvidence: false,
+      ...qualityDefaults,
+      enableInlineProjectRouting: false,
       captureEvidenceAvailable: true,
       enabled: true,
     });
     expect(await saveAgentSessionSettings(false, signal)).toEqual({
       allowCaptureEvidence: false,
+      ...qualityDefaults,
+      enableInlineProjectRouting: false,
       captureEvidenceAvailable: true,
       enabled: false,
     });
     expect(await getAgentSessionSettings(signal)).toEqual({
       allowCaptureEvidence: false,
+      ...qualityDefaults,
+      enableInlineProjectRouting: false,
       captureEvidenceAvailable: true,
       enabled: false,
     });
     expect(await saveAgentSessionSettings(true, signal)).toEqual({
       allowCaptureEvidence: false,
+      ...qualityDefaults,
+      enableInlineProjectRouting: false,
       captureEvidenceAvailable: true,
       enabled: true,
     });

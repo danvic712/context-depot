@@ -19,6 +19,34 @@ namespace ContextDepot.Infrastructure.Tests;
 /// <summary>Replay gap boundaries and ensure supplemental rows can veto reuse.</summary>
 public sealed class CaptureCoverageTests
 {
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Recheck_live_comparison_policy_after_writes_before_commit(bool original)
+    {
+        var now = DateTimeOffset.UnixEpoch;
+        var turn = new CapturedTurn(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(),
+            now.AddMinutes(1), "user", "assistant", EffectiveExpiresAt: now.AddMinutes(5));
+        var current = new SessionCaptureOptions
+        {
+            Enabled = true, EnableVectorGapRecovery = original, EnableIndependentAttributes = original,
+            EnableShortSummaries = true, EnableDecisionReview = true, EnableEvidenceIds = true, EnableQuoteRecovery = true
+        };
+        string? Check(bool creating = false) => CaptureBatch.CommitFailure(turn, now, current, original, creating ? null : original);
+        Assert.Null(Check());
+        Assert.Null(Check(creating: true));
+        current.EnableVectorGapRecovery = !original;
+        Assert.Equal("knowledge_changed", Check());
+        Assert.Null(Check(creating: true));
+        current.EnableVectorGapRecovery = original;
+        current.EnableIndependentAttributes = !original;
+        Assert.Equal("knowledge_changed", Check());
+        Assert.Equal("knowledge_changed", Check(creating: true));
+        Assert.Equal("lease_lost", CaptureBatch.CommitFailure(turn, turn.LeaseUntil, current, original, original));
+        current.Enabled = false;
+        Assert.Equal("lease_lost", Check(creating: true));
+    }
+
     [Fact]
     public void Probe_sql_restricts_workspace_time_and_size_without_opening_a_connection()
     {

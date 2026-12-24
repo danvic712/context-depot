@@ -1,8 +1,19 @@
 @media (prefers-reduced-motion: no-preference) {
   .setup-ready:not([data-skip-enter]) .setup-layout,
-  .frame > .page > .route-content:not([data-skip-enter]),
+  .frame > .page:not(.settings) > .route-content:not([data-skip-enter]),
   .page > .page-state {
     animation: page-enter 140ms ease-out;
+  }
+  .frame > .page.settings > .route-content:not([data-skip-enter]) {
+    animation: settings-enter 160ms cubic-bezier(0.2, 0, 0, 1);
+  }
+}
+@keyframes settings-enter {
+  from {
+    translate: 0 4px;
+  }
+  to {
+    translate: 0 0;
   }
 }
 @keyframes page-enter {

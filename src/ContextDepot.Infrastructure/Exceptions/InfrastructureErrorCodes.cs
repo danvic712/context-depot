@@ -6,7 +6,6 @@ public static class InfrastructureErrorCodes
     public const string InvalidWorkspaceDeletionManifest = nameof(InvalidWorkspaceDeletionManifest);
     public const string KnowledgeTransactionRequired = nameof(KnowledgeTransactionRequired);
     public const string OtlpSpanIdentityConflict = nameof(OtlpSpanIdentityConflict);
-    public const string AgentSessionSettingMissing = "AgentSessionSettingMissing";
     public const string BackgroundJobExecutionFailed = nameof(BackgroundJobExecutionFailed);
     public const string SessionMemoryChatUnavailable = nameof(SessionMemoryChatUnavailable);
     public const string SessionMemoryResponseInvalid = nameof(SessionMemoryResponseInvalid);

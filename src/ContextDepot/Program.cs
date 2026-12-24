@@ -5,6 +5,8 @@ using System.Text.Json;
 using ContextDepot.Application.ActivityRecords.Contracts;
 using ContextDepot.Application.DataProtection;
 using ContextDepot.Application.Telemetry.Dtos;
+using ContextDepot.Application.Shared.Exceptions;
+using ContextDepot.Application.Settings.Dtos;
 using ContextDepot.Application;
 using ContextDepot.Infrastructure.Jobs;
 using Hangfire;
@@ -74,6 +76,25 @@ try
                 Description = "Set to web for trusted same-origin management requests.",
                 Schema = new OpenApiSchema { Type = JsonSchemaType.String }
             });
+        }
+        if (context.Description.RelativePath == "api/settings/agent-sessions/outcomes" && operation.Responses is { } responses)
+        {
+            foreach (var (status, response) in responses)
+            {
+                if (response.Content is null) continue;
+                foreach (var media in response.Content.Values.OfType<OpenApiMediaType>())
+                    media.Example = status switch
+                    {
+                        "200" => JsonSerializer.SerializeToNode(new CaptureOutcomeSnapshot(
+                            DateTimeOffset.UnixEpoch.AddDays(1), true, DateTimeOffset.UnixEpoch,
+                            new(5, 1, 1, 1, 1, 1), new(4, 1, 1, 1, 1, new(1, 0, 0, 0), new(1, 0, 0, 0, 0)), new(0, 0, 1)), JsonSerializerOptions.Web),
+                        "403" => JsonSerializer.SerializeToNode(GlobalExceptionHandler.CreateProblem(
+                            ApplicationErrorCodes.SettingsForbidden, 403, "example-trace-id", "en-US"), JsonSerializerOptions.Web),
+                        "503" => JsonSerializer.SerializeToNode(GlobalExceptionHandler.CreateProblem(
+                            ApplicationErrorCodes.DatabaseUnavailable, 503, "example-trace-id", "en-US"), JsonSerializerOptions.Web),
+                        _ => media.Example
+                    };
+            }
         }
         // MVC flattens query DTOs; these properties do not go through the JSON schema transform.
         foreach (var parameter in context.Description.ParameterDescriptions)
