@@ -1,3 +1,4 @@
+import { CaptureDetail } from "../../src/features/activity/CaptureDetail";
 import { expect, test } from "bun:test";
 import type { AxiosAdapter } from "axios";
 import { Window } from "happy-dom";
@@ -449,4 +450,98 @@ test("ignores legacy knowledge scopes and keeps inline returns, pagination and f
       false,
     );
   });
+});
+
+test("expired capture still explains conflict inside the call without requesting a live session", async () => {
+  await withActivity(
+    async ({ container, requests }) => {
+      expect(container.textContent).toContain("Historical result");
+      expect(container.textContent).toContain(
+        "Conflicts with existing knowledge",
+      );
+      expect(container.textContent).not.toContain("View session");
+      expect(requests.map((r) => r.url)).toEqual([callPath + "/capture"]);
+    },
+    async (config) => ({
+      config,
+      status: 200,
+      statusText: "OK",
+      headers: {},
+      data: {
+        state: "final",
+        asOf: timestamp,
+        result: {
+          status: "noneAccepted",
+          candidates: [{ index: 0, outcome: "skipped", reason: "conflict" }],
+        },
+      },
+    }),
+    <CaptureDetail target={identity} />,
+  );
+});
+
+test("the capture tab groups sessions independently and loads rounds only on expansion", async () => {
+  const root = "/activity/capture-sessions";
+  const session = {
+    sessionRef: "opaque",
+    source: "codex",
+    lastTurnAt: timestamp,
+    workspaceCount: 1,
+    workspaceLabel: "Vault",
+    hasUnbound: false,
+    turnCount: 1,
+    createdCount: 0,
+    reusedCount: 0,
+    exclusionCount: 1,
+    statusCounts: { noneAccepted: 1 },
+  };
+  const turn = {
+    turnRef: "round",
+    receivedAt: timestamp,
+    matched: true,
+    phases: ["user", "assistant"],
+    result: { status: "noneAccepted", reason: "conflict" },
+  };
+  await withActivity(
+    async ({ container, requests }) => {
+      const tab = [...container.querySelectorAll("button")].find(
+        (b) => b.textContent === "Session capture",
+      )!;
+      await act(() =>
+        tab.dispatchEvent(
+          new window.KeyboardEvent("keydown", { bubbles: true, key: "Enter" }),
+        ),
+      );
+      expect(tab.getAttribute("aria-selected")).toBe("true");
+      expect(container.textContent).toContain("Vault");
+      expect(requests.some((r) => r.url === root + "/turns")).toBe(false);
+      const row = [...container.querySelectorAll("button")].find((b) =>
+        b.textContent?.includes("Vault"),
+      )!;
+      await act(() => row.click());
+      expect(container.textContent).toContain(
+        "Conflicts with existing knowledge",
+      );
+    },
+    async (config) => ({
+      config,
+      status: 200,
+      statusText: "OK",
+      headers: {},
+      data: config.url?.startsWith(root)
+        ? {
+            enabled: true,
+            asOf: timestamp,
+            currentDay: "2026-11-29",
+            retentionHours: 24,
+            data: {
+              page: 1,
+              pageSize: 12,
+              totalCount: 1,
+              items: [config.url === root ? session : turn],
+            },
+          }
+        : response(config),
+    }),
+  );
 });

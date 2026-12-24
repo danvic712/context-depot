@@ -1,3 +1,4 @@
+import { MemoryRouter } from "react-router";
 import {
   afterAll,
   afterEach,
@@ -205,7 +206,9 @@ async function mount(lang: "en" | "zh" = "en") {
           },
         }}
       >
-        <SessionMemorySettings />
+        <MemoryRouter>
+          <SessionMemorySettings />
+        </MemoryRouter>
       </Summary.Provider>,
     ),
   );

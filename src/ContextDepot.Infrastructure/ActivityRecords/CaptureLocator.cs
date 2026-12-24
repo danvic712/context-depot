@@ -1,0 +1,5 @@
+namespace ContextDepot.Infrastructure.ActivityRecords;
+
+/// <summary>Internal key-bound anchor. No user-supplied session or turn names in tokens.</summary>
+internal sealed record CaptureLocator(Guid Key, Guid Id, bool Route, DateTimeOffset Until,
+    DateTimeOffset? From = null, DateTimeOffset? To = null, string? Filter = null, string? Zone = null);

@@ -12,7 +12,7 @@ using Npgsql;
 
 namespace ContextDepot.Infrastructure.Repositories;
 
-internal sealed class ActivityRecordRepository(ContextDepotDbContext db, IIdGenerator idGenerator)
+internal sealed class ActivityRecordRepository(ContextDepotDbContext db, IIdGenerator idGenerator, CaptureLinks links)
     : IActivityRecordRepository
 {
     private const int MaxAttempts = 3;
@@ -20,6 +20,14 @@ internal sealed class ActivityRecordRepository(ContextDepotDbContext db, IIdGene
 
     public Task<bool> WriteAsync(OtlpSpan span, CancellationToken cancellationToken) =>
         RetryAsync(() => WriteOnceAsync(span, cancellationToken), cancellationToken);
+
+    public Task<bool> WriteCaptureAsync(OtlpSpan span, Guid keyId, Application.AgentSessions.Dtos.SessionCaptureReceipt receipt, CancellationToken cancellationToken)
+    {
+        OtlpSpan local;
+        try { local = links.Local(span, keyId, receipt); }
+        catch (System.Security.Cryptography.CryptographicException) { local = span; }
+        return WriteAsync(local, cancellationToken);
+    }
 
     public Task RebuildDayAsync(DateOnly utcDay, CancellationToken cancellationToken) =>
         RetryAsync(() => RebuildOnceAsync(utcDay, cancellationToken), cancellationToken);
@@ -33,7 +41,7 @@ internal sealed class ActivityRecordRepository(ContextDepotDbContext db, IIdGene
         var tool = attributes.RootElement.EnumerateArray().Single(item => item.GetProperty("key").GetString() == ActivityTelemetry.Tool)
             .GetProperty("value").GetProperty("stringValue").GetString()!;
         foreach (var evt in span.Events)
-            Accumulate(totals, ActivityEventRead.FromEvent(evt, tool));
+            if (evt.Name == ActivityTelemetry.ReturnedName) Accumulate(totals, ActivityEventRead.FromEvent(evt, tool));
 
         var staged = false;
         var changed = new List<KnowledgeDaily>(totals.Count);

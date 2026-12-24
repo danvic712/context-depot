@@ -89,6 +89,7 @@ public sealed class SessionCaptureInboxRepository(ContextDepotDbContext db, ISes
         var receipt = all.Single(e => e.Phase == first.Phase);
         return new(route.State is "skipped" or "failed" ? "skipped" : "accepted", receipt.Id, route.Id, route.ResultCode)
         {
+            LinkUntil = route.ExpiresAt,
             BecameReady = additions.Length > 0 && all.Length == 2 && route.State == "pending"
         };
     }

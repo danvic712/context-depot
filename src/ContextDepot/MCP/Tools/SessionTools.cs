@@ -41,6 +41,7 @@ public sealed class SessionTools(MCPToolExecutor executor, ILogger<SessionTools>
     {
         var receipt = await executor.ExecuteAsync(() => service.CaptureAsync(new(schemaVersion, agent, clientSessionId, turnId,
             phase, eventId, workspace, content, mode, messages, sessionId, workspaceMode), cancellationToken), logger);
+        if (executor.ActivityCapture is { } activity) activity.Receipt ??= receipt;
         var structured = JsonSerializer.SerializeToElement(receipt, JsonSerializerOptions.Web);
         // Codex parses the text block as Hook output. MCP clients can still read the structured receipt.
         var text = (agent, workspaceMode, mode) is ("codex", "auto", "message")

@@ -12,6 +12,7 @@ import {
 } from "@/components/ui/sheet";
 import { ActivityDetailSkeleton } from "./activity-skeletons";
 import { useRequestResource } from "@/hooks/use-request-resource";
+import { CaptureDetail } from "./CaptureDetail";
 import { CallDeliveries } from "./CallDeliveries";
 import { activityTime } from "./activity-time";
 import { getCallDetail } from "./activity-api";
@@ -163,16 +164,20 @@ export function CallDetails({
                 </dd>
               </dl>
               <Separator />
-              <section className="space-y-2">
-                <h3 className="font-semibold">{t("detail.deliveries")}</h3>
-                {call.outcome === "succeeded" ? (
-                  <CallDeliveries identity={{ traceId, spanId }} />
-                ) : (
-                  <p className="text-sm text-muted-foreground">
-                    {t("detail.noDeliveries")}
-                  </p>
-                )}
-              </section>
+              {call.toolName === "session_capture" ? (
+                <CaptureDetail target={call} />
+              ) : (
+                <section className="space-y-2">
+                  <h3 className="font-semibold">{t("detail.deliveries")}</h3>
+                  {call.outcome === "succeeded" ? (
+                    <CallDeliveries identity={{ traceId, spanId }} />
+                  ) : (
+                    <p className="text-sm text-muted-foreground">
+                      {t("detail.noDeliveries")}
+                    </p>
+                  )}
+                </section>
+              )}
             </>
           )}
         </section>

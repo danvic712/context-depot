@@ -6,6 +6,9 @@ namespace ContextDepot.Application.ActivityRecords;
 /// <summary>Groups the final knowledge references for one matched tool invocation.</summary>
 public sealed class ActivityCallCapture
 {
+    /// <summary>Committed capture reference for the local activity writer only.</summary>
+    public AgentSessions.Dtos.SessionCaptureReceipt? Receipt { get; set; }
+
     private readonly List<ActivityDeliveryReference> references = [];
 
     /// <summary>The safe error category, if classified before the MCP error mapping.</summary>

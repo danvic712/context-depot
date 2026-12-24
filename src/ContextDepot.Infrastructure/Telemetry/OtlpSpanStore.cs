@@ -1,4 +1,6 @@
 using System.Text.Json;
+using ContextDepot.Infrastructure.ActivityRecords;
+using ContextDepot.Application.ActivityRecords;
 using ContextDepot.Infrastructure.Exceptions;
 using ContextDepot.Domain.Telemetry;
 using Microsoft.EntityFrameworkCore;
@@ -24,6 +26,13 @@ internal sealed class OtlpSpanStore(ContextDepotDbContext db)
         var events = await db.SpanEvents.AsNoTracking()
             .Where(row => row.TraceId == span.TraceId && row.SpanId == span.SpanId)
             .OrderBy(row => row.EventIndex).ToArrayAsync(cancellationToken);
+        // A committed local result supersedes the pending locator. Never replay a pending event over it.
+        if (events is [{ EventIndex: 0, Name: CaptureLinks.Final }] &&
+            span.Events is [{ EventIndex: 0, Name: CaptureLinks.Pending }] &&
+            span.Name == ActivityTelemetry.CallName && span.InstrumentationScope == ActivityTelemetry.Scope &&
+            CaptureLinks.Value(span.Attributes, ActivityTelemetry.Tool) == "session_capture" &&
+            CaptureLinks.Value(span.Attributes, CaptureLinks.Reference) is not null)
+            events = span.Events.ToArray();
         if (!SameContent(existing, events, span))
             throw new InvalidOperationException(InfrastructureErrorCodes.OtlpSpanIdentityConflict);
         return false;

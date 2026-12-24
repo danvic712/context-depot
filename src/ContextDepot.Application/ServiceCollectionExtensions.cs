@@ -88,6 +88,7 @@ public static class ServiceCollectionExtensions
         var deployment = configuration.GetSection("ContextDepot:Telemetry");
         services.AddSingleton(new TelemetryDestinationPolicy(deployment["CredentialHeader"]));
         services.AddScoped<ITelemetrySettingsService, TelemetrySettingsAppService>();
+        services.AddScoped<CaptureActivityAppService>();
         services.AddScoped<IActivityQueryAppService, ActivityQueryAppService>();
         services.AddScoped<IActivityRecordWriter, ActivityRecordWriter>();
         services.AddScoped<IValidator<SaveAgentSessionSettingsRequest>, SaveAgentSessionSettingsRequestValidator>();

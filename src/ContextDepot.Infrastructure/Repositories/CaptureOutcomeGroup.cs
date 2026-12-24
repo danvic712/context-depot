@@ -13,9 +13,13 @@ internal sealed record CaptureOutcomeGroup(string State, string Slots, long Coun
 {
     internal static IQueryable<CaptureOutcomeGroup> Query(ContextDepotDbContext db, SessionCaptureOptions settings, DateTimeOffset now)
     {
+        return GroupVisible(db.SessionCaptureEvents, db.AccessKeys, db.WorkspaceAccessGrants, db.Database.SqlQuery<CaptureSlotSignature>(Signatures), settings, now);
+    }
+
+    internal static FormattableString Signatures =>
         // The unique turn/phase index guarantees one assistant per user. Guard all JSON operations
         // even for legacy data. An invalid element invalidates the entire signature.
-        var signatures = db.Database.SqlQuery<CaptureSlotSignature>($"""
+        $"""
             SELECT id AS "Id", CASE WHEN jsonb_typeof(candidate_outcomes_json) = 'array' THEN
               CASE WHEN jsonb_array_length(candidate_outcomes_json) BETWEEN 1 AND 3 THEN (
                 SELECT CASE WHEN count(DISTINCT slot->'index') = count(*) AND
@@ -36,9 +40,7 @@ internal sealed record CaptureOutcomeGroup(string State, string Slots, long Coun
                   ELSE '?' END FROM jsonb_array_elements(candidate_outcomes_json) AS slot)
               WHEN candidate_outcomes_json = '[]'::jsonb THEN '' ELSE '?' END ELSE '?' END AS "Slots"
             FROM public.session_capture_events WHERE phase = 'user'
-            """);
-        return GroupVisible(db.SessionCaptureEvents, db.AccessKeys, db.WorkspaceAccessGrants, signatures, settings, now);
-    }
+            """;
 
     internal static IQueryable<CaptureOutcomeGroup> GroupVisible(IQueryable<SessionCaptureEvent> events,
         IQueryable<AccessKey> keys, IQueryable<WorkspaceAccessGrant> grants, IQueryable<CaptureSlotSignature> signatures,

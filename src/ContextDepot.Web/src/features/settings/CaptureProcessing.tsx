@@ -1,3 +1,4 @@
+import { Link } from "react-router";
 import { Fragment, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { RefreshCw } from "lucide-react";
@@ -24,6 +25,7 @@ export function CaptureProcessing({
   emptyResults?: boolean;
 }) {
   const [expanded, setExpanded] = useState(false);
+  const { t: activity } = useTranslation("activity");
   const { t, i18n } = useTranslation();
   const data = resource.error || resource.pending ? undefined : resource.data;
   const waiting =
@@ -102,7 +104,16 @@ export function CaptureProcessing({
                 ) : null)}
               <ol className="list-decimal ps-5">
                 <li>{t("captureHelpConnection")}</li>
-                <li>{t("captureHelpReceipt")}</li>
+                <li>
+                  {t("captureHelpReceipt")}{" "}
+                  <Link
+                    className="text-primary underline"
+                    to="/activity"
+                    state={{ captures: true }}
+                  >
+                    {activity("capture.sessions")}
+                  </Link>
+                </li>
                 <li>{t("captureHelpExcluded")}</li>
                 <li>{t("captureHelpRead")}</li>
               </ol>

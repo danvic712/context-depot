@@ -1,0 +1,49 @@
+namespace ContextDepot.Infrastructure.ActivityRecords;
+
+/// <summary>Aggregate before paging so result filters never hide other turns of the same session.</summary>
+internal sealed class CaptureSessionGroup
+{
+    public required string GroupId { get; init; }
+    public required string Source { get; init; }
+    public required string Anchor { get; init; }
+    public required string Key { get; init; }
+    public DateTimeOffset Last { get; init; }
+    public int Workspaces { get; init; }
+    public bool Unbound { get; init; }
+    public string? Label { get; init; }
+    public int Total { get; init; }
+    public int Created { get; init; }
+    public int Reused { get; init; }
+    public int Excluded { get; init; }
+    public bool Waiting { get; init; }
+    public bool Failed { get; init; }
+    public bool Unknown { get; init; }
+    public bool Unmatched { get; init; }
+
+    internal static IQueryable<CaptureSessionGroup> Query(IQueryable<CaptureReadRow> rows, string? result)
+    {
+        var groups = rows.GroupBy(x => new { x.GroupId, x.Source }).Select(g => new CaptureSessionGroup
+        {
+            GroupId = g.Key.GroupId, Source = g.Key.Source, Anchor = g.Max(x => x.Id.ToString())!,
+            Key = g.Max(x => x.KeyId.ToString())!, Last = g.Max(x => x.Received),
+            Workspaces = g.Where(x => x.WorkspaceId != null).Select(x => x.WorkspaceId).Distinct().Count(),
+            Unbound = g.Any(x => x.WorkspaceId == null), Label = g.Max(x => x.Label),
+            Total = g.Count(), Created = g.Sum(x => x.Created), Reused = g.Sum(x => x.Reused),
+            Excluded = g.Sum(x => x.Excluded), Waiting = g.Any(x => x.Waiting),
+            Failed = g.Any(x => x.Status == "failed" || x.Status == "incomplete"),
+            Unmatched = g.Any(x => x.Status == "noMatch" || x.Status == "ambiguous"),
+            Unknown = g.Any(x => x.Status == "unknown")
+        });
+        return result switch
+        {
+            "noCreated" => groups.Where(x => x.Created == 0 && !x.Waiting && !x.Failed && !x.Unknown),
+            "hasCreated" => groups.Where(x => x.Created > 0),
+            "hasExclusions" => groups.Where(x => x.Excluded > 0),
+            "unmatched" => groups.Where(x => x.Unmatched),
+            "waiting" => groups.Where(x => x.Waiting),
+            "failed" => groups.Where(x => x.Failed),
+            "unknown" => groups.Where(x => x.Unknown),
+            _ => groups
+        };
+    }
+}

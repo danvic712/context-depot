@@ -170,7 +170,7 @@ export type ActivityPage<T> = {
   pageSize: number;
 };
 
-function parsePage<T>(
+export function parsePage<T>(
   page: Record<string, unknown>,
   parseItem: (entry: unknown) => T,
 ): ActivityPage<T> {

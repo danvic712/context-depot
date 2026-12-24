@@ -114,7 +114,7 @@ public sealed class ActivityQueryAppService(IActivityQueryRepository repository,
         return version?.ToLowerInvariant() ?? ActivityCodes.AllVersions;
     }
 
-    private static ActivityDateRange ParseDates(string? fromDay, string? toDay)
+    internal static ActivityDateRange ParseDates(string? fromDay, string? toDay)
     {
         if (fromDay is null && toDay is null) return new(null, null);
         if (!DateOnly.TryParseExact(fromDay, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var from))
