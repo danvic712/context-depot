@@ -14,18 +14,19 @@
   flex-wrap: wrap;
 }
 
+/* Only the page size and total are present for every non-empty result. */
 .activity-pagination-skeleton .pagination-summary-skeleton {
-  width: 8rem;
+  width: 6.5rem;
+  height: 0.75rem;
 }
-
-.activity-pagination-skeleton
-  :is(.pagination-size-skeleton, .pagination-navigation-skeleton) {
+.activity-pagination-skeleton .pagination-controls {
+  gap: var(--space-2);
+}
+.activity-pagination-skeleton .pagination-size-skeleton {
+  width: 3.5rem;
+  height: 0.75rem;
+}
+.activity-pagination-skeleton .pagination-navigation-skeleton {
+  width: 4rem;
   height: 44px;
-}
-
-@media (width < 641px) {
-  .activity-pagination-skeleton .pagination-navigation-skeleton {
-    /* Previous, current page and next; other page numbers are hidden. */
-    width: 7.25rem;
-  }
 }

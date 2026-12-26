@@ -8,13 +8,17 @@
   --activity-day-number-size: 1.875rem;
   --activity-day-tile-inset: var(--space-2);
   --activity-folio-padding: 0.375rem 1rem;
-  --activity-entry-columns: 3.1rem 0.875rem minmax(0, 1fr) 4.5rem 6.5rem;
+  --activity-clock-width: 3.1rem;
+  --activity-entry-columns: var(--activity-clock-width) 0.875rem minmax(0, 1fr)
+    4.5rem 6.5rem;
   --activity-entry-gap: 0.5rem;
-  --activity-trace-spine: calc(3.1rem + 0.5rem + 0.4375rem + var(--space-1));
-  --activity-trace-inset: 4.9rem;
+  --activity-trace-spine: calc(
+    var(--activity-clock-width) + 0.5rem + 0.4375rem + var(--space-1)
+  );
+  --activity-trace-inset: calc(var(--activity-clock-width) + 1.8rem);
   --activity-entry-line-height: 4.25rem;
   --activity-entry-padding: var(--space-1);
-  --activity-entry-block-padding: 0.375rem;
+  --activity-entry-block-padding: var(--space-3);
   --activity-entry-primary-line: 1.25rem;
   --activity-trace-anchor: calc(
     var(--activity-entry-block-padding) + var(--activity-entry-primary-line) / 2
@@ -56,7 +60,8 @@
 }
 .activity-page > .page-heading,
 .activity-route-skeleton > .page-heading {
-  padding-block-end: var(--space-3);
+  padding-block-end: 0;
+  gap: var(--space-2);
 }
 .activity-filter-row {
   display: flex;
@@ -84,9 +89,11 @@
     --activity-day-tile-size: 4rem;
     --activity-day-number-size: 1.5rem;
     --activity-day-tile-inset: var(--space-1);
-    --activity-entry-columns: 2.55rem 0.625rem minmax(0, 1fr) 4.75rem;
+    --activity-clock-width: 2.55rem;
+    --activity-entry-columns: var(--activity-clock-width) 0.625rem
+      minmax(0, 1fr) 4.75rem;
     --activity-trace-spine: calc(
-      2.55rem + 0.375rem + 0.3125rem + var(--space-1)
+      var(--activity-clock-width) + 0.375rem + 0.3125rem + var(--space-1)
     );
     --activity-trace-inset: 1.2rem;
     --activity-entry-gap: 0.375rem;
@@ -99,5 +106,142 @@
 
   .activity-day-stamp {
     justify-self: start;
+  }
+}
+
+/* English clocks include a day period such as PM. */
+:is(.activity, .activity-route-skeleton):lang(en) {
+  --activity-clock-width: 4rem;
+}
+
+.activity-tab-bar {
+  display: flex;
+  gap: var(--space-4);
+  align-items: center;
+  min-height: 45px;
+  border-block-end: 1px solid var(--border);
+}
+.activity-page > .page-heading .page-heading-actions {
+  min-height: var(--target-min);
+}
+
+/* Keep the first paint quiet. The timeline, status and filters share one palette. */
+@media (forced-colors: none) {
+  :is(.activity-page, .activity-route-skeleton, .activity-sheet) .skeleton {
+    animation: none;
+    background-color: color-mix(in srgb, var(--foreground) 12%, transparent);
+  }
+}
+.activity-ledger-placeholder .activity-trace-marker {
+  border-color: transparent;
+}
+.activity-ledger-placeholder .activity-operation-description {
+  max-inline-size: 22rem;
+}
+.activity-ledger-placeholder .activity-trace-entry:nth-child(2n) {
+  .activity-operation-title,
+  .capture-identity > :first-child {
+    width: 5rem;
+  }
+  .activity-operation-description {
+    max-inline-size: 16rem;
+  }
+  .capture-session-outcomes .skeleton {
+    width: 4.5rem;
+  }
+}
+.activity-ledger-placeholder .activity-trace-entry:nth-child(3n) {
+  .activity-operation-title,
+  .capture-identity > :first-child {
+    width: 8.5rem;
+  }
+  .activity-operation-description {
+    max-inline-size: 19rem;
+  }
+}
+/* The description wraps on narrow timelines, above the two metadata lines. */
+@container activity-operation (width < 20rem) {
+  .activity-ledger-placeholder .activity-operation-description {
+    flex-direction: column;
+    align-items: start;
+    gap: 0.5rem;
+    padding-block: 0.2rem;
+  }
+}
+@container activity-operation (width >= 20rem) {
+  .activity-ledger-placeholder .activity-operation-description > :last-child {
+    display: none;
+  }
+}
+.activity-ledger-placeholder .capture-identity {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+}
+.activity-ledger-placeholder .capture-chevron,
+.capture-rounds[role="status"] svg {
+  opacity: 0.45;
+}
+.activity-deliveries-placeholder .activity-return-events > li::before {
+  background: var(--border);
+}
+.activity-fact-placeholder {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  align-items: center;
+  min-block-size: 1lh;
+}
+.activity-fact-placeholder:nth-child(even) .skeleton:last-child {
+  width: 7rem;
+}
+@container activity-tabs (width < 42rem) {
+  .activity-refresh .activity-refresh-action {
+    display: block;
+    width: 1rem;
+    height: 1rem;
+    margin-inline: 14px;
+  }
+}
+
+/* Animate a row at a time, leaving the card, separators and controls stationary.
+   Short requests finish before the wave starts. Long waits settle to a static state. */
+@media (prefers-reduced-motion: no-preference) and (prefers-contrast: no-preference) and (forced-colors: none) {
+  .activity-ledger-placeholder .activity-trace-row,
+  .activity-ledger-placeholder .activity-day-tile,
+  .activity-deliveries-placeholder .activity-return-events > li,
+  .activity-fact-placeholder,
+  .capture-rounds[role="status"] .capture-round,
+  .capture-detail[role="status"] .capture-decision,
+  .activity-sheet-body [role="status"] .activity-call-summary header {
+    animation: activity-skeleton-wave 1450ms ease-in-out 3;
+    animation-delay: calc(180ms + var(--wave-offset, 0ms));
+  }
+  :is(.activity-ledger-placeholder, .activity-deliveries-placeholder)
+    li:nth-child(2),
+  .activity-fact-placeholder:first-child {
+    --wave-offset: 100ms;
+  }
+  :is(.activity-ledger-placeholder, .activity-deliveries-placeholder)
+    li:nth-child(3),
+  .activity-fact-placeholder:nth-child(2) {
+    --wave-offset: 200ms;
+  }
+  .activity-ledger-placeholder .activity-trace-entry:nth-child(4),
+  .activity-fact-placeholder:nth-child(3) {
+    --wave-offset: 300ms;
+  }
+  .activity-ledger-placeholder .activity-trace-entry:nth-child(5),
+  .activity-fact-placeholder:nth-child(4) {
+    --wave-offset: 400ms;
+  }
+  @keyframes activity-skeleton-wave {
+    0%,
+    72%,
+    100% {
+      opacity: 1;
+    }
+    34% {
+      opacity: 0.52;
+    }
   }
 }

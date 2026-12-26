@@ -1,5 +1,5 @@
+using ContextDepot.Application.ActivityRecords;
 using System.Data;
-using System.Text.Json;
 using ContextDepot.Application.ActivityRecords.Contracts;
 using ContextDepot.Application.ActivityRecords.Dtos;
 using ContextDepot.Application.AgentSessions;
@@ -49,8 +49,8 @@ internal sealed class CaptureActivityRepository(ContextDepotDbContext db, Captur
             CaptureConclusion? result = null;
             if (evt?.Name == CaptureLinks.Final)
             {
-                var saved = JsonSerializer.Deserialize<CaptureSnapshot>(CaptureLinks.Value(evt.Attributes, "result") ?? "null");
-                if (saved is not { Version: 1 } || saved.Scope switch
+                var saved = CaptureLinks.ReadSnapshot(evt.Attributes);
+                if (saved is null || saved.Scope switch
                     {
                         "unbound" => saved.WorkspaceId != null,
                         "bound" => saved.WorkspaceId is not Guid ws ||
@@ -63,8 +63,7 @@ internal sealed class CaptureActivityRepository(ContextDepotDbContext db, Captur
             var fallback = result != null ? new CaptureActivityDetail(now, "final", result)
                 : new CaptureActivityDetail(now, settings.Enabled ? "unavailable" : "disabled");
             if (!settings.Enabled) return fallback;
-            var anchor = links.Read(CaptureLinks.Purpose(CaptureLinks.Reference, identity.TraceId, identity.SpanId),
-                CaptureLinks.Value(call.Attributes, CaptureLinks.Reference), now);
+            var anchor = links.ReadReference(identity, call.Attributes, now);
             if (anchor == null || anchor.Key != key) return fallback;
             var row = await CaptureRows.Query(db, now, settings.RetentionHours, anchor).SingleOrDefaultAsync(ct);
             if (row == null) return fallback;
@@ -101,7 +100,7 @@ internal sealed class CaptureActivityRepository(ContextDepotDbContext db, Captur
         var counts = await rows.Where(x => ids.Contains(x.GroupId)).GroupBy(x => new { x.GroupId, x.Status })
             .Select(g => new { g.Key.GroupId, g.Key.Status, Count = g.Count() }).ToArrayAsync(ct);
         var anchors = groups.Select(g => Guid.Parse(g.Anchor)).ToArray();
-        var positions = await rows.Where(x => anchors.Contains(x.Id)).Select(x => new { x.Id, x.RouteId, x.Expires })
+        var positions = await rows.Where(x => anchors.Contains(x.Id))
             .ToDictionaryAsync(x => x.Id, ct);
         return groups.Select(g =>
         {
@@ -110,7 +109,8 @@ internal sealed class CaptureActivityRepository(ContextDepotDbContext db, Captur
                 Deadline(a.Expires, now), from, to, filter, zone);
             return new CaptureSessionView(links.Seal(CaptureLinks.Session, locator), g.Last, g.Source,
                 g.Workspaces == 1 ? g.Label : null, g.Workspaces, g.Unbound, g.Total, g.Created, g.Reused, g.Excluded,
-                counts.Where(x => x.GroupId == g.GroupId).ToDictionary(x => x.Status, x => x.Count));
+                counts.Where(x => x.GroupId == g.GroupId).ToDictionary(x => x.Status, x => x.Count),
+                g.Total == 1 ? a.Conclusion().Reason : null);
         }).ToArray();
     }
 
@@ -123,8 +123,7 @@ internal sealed class CaptureActivityRepository(ContextDepotDbContext db, Captur
             var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(now, zone).DateTime);
             if (!settings.Enabled) return new(now, false, today, hours);
             var anchor = await CaptureRows.Query(db, now, hours, a).SingleOrDefaultAsync(ct) ?? throw Missing();
-            var rows = CaptureRows.Query(db, now, hours).Where(x => x.GroupId == anchor.GroupId);
-            if (a.From.HasValue) rows = rows.Where(x => x.Received >= a.From && x.Received < a.To);
+            var rows = CaptureSessionGroup.InScope(CaptureRows.Query(db, now, hours), anchor.GroupId, a);
             var group = await CaptureSessionGroup.Query(rows, a.Filter).SingleOrDefaultAsync(ct) ?? throw Missing();
             var summary = (await Summaries(rows, [group], now, a.From, a.To, a.Filter, a.Zone, ct)).Single();
             int? index = null;
@@ -141,7 +140,7 @@ internal sealed class CaptureActivityRepository(ContextDepotDbContext db, Captur
             }
             var items = await rows.OrderByDescending(x => x.Received).ThenByDescending(x => x.Id)
                 .Skip((page - 1) * query.PageSize).Take(query.PageSize).ToArrayAsync(ct);
-            return new(now, true, today, hours, new(items.Select(r => View(r, Locator(r, now) with { Filter = a.Filter })).ToArray(),
+            return new(now, true, today, hours, new(items.Select(r => View(r, Locator(r, now, a))).ToArray(),
                 group.Total, page, query.PageSize), summary, index);
         }, ct);
 
@@ -151,6 +150,15 @@ internal sealed class CaptureActivityRepository(ContextDepotDbContext db, Captur
             if (!settings.Enabled) return new(now, "disabled");
             var a = links.Read(CaptureLinks.Turn, reference, now) ?? throw Missing();
             var row = await CaptureRows.Query(db, now, settings.RetentionHours, a).SingleOrDefaultAsync(ct) ?? throw Missing();
+            // Recheck the whole session, not just this turn. Another turn may be the match.
+            if (row.Received < a.From || row.Received >= a.To) throw Missing();
+            if (a.Filter is not null)
+            {
+                // Old filtered references without bounds cannot safely reconstruct the original query.
+                if (a.From is null || a.To is null) throw Missing();
+                var rows = CaptureSessionGroup.InScope(CaptureRows.Query(db, now, settings.RetentionHours), row.GroupId, a);
+                if (!await CaptureSessionGroup.Query(rows, a.Filter).AnyAsync(ct)) throw Missing();
+            }
             var turn = View(row, a);
             return new(now, "linked", turn.Result, TurnRef: turn.TurnRef, Turn: turn);
         }, ct);
@@ -158,8 +166,9 @@ internal sealed class CaptureActivityRepository(ContextDepotDbContext db, Captur
     private static DateTimeOffset Deadline(DateTimeOffset expires, DateTimeOffset now) =>
         expires < now.AddMinutes(15) ? expires : now.AddMinutes(15);
 
-    private static CaptureLocator Locator(CaptureReadRow row, DateTimeOffset now) =>
-        new(row.KeyId, row.Id, row.RouteId.HasValue, Deadline(row.Expires, now));
+    internal static CaptureLocator Locator(CaptureReadRow row, DateTimeOffset now, CaptureLocator? scope = null) =>
+        new(row.KeyId, row.Id, row.RouteId.HasValue, Deadline(row.Expires, now),
+            scope?.From, scope?.To, scope?.Filter, scope?.Zone);
 
     private CaptureTurnView View(CaptureReadRow row, CaptureLocator locator) =>
         new(links.Seal(CaptureLinks.Turn, locator), row.Received, row.Label, row.Conclusion(),
@@ -167,13 +176,13 @@ internal sealed class CaptureActivityRepository(ContextDepotDbContext db, Captur
             row.Routing, row.Stage is "verification" or "extraction" or "persistence" ? row.Stage : null,
             row.Status == "retry" ? row.Retry : null, locator.Filter switch
             {
-                "hasCreated" => row.Created > 0,
-                "hasExclusions" => row.Excluded > 0,
-                "waiting" => row.Waiting,
-                "failed" => row.Status is "failed" or "incomplete",
-                "unmatched" => row.Status is "noMatch" or "ambiguous",
-                "unknown" => row.Status == "unknown",
-                "noCreated" => true,
+                CaptureResultFilter.HasCreated => row.Created > 0,
+                CaptureResultFilter.HasExclusions => row.Excluded > 0,
+                CaptureResultFilter.Waiting => row.Waiting,
+                CaptureResultFilter.Failed => row.Status is "failed" or "incomplete",
+                CaptureResultFilter.Unmatched => row.Status is "noMatch" or "ambiguous",
+                CaptureResultFilter.Unknown => row.Status == "unknown",
+                CaptureResultFilter.NoCreated => row.Created == 0 && !row.Waiting && row.Status is not ("failed" or "incomplete" or "unknown"),
                 _ => false
             });
 }

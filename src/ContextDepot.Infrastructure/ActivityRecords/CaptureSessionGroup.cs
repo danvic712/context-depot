@@ -1,3 +1,5 @@
+using ContextDepot.Application.ActivityRecords;
+
 namespace ContextDepot.Infrastructure.ActivityRecords;
 
 /// <summary>Aggregate before paging so result filters never hide other turns of the same session.</summary>
@@ -20,6 +22,14 @@ internal sealed class CaptureSessionGroup
     public bool Unknown { get; init; }
     public bool Unmatched { get; init; }
 
+    internal static IQueryable<CaptureReadRow> InScope(IQueryable<CaptureReadRow> rows, string groupId, CaptureLocator scope)
+    {
+        var session = rows.Where(x => x.GroupId == groupId);
+        return scope.From.HasValue
+            ? session.Where(x => x.Received >= scope.From && x.Received < scope.To)
+            : session;
+    }
+
     internal static IQueryable<CaptureSessionGroup> Query(IQueryable<CaptureReadRow> rows, string? result)
     {
         var groups = rows.GroupBy(x => new { x.GroupId, x.Source }).Select(g => new CaptureSessionGroup
@@ -36,14 +46,15 @@ internal sealed class CaptureSessionGroup
         });
         return result switch
         {
-            "noCreated" => groups.Where(x => x.Created == 0 && !x.Waiting && !x.Failed && !x.Unknown),
-            "hasCreated" => groups.Where(x => x.Created > 0),
-            "hasExclusions" => groups.Where(x => x.Excluded > 0),
-            "unmatched" => groups.Where(x => x.Unmatched),
-            "waiting" => groups.Where(x => x.Waiting),
-            "failed" => groups.Where(x => x.Failed),
-            "unknown" => groups.Where(x => x.Unknown),
-            _ => groups
+            CaptureResultFilter.NoCreated => groups.Where(x => x.Created == 0 && !x.Waiting && !x.Failed && !x.Unknown),
+            CaptureResultFilter.HasCreated => groups.Where(x => x.Created > 0),
+            CaptureResultFilter.HasExclusions => groups.Where(x => x.Excluded > 0),
+            CaptureResultFilter.Unmatched => groups.Where(x => x.Unmatched),
+            CaptureResultFilter.Waiting => groups.Where(x => x.Waiting),
+            CaptureResultFilter.Failed => groups.Where(x => x.Failed),
+            CaptureResultFilter.Unknown => groups.Where(x => x.Unknown),
+            null => groups,
+            _ => throw new ArgumentOutOfRangeException(nameof(result))
         };
     }
 }

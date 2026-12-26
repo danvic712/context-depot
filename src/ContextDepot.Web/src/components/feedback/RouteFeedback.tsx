@@ -24,6 +24,7 @@ import { SetupSkeleton } from "@/features/setup/SetupSkeleton";
 import {
   ActivityAvailabilitySkeleton,
   ActivityLedgerSkeleton,
+  ActivityRefreshSkeleton,
 } from "@/features/activity/activity-skeletons";
 
 function RouteSkeleton({
@@ -85,7 +86,16 @@ function ActivityRouteSkeleton() {
         description={ready ? t("description") : undefined}
         actions={<ActivityAvailabilitySkeleton />}
       />
-      <ActivityLedgerSkeleton label="" />
+      <section aria-hidden="true" className="activity-tabs grid min-w-0 gap-4">
+        <header className="activity-tab-bar">
+          <Skeleton as="span" className="h-4 w-16" />
+          <Skeleton as="span" className="h-4 w-16" />
+          <span className="activity-refresh">
+            <ActivityRefreshSkeleton />
+          </span>
+        </header>
+        <ActivityLedgerSkeleton label="" />
+      </section>
     </section>
   );
 }

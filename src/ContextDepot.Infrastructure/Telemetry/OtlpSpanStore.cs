@@ -7,7 +7,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace ContextDepot.Infrastructure.Telemetry;
 
-// Stages the generic span/event graph in the caller's transaction, without knowing about product projections.
+// Stages the span/event graph in the caller's transaction.
 internal sealed class OtlpSpanStore(ContextDepotDbContext db)
 {
     public const string PrimaryKey = "pk_spans";
@@ -26,16 +26,24 @@ internal sealed class OtlpSpanStore(ContextDepotDbContext db)
         var events = await db.SpanEvents.AsNoTracking()
             .Where(row => row.TraceId == span.TraceId && row.SpanId == span.SpanId)
             .OrderBy(row => row.EventIndex).ToArrayAsync(cancellationToken);
-        // A committed local result supersedes the pending locator. Never replay a pending event over it.
-        if (events is [{ EventIndex: 0, Name: CaptureLinks.Final }] &&
-            span.Events is [{ EventIndex: 0, Name: CaptureLinks.Pending }] &&
+        if (!IsReplay(existing, events, span))
+            throw new InvalidOperationException(InfrastructureErrorCodes.OtlpSpanIdentityConflict);
+        return false;
+    }
+
+    // The worker owns the next due time and the transition to final. Never overwrite either on replay.
+    internal static bool IsReplay(OtlpSpan existing, OtlpSpanEvent[] events, OtlpSpan span)
+    {
+        if (events is [{ EventIndex: 0, Name: CaptureLinks.Final or CaptureLinks.Pending }] &&
+            span.Events is [{ EventIndex: 0, Name: CaptureLinks.Pending } pending] &&
+            (events[0].Name == CaptureLinks.Final ||
+                CaptureLinks.Value(pending.Attributes, "anchor") is { } token &&
+                CaptureLinks.Value(events[0].Attributes, "anchor") == token) &&
             span.Name == ActivityTelemetry.CallName && span.InstrumentationScope == ActivityTelemetry.Scope &&
             CaptureLinks.Value(span.Attributes, ActivityTelemetry.Tool) == "session_capture" &&
             CaptureLinks.Value(span.Attributes, CaptureLinks.Reference) is not null)
             events = span.Events.ToArray();
-        if (!SameContent(existing, events, span))
-            throw new InvalidOperationException(InfrastructureErrorCodes.OtlpSpanIdentityConflict);
-        return false;
+        return SameContent(existing, events, span);
     }
 
     private static bool SameContent(OtlpSpan left, IReadOnlyList<OtlpSpanEvent> events, OtlpSpan right) =>

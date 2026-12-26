@@ -3,6 +3,7 @@ import {
   activityLinkState,
   activityPath,
   activityViewKey,
+  editActivityDate,
   parseActivityState,
   recentActivityDates,
   validActivityDates,
@@ -40,6 +41,19 @@ describe("Activity view state", () => {
     expect(
       parse({ dates: { fromDay: "2026-02-29", toDay: "2026-03-01" } }),
     ).toBeNull();
+  });
+
+  test("editing one field preserves the other and uses the day after an inclusive end", () => {
+    const original = recentActivityDates("2024-03-12");
+    const reversed = editActivityDate(original, "toDay", "2024-02-29");
+    expect(reversed).toEqual({ fromDay: "2024-03-06", toDay: "2024-03-01" });
+    expect(validActivityDates(reversed)).toBe(false);
+    const single = editActivityDate(reversed, "fromDay", "2024-02-29");
+    expect(single).toEqual({ fromDay: "2024-02-29", toDay: "2024-03-01" });
+    expect(validActivityDates(single)).toBe(true);
+    expect(editActivityDate(single, "toDay", "2024-12-31").toDay).toBe(
+      "2025-01-01",
+    );
   });
 
   test("rejects malformed states, filters, dates and identifiers", () => {

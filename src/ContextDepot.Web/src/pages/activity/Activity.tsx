@@ -1,3 +1,4 @@
+import { Settings2 } from "lucide-react";
 import { useContext, useEffect, useRef, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router";
 import { useTranslation } from "react-i18next";
@@ -9,7 +10,9 @@ import { RequestFeedback } from "@/components/feedback/RequestFeedback";
 import {
   ActivityAvailabilityStatusSkeleton,
   ActivityLedgerSkeleton,
+  ActivityRefreshSkeleton,
 } from "@/features/activity/activity-skeletons";
+import { useNavigationIndicatorMotion } from "@/hooks/use-navigation-indicator-motion";
 import { useCalendarDayChange } from "@/hooks/use-calendar-day-change";
 import { useRequestResource } from "@/hooks/use-request-resource";
 import { getActivityAvailability } from "@/features/activity/activity-api";
@@ -34,7 +37,7 @@ type ActivityNavigationState = {
   captureQuery?: SessionQuery;
   captureDrill?: boolean;
   activityQuery?: unknown;
-  activityDetail?: { token: string; anchor: string };
+  activityDetail?: { token: string; anchor: string; toolName?: string };
 };
 const defaultCapture: SessionQuery = { page: 1, pageSize: 12 };
 const defaultQuery: ActivityQuery = { filters: {} };
@@ -50,9 +53,18 @@ export default function Activity() {
   const navigate = useNavigate();
   const { t: caption } = useTranslation("activity", { keyPrefix: "capture" });
   const captures = state?.captures === true;
+  const tab = captures ? "captures" : "calls";
+  const tabList = useRef<HTMLDivElement>(null);
+  useNavigationIndicatorMotion(tabList, tab);
   const captureQuery = state?.captureQuery ?? defaultCapture;
   const [attempt, setAttempt] = useState(0);
   const [coverageTarget, setCoverageTarget] = useState<HTMLSpanElement | null>(
+    null,
+  );
+  const [refreshTarget, setRefreshTarget] = useState<HTMLSpanElement | null>(
+    null,
+  );
+  const [captureStatus, setCaptureStatus] = useState<HTMLSpanElement | null>(
     null,
   );
   const availability = useRequestResource(
@@ -119,13 +131,18 @@ export default function Activity() {
     });
   }
 
-  function openCall(call: ActivitySpanIdentity, anchor: string) {
+  function openCall(
+    call: ActivitySpanIdentity,
+    anchor: string,
+    toolName: string,
+  ) {
     if (!query || !background) return;
     const token = `${locationKey}:${anchor}`;
     session?.closeBackgrounds.set(token, background);
     void navigate(activityPath, {
       state: {
-        activityDetail: { token, anchor },
+        captureQuery,
+        activityDetail: { token, anchor, toolName },
         ...activityLinkState({ ...query, call }),
       },
       preventScrollReset: true,
@@ -133,18 +150,18 @@ export default function Activity() {
   }
 
   function closeCall() {
-    if (state?.captureDrill) {
-      void navigate(-1);
-      return;
-    }
     if (!query?.call || !background) return;
     if (detail && session?.closeBackgrounds.get(detail.token) === background) {
-      void navigate(-1);
+      // The session drill adds a history entry inside the same drawer.
+      void navigate(state?.captureDrill ? -2 : -1);
       return;
     }
     void navigate(activityPath, {
       replace: true,
-      state: activityLinkState({ ...query, call: undefined }),
+      state: {
+        captureQuery,
+        ...activityLinkState({ ...query, call: undefined }),
+      },
       preventScrollReset: true,
     });
   }
@@ -153,9 +170,11 @@ export default function Activity() {
     <section className="activity-page">
       <PageHeader
         title={t("title")}
-        description={captures ? undefined : t("description")}
+        description={t("description")}
         actions={
-          !captures && (
+          captures ? (
+            <span className="activity-capture-status" ref={setCaptureStatus} />
+          ) : (
             <p
               className="activity-collect"
               data-active={metadata?.collectionEnabled}
@@ -174,14 +193,17 @@ export default function Activity() {
                 ref={setCoverageTarget}
                 className="activity-coverage-slot"
               />
-              <Link to="/settings#activity-records">{t("settings")}</Link>
+              <Link to="/settings#activity-records">
+                <Settings2 aria-hidden="true" className="size-3.5" />
+                {t("settings")}
+              </Link>
             </p>
           )
         }
       />
       <Tabs
-        className="grid min-w-0 gap-3"
-        value={captures ? "captures" : "calls"}
+        className="activity-tabs grid min-w-0 gap-4"
+        value={tab}
         onValueChange={(value) =>
           void navigate(activityPath, {
             state: { ...state, captures: value === "captures", captureQuery },
@@ -189,17 +211,28 @@ export default function Activity() {
           })
         }
       >
-        <TabsList>
-          <TabsTrigger className="min-h-11" value="calls">
-            {caption("calls")}
-          </TabsTrigger>
-          <TabsTrigger className="min-h-11" value="captures">
-            {caption("sessions")}
-          </TabsTrigger>
-        </TabsList>
+        <header className="activity-tab-bar">
+          <TabsList ref={tabList}>
+            <TabsTrigger data-navigation-item="calls" value="calls">
+              {caption("calls")}
+            </TabsTrigger>
+            <TabsTrigger data-navigation-item="captures" value="captures">
+              {caption("sessions")}
+            </TabsTrigger>
+          </TabsList>
+          <span ref={setRefreshTarget} className="activity-refresh">
+            {!captures && !metadata && availability.pending && (
+              <ActivityRefreshSkeleton />
+            )}
+          </span>
+        </header>
         {captures ? (
           <TabsContent key="captures" value="captures">
             <CaptureSessions
+              key={JSON.stringify(captureQuery)}
+              currentDay={metadata?.currentDay}
+              statusTarget={captureStatus}
+              refreshTarget={refreshTarget}
               query={captureQuery}
               submit={(next) =>
                 void navigate(activityPath, {
@@ -238,6 +271,7 @@ export default function Activity() {
                 {metadata && query.dates && background ? (
                   <CallsActivity
                     selectionKey={background}
+                    refreshTarget={refreshTarget}
                     coverageTarget={coverageTarget}
                     dates={query.dates}
                     filters={query.filters}
@@ -257,6 +291,7 @@ export default function Activity() {
                   <CallDetails
                     key={callKey}
                     identity={query.call}
+                    toolName={detail?.toolName}
                     onClose={closeCall}
                   />
                 )}

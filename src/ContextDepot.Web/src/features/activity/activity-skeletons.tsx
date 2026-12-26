@@ -1,5 +1,5 @@
 import { Card } from "@/components/ui/card";
-import { Fragment } from "react";
+import { ChevronRight } from "lucide-react";
 import { Separator } from "@/components/ui/separator";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
@@ -11,9 +11,12 @@ import "@/styles/activity-skeleton.css";
 
 const placeholderRows = [0, 1, 2];
 
-function RowsSkeleton() {
+function RowsSkeleton({ captures = false }: { captures?: boolean }) {
   return (
-    <Card aria-hidden="true" className="activity-record-surface gap-0 p-0">
+    <Card
+      aria-hidden="true"
+      className="activity-record-surface activity-ledger-placeholder gap-0 p-0"
+    >
       <ol className="activity-folios">
         <li className="activity-day">
           <header className="activity-day-stamp">
@@ -30,38 +33,74 @@ function RowsSkeleton() {
             </span>
           </header>
           <ol className="activity-day-items">
-            {placeholderRows.map((row) => (
-              <li key={row} className="activity-trace-entry">
-                <span className="activity-trace-row">
-                  <span className="activity-entry-time activity-skeleton-line">
-                    <Skeleton as="span" className="h-3 w-8 max-w-full" />
-                  </span>
-                  <Skeleton as="span" className="activity-trace-marker" />
-                  <span className="activity-trace-operation">
-                    <span className="activity-operation-title activity-skeleton-line">
-                      <Skeleton as="span" className="h-4 w-28 max-w-full" />
-                    </span>
-                    <span className="activity-operation-description activity-skeleton-line">
-                      <Skeleton as="span" className="h-3 w-48 max-w-full" />
-                    </span>
-                    <span className="activity-operation-meta">
-                      <span className="activity-skeleton-line">
-                        <Skeleton as="span" className="h-3 w-24 max-w-full" />
+            {captures
+              ? [0, 1, 2, 3, 4].map((row) => (
+                  <li
+                    key={row}
+                    className="activity-trace-entry capture-session"
+                  >
+                    <span className="activity-trace-row capture-session-trigger">
+                      <Skeleton
+                        as="span"
+                        className="activity-entry-time h-3 w-8"
+                      />
+                      <Skeleton as="span" className="activity-trace-marker" />
+                      <span className="capture-identity">
+                        <Skeleton as="span" className="h-3.5 w-28 max-w-full" />
+                        <Skeleton as="span" className="h-2.5 w-20 max-w-full" />
                       </span>
-                      <span className="activity-operation-source activity-skeleton-line">
-                        <Skeleton as="span" className="h-3 w-20 max-w-full" />
+                      <span className="capture-session-outcomes">
+                        <Skeleton
+                          as="span"
+                          className="h-6 w-24 max-w-full rounded-full"
+                        />
+                      </span>
+                      <ChevronRight className="capture-chevron" />
+                    </span>
+                  </li>
+                ))
+              : placeholderRows.map((row) => (
+                  <li key={row} className="activity-trace-entry">
+                    <span className="activity-trace-row">
+                      <span className="activity-entry-time activity-skeleton-line">
+                        <Skeleton as="span" className="h-3 w-8 max-w-full" />
+                      </span>
+                      <Skeleton as="span" className="activity-trace-marker" />
+                      <span className="activity-trace-operation">
+                        <span className="activity-operation-title activity-skeleton-line">
+                          <Skeleton
+                            as="span"
+                            className="h-3.5 w-28 max-w-full"
+                          />
+                        </span>
+                        <span className="activity-operation-description activity-skeleton-line w-full">
+                          <Skeleton as="span" className="h-3 w-full" />
+                          <Skeleton as="span" className="h-3 w-2/3" />
+                        </span>
+                        <span className="activity-operation-meta">
+                          <span className="activity-skeleton-line">
+                            <Skeleton
+                              as="span"
+                              className="h-3 w-24 max-w-full"
+                            />
+                          </span>
+                          <span className="activity-operation-source activity-skeleton-line">
+                            <Skeleton
+                              as="span"
+                              className="h-2.5 w-20 max-w-full"
+                            />
+                          </span>
+                        </span>
+                      </span>
+                      <span className="activity-trace-result activity-skeleton-line">
+                        <Skeleton as="span" className="h-3 w-8" />
+                      </span>
+                      <span className="activity-trace-duration activity-skeleton-line">
+                        <Skeleton as="span" className="h-3 w-9" />
                       </span>
                     </span>
-                  </span>
-                  <span className="activity-trace-result activity-skeleton-line">
-                    <Skeleton as="span" className="h-3 w-8" />
-                  </span>
-                  <span className="activity-trace-duration activity-skeleton-line">
-                    <Skeleton as="span" className="h-3 w-9" />
-                  </span>
-                </span>
-              </li>
-            ))}
+                  </li>
+                ))}
           </ol>
         </li>
       </ol>
@@ -94,6 +133,20 @@ export function ActivityAvailabilitySkeleton() {
   );
 }
 
+/** Reserve the time and action slots before the refresh control can mount. */
+export function ActivityRefreshSkeleton() {
+  return (
+    <>
+      <Skeleton as="span" aria-hidden="true" className="h-3 w-20" />
+      <Skeleton
+        as="span"
+        aria-hidden="true"
+        className="activity-refresh-action h-3 w-16"
+      />
+    </>
+  );
+}
+
 /** Full ledger placeholder while availability and filters are still loading. */
 export function ActivityLedgerSkeleton({ label }: { label: string }) {
   return (
@@ -101,39 +154,49 @@ export function ActivityLedgerSkeleton({ label }: { label: string }) {
       role={label ? "status" : undefined}
       aria-label={label || undefined}
       aria-hidden={label ? undefined : true}
-      className="grid min-w-0 gap-3"
+      className="min-w-0"
     >
-      <section aria-hidden="true" className="activity-filter-row">
+      <section aria-hidden="true" className="activity-filter-row mb-4">
+        <Skeleton className="activity-date-trigger" />
+        <Skeleton className="activity-date-trigger" />
+        <Skeleton className="w-26" />
+        <Skeleton className="w-26" />
         <Skeleton className="w-40 max-w-full" />
-        <Skeleton className="w-24" />
-        <Skeleton className="w-24" />
-        <Skeleton className="w-40 max-w-full" />
-        <Skeleton className="w-24" />
-        <Skeleton className="w-16" />
+        <Skeleton className="w-26" />
+        <Skeleton className="activity-call-submit w-18" />
       </section>
       <RowsSkeleton />
     </section>
   );
 }
 
-/** Results placeholder while a call page is loading; the toolbar is already live. */
-export function ActivityCallsSkeleton({ label }: { label: string }) {
+/** Match the active timeline while keeping the filters available. */
+export function ActivityResultsSkeleton({
+  label,
+  captures,
+}: {
+  label: string;
+  captures?: boolean;
+}) {
   return (
     <section role="status" aria-label={label} className="activity-call-results">
-      <RowsSkeleton />
+      <RowsSkeleton captures={captures} />
     </section>
   );
 }
 
 function DeliveriesPlaceholder({ inline = false }: { inline?: boolean }) {
   return (
-    <div aria-hidden="true" className="space-y-2">
+    <section
+      aria-hidden="true"
+      className="activity-deliveries-placeholder space-y-2"
+    >
       <ul className="activity-return-events">
         {placeholderRows.map((row) => (
           <li key={row}>
             <section className="grid min-w-0 gap-0.5">
               <span className="activity-skeleton-line">
-                <Skeleton as="span" className="h-4 w-48 max-w-full" />
+                <Skeleton as="span" className="h-3.5 w-48 max-w-full" />
               </span>
               <span className="activity-skeleton-line text-xs">
                 <Skeleton as="span" className="h-3 w-36 max-w-full" />
@@ -148,7 +211,7 @@ function DeliveriesPlaceholder({ inline = false }: { inline?: boolean }) {
           <ActivityPaginationSkeleton />
         </>
       )}
-    </div>
+    </section>
   );
 }
 
@@ -167,32 +230,106 @@ export function ActivityDeliveriesSkeleton({
   );
 }
 
-/** Detail placeholder mirroring the metadata pairs and the knowledge section. */
-export function ActivityDetailSkeleton({ label }: { label: string }) {
+/** Reserve the same label column and line heights as the loaded facts. */
+function FactsPlaceholder({ rows }: { rows: number }) {
   return (
-    <section role="status" aria-label={label} className="space-y-5">
-      <section
-        aria-hidden="true"
-        className="grid grid-cols-[minmax(0,1fr)_minmax(0,2fr)] gap-x-3 gap-y-2 text-sm"
-      >
-        {Array.from({ length: 6 }, (_, pair) => (
-          <Fragment key={pair}>
-            <span className="activity-skeleton-line">
-              <Skeleton as="span" className="h-3.5 w-20 max-w-full" />
-            </span>
-            <span className="activity-skeleton-line">
-              <Skeleton as="span" className="h-3.5 w-40 max-w-full" />
-            </span>
-          </Fragment>
-        ))}
+    <section className="activity-detail-facts" aria-hidden="true">
+      {Array.from({ length: rows }, (_, index) => (
+        <span key={index} className="activity-fact-placeholder">
+          <Skeleton as="span" className="h-3 w-14 max-w-full" />
+          <Skeleton as="span" className="h-3 w-40 max-w-full" />
+        </span>
+      ))}
+    </section>
+  );
+}
+
+/** Reserve only the summary when the capture panel loads independently. */
+export function ActivityDetailSkeleton({
+  label,
+  summaryOnly = false,
+}: {
+  label: string;
+  summaryOnly?: boolean;
+}) {
+  return (
+    <section role="status" aria-label={label}>
+      <section aria-hidden="true" className="activity-call-summary pb-5">
+        <header>
+          <Skeleton as="span" className="me-auto h-4 w-36 max-w-full" />
+          <Skeleton as="span" className="h-3 w-12" />
+          <Skeleton as="span" className="h-[26px] w-14" />
+        </header>
+        <FactsPlaceholder rows={3} />
       </section>
       <Separator aria-hidden="true" />
-      <section aria-hidden="true" className="space-y-2">
-        <span className="activity-skeleton-line">
-          <Skeleton as="span" className="h-4 w-24" />
-        </span>
-        <DeliveriesPlaceholder />
-      </section>
+      {!summaryOnly && (
+        <section aria-hidden="true" className="capture-view">
+          <Skeleton className="my-1 h-3.5 w-20" />
+          <Skeleton className="h-3 w-3/5" />
+          <Skeleton className="h-3 w-2/5" />
+        </section>
+      )}
+    </section>
+  );
+}
+
+/** The decision and processing facts occupy different slots from a list of turns. */
+export function CaptureResultSkeleton({ label }: { label: string }) {
+  return (
+    <section role="status" aria-label={label} className="capture-detail">
+      <span className="capture-decision" aria-hidden="true">
+        <Skeleton as="span" className="h-6 w-20 rounded-full" />
+        <Skeleton as="span" className="h-3.5 w-28 max-w-full" />
+      </span>
+      <Skeleton aria-hidden="true" className="my-1 h-3 w-2/3" />
+      <FactsPlaceholder rows={4} />
+    </section>
+  );
+}
+
+/** One responsive row reserves the disclosure without guessing the number of turns. */
+export function CaptureRoundsSkeleton({
+  label,
+  inSheet,
+}: {
+  label: string;
+  inSheet: boolean;
+}) {
+  return (
+    <section
+      role="status"
+      aria-label={label}
+      className="capture-rounds"
+      data-inline={inSheet}
+    >
+      {inSheet && (
+        <p
+          className="capture-retention activity-skeleton-line"
+          aria-hidden="true"
+        >
+          <Skeleton as="span" className="h-3 w-32 max-w-full" />
+        </p>
+      )}
+      <ol aria-hidden="true">
+        <li>
+          <span className="capture-round">
+            <span className="capture-context">
+              <span className="activity-skeleton-line text-xs">
+                <Skeleton as="span" className="h-3 w-36 max-w-full" />
+              </span>
+              <span className="activity-skeleton-line">
+                <Skeleton as="span" className="h-3 w-20 max-w-full" />
+              </span>
+            </span>
+            <span className="capture-decision">
+              <Skeleton as="span" className="h-6 w-20 rounded-full" />
+              <Skeleton as="span" className="h-3 w-24 max-w-full" />
+            </span>
+            <ChevronRight className="size-4" />
+          </span>
+        </li>
+      </ol>
     </section>
   );
 }

@@ -1,40 +1,155 @@
-import { useCallback, useState } from "react";
+import { useCallback, useState, useEffect, type ReactNode } from "react";
 import { useLocation, useNavigate } from "react-router";
-import { RefreshCw, ChevronRight } from "lucide-react";
+import {
+  ArrowLeft,
+  ArrowRight,
+  RefreshCw,
+  ChevronRight,
+  Info,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@/components/ui/collapsible";
+import { CaptureBadge } from "./CaptureBadge";
+import {
+  CaptureResultSkeleton,
+  CaptureRoundsSkeleton,
+} from "./activity-skeletons";
 import { Badge } from "@/components/ui/badge";
 import { RequestFeedback } from "@/components/feedback/RequestFeedback";
+import { ActivityDetailBody } from "./ActivityDetailSheet";
 import { ActivityListPagination } from "./ActivityListPagination";
 import { useRequestResource } from "@/hooks/use-request-resource";
-import { captureDetail, captureTurns, type Round } from "./capture-api";
+import {
+  captureDetail,
+  captureTurns,
+  type Round,
+  type SessionRow,
+} from "./capture-api";
 import type { ActivitySpanIdentity } from "./activity-identity";
 
 import { useCaptureText } from "./use-capture-text";
-/** The same outcome rendering is used for archived snapshots and live rounds. */
-function Result({ result, turn }: { result: Round["result"]; turn?: Round }) {
-  const { t, label, time } = useCaptureText();
+const guidance: Record<string, string> = {
+  waitingUser: "checkStart",
+  waitingAssistant: "checkEnd",
+  incomplete: "checkPair",
+  routing: "checkLater",
+  handoff: "checkLater",
+  retry: "checkLater",
+  processing: "checkLater",
+  queued: "checkLater",
+  noMatch: "checkSpace",
+  ambiguous: "checkSpace",
+  failed: "checkReceipt",
+  unknown: "checkReceipt",
+  created: "countPolicy",
+};
+
+type Conclusion = Round["result"];
+
+/** A reason common to every candidate only needs to appear in the summary. */
+function sharedReason(result: Conclusion) {
+  return result.candidates.every(
+    (candidate) => candidate.reason === result.reason,
+  );
+}
+
+/** Mixed outcomes keep their individual reasons beside the relevant candidates. */
+function Decision({
+  result,
+  expanded = true,
+}: {
+  result: Conclusion;
+  expanded?: boolean;
+}) {
+  const { t, label } = useCaptureText();
+  const created = result.createdCount
+    ? t("added", { count: result.createdCount })
+    : undefined;
+  const reused = result.reusedCount
+    ? t("reusedCount", { count: result.reusedCount })
+    : undefined;
+  const excludedCount = result.candidates.filter(
+    (c) => c.outcome === "skipped" || c.outcome === "rejected",
+  ).length;
+  const excluded = excludedCount
+    ? t("excluded", { count: excludedCount })
+    : undefined;
+  const listedBelow =
+    expanded &&
+    !sharedReason(result) &&
+    result.candidates.some((candidate) => candidate.reason === result.reason);
+  const reason = result.reason && !listedBelow && label(result.reason);
+  const count =
+    result.status === "created"
+      ? created
+      : result.status === "reuseOnly"
+        ? reused
+        : result.status === "noneAccepted"
+          ? excluded
+          : undefined;
   return (
-    <section className="space-y-3 text-sm [overflow-wrap:anywhere]">
-      <p className="flex flex-wrap items-center gap-2">
-        <Badge variant="secondary">{label(result.status)}</Badge>
-        {result.reason && <strong>{label(result.reason)}</strong>}
-        {Boolean(result.createdCount) &&
-          t("added", { count: result.createdCount })}
-        {Boolean(result.reusedCount) &&
-          t("reusedCount", { count: result.reusedCount })}
-      </p>
+    <span className="capture-decision">
+      <CaptureBadge status={result.status}>{count}</CaptureBadge>
+      {created && result.status !== "created" && <span>{created}</span>}
+      {reused && result.status !== "reuseOnly" && <span>{reused}</span>}
+      {excluded && result.status !== "noneAccepted" && <span>{excluded}</span>}
+      {reason && reason !== label(result.status) && <strong>{reason}</strong>}
+    </span>
+  );
+}
+
+/** Inline rounds already name their workspace and receipt time in the trigger. */
+function ProcessingDetails({
+  result,
+  turn,
+  inline = false,
+}: {
+  result: Conclusion;
+  turn?: Round;
+  inline?: boolean;
+}) {
+  const { t, label, time } = useCaptureText();
+  const hint = guidance[result.status];
+  const showCandidateReasons = !sharedReason(result);
+  return (
+    <section className="capture-detail">
+      {hint && <p>{label(hint)}</p>}
       {result.candidates.some((c) => c.outcome === "skipped") && (
         <p>{t("unchanged")}</p>
       )}
-      <dl className="grid grid-cols-[minmax(0,1fr)_minmax(0,2fr)] gap-2 [&>dt]:text-muted-foreground">
+      <dl className="activity-detail-facts">
         {turn && (
           <>
-            <dt>{t("space")}</dt>
-            <dd>{turn.workspaceLabel ?? t("unbound")}</dd>
-            <dt>{t("received")}</dt>
-            <dd>{time(turn.receivedAt)}</dd>
-            <dt>{t("phases")}</dt>
-            <dd>{turn.phases.map(label).join(" · ")}</dd>
+            {!inline && (
+              <>
+                <dt>{t("space")}</dt>
+                <dd>{turn.workspaceLabel ?? t("unbound")}</dd>
+                <dt>{t("received")}</dt>
+                <dd>
+                  <time dateTime={turn.receivedAt}>
+                    {time(turn.receivedAt)}
+                  </time>
+                </dd>
+              </>
+            )}
+            {turn.phases.length > 0 && (
+              <>
+                <dt>{t("phases")}</dt>
+                <dd>{turn.phases.map(label).join(" · ")}</dd>
+              </>
+            )}
+            {turn.routingState &&
+              label("route_" + turn.routingState) !== label(result.status) && (
+                <>
+                  <dt>{t("route")}</dt>
+                  <dd>{label("route_" + turn.routingState)}</dd>
+                </>
+              )}
             {turn.processingStage && (
               <>
                 <dt>{t("stage")}</dt>
@@ -57,21 +172,18 @@ function Result({ result, turn }: { result: Round["result"]; turn?: Round }) {
         )}
       </dl>
       {result.candidates.length > 0 && (
-        <>
-          <h4 className="font-medium">{t("candidates")}</h4>
-          <ol className="divide-y rounded-md bg-muted/60">
+        <section className="activity-detail-facts capture-candidates">
+          <h4>{t("candidates")}</h4>
+          <ol className="divide-y">
             {result.candidates.map((c) => (
-              <li
-                key={c.index}
-                className="flex flex-wrap items-center gap-2 p-3"
-              >
+              <li key={c.index} className="flex flex-wrap items-center gap-2">
                 {t("candidate", { number: c.index + 1 })}
                 <Badge variant="outline">{label(c.outcome)}</Badge>
-                {c.reason && label(c.reason)}
+                {c.reason && showCandidateReasons && label(c.reason)}
               </li>
             ))}
           </ol>
-        </>
+        </section>
       )}
     </section>
   );
@@ -82,15 +194,19 @@ export function CaptureRounds({
   sessionRef,
   focus,
   onOpen,
+  onSummary,
+  invalidate,
 }: {
   sessionRef: string;
   focus?: string;
+  invalidate: () => void;
+  onSummary?: (summary: SessionRow) => void;
   onOpen?: (ref: string) => void;
 }) {
-  const { t, label, time } = useCaptureText();
+  const { t, time } = useCaptureText();
   const [paging, setPaging] = useState({ page: 1, size: 12, focus });
   const [attempt, retry] = useState(0);
-  const [selected, select] = useState<string>();
+  const [selected, select] = useState<string | null>();
   const load = useCallback(
     (signal: AbortSignal) =>
       captureTurns(sessionRef, paging.focus, paging.page, paging.size, signal),
@@ -101,6 +217,19 @@ export function CaptureRounds({
     attempt,
     load,
   );
+  const page = data?.data;
+  const lastPage = page
+    ? Math.max(1, Math.ceil(page.totalCount / page.pageSize))
+    : 1;
+  useEffect(() => {
+    if (
+      error?.kind === "notFound" ||
+      error?.kind === "forbidden" ||
+      data?.enabled === false
+    )
+      invalidate();
+    else if (data?.session) onSummary?.(data.session);
+  }, [error, data, invalidate, onSummary]);
   if (error)
     return (
       <RequestFeedback
@@ -110,45 +239,76 @@ export function CaptureRounds({
         onRetry={() => retry((a) => a + 1)}
       />
     );
-  if (!data) return <p role="status">…</p>;
-  const page = data.data;
+  // Expiration or a grant change can remove the requested page between reads.
+  if (page && paging.page > lastPage) {
+    select(undefined);
+    setPaging({ page: lastPage, size: paging.size, focus: undefined });
+  }
+  if (!data || paging.page > lastPage)
+    return (
+      <CaptureRoundsSkeleton label={t("loadingTurns")} inSheet={!onOpen} />
+    );
   if (!page) return <p>{t("disabled")}</p>;
   return (
-    <section className="rounded-md bg-muted/50 p-2 text-sm">
+    <section className="capture-rounds" data-inline={!onOpen}>
+      {!onOpen && <p className="capture-retention">{t("visibleTurns")}</p>}
       <ol className="divide-y">
         {page.items.map((round, index) => {
-          const current = selected
-            ? selected === round.turnRef
-            : index === data.focusIndex;
-          return (
-            <li key={round.turnRef}>
-              <button
-                type="button"
-                ref={(element) => {
-                  if (element && !selected && current) element.focus();
-                }}
-                aria-current={current || undefined}
-                className="flex min-h-11 w-full flex-wrap items-center gap-2 rounded px-2 py-2 text-start hover:bg-accent aria-current:bg-accent focus-visible:ring-2"
-                onClick={() =>
-                  onOpen
-                    ? onOpen(round.turnRef)
-                    : select(current ? "closed" : round.turnRef)
-                }
-              >
-                <time className="text-muted-foreground">
+          const current =
+            selected !== undefined
+              ? selected === round.turnRef
+              : index === data.focusIndex;
+          const trigger = (
+            <button
+              type="button"
+              ref={(element) => {
+                if (element && !selected && current) element.focus();
+              }}
+              aria-haspopup={onOpen ? "dialog" : undefined}
+              className="capture-round"
+              data-matched={round.matched}
+              onClick={onOpen ? () => onOpen(round.turnRef) : undefined}
+            >
+              <span className="capture-context">
+                <time
+                  dateTime={round.receivedAt}
+                  className="text-muted-foreground"
+                >
+                  <span className="sr-only">{t("received")} </span>
                   {time(round.receivedAt)}
                 </time>
-                <span>{round.workspaceLabel ?? t("unbound")}</span>
-                <Badge variant={round.matched ? "default" : "secondary"}>
-                  {label(round.result.status)}
-                </Badge>
-                {round.result.reason && label(round.result.reason)}
-                <ChevronRight className="ms-auto size-4" aria-hidden="true" />
-              </button>
-              {current && !onOpen && (
-                <Result result={round.result} turn={round} />
-              )}
-            </li>
+                <span className="capture-workspace">
+                  <span className="sr-only">{t("space")} </span>
+                  {round.workspaceLabel ?? t("unbound")}
+                </span>
+              </span>
+              <Decision result={round.result} expanded={current && !onOpen} />
+              <ChevronRight className="ms-auto size-4" aria-hidden="true" />
+            </button>
+          );
+          return onOpen ? (
+            <li key={round.turnRef}>{trigger}</li>
+          ) : (
+            <Collapsible
+              asChild
+              key={round.turnRef}
+              open={current}
+              onOpenChange={(open) => select(open ? round.turnRef : null)}
+            >
+              <li>
+                <CollapsibleTrigger asChild>{trigger}</CollapsibleTrigger>
+                <CollapsibleContent
+                  className="activity-disclosure"
+                  inert={!current}
+                >
+                  <ProcessingDetails
+                    result={round.result}
+                    turn={round}
+                    inline
+                  />
+                </CollapsibleContent>
+              </li>
+            </Collapsible>
           );
         })}
       </ol>
@@ -175,11 +335,42 @@ export function CaptureRounds({
   );
 }
 
-/** Load by immutable call identity or an in-memory turn reference. Never resubmit a capture. */
-export function CaptureDetail({
-  target,
-}: {
+interface CaptureDetailProps {
+  children?: ReactNode;
+  onRelated?: () => void;
+  invalidate?: () => void;
   target: ActivitySpanIdentity | string;
+}
+
+/** Discard cached results on every transition, including browser Back and Forward. */
+export function CaptureDetail(props: CaptureDetailProps) {
+  const location = useLocation();
+  const [sessionLost, setSessionLost] = useState(false);
+  const session =
+    typeof props.target !== "string" && location.state?.captureDrill === true;
+  return (
+    <CaptureView
+      key={session ? "session" : "detail"}
+      {...props}
+      session={session}
+      sessionLost={sessionLost}
+      setSessionLost={setSessionLost}
+    />
+  );
+}
+
+function CaptureView({
+  children,
+  onRelated,
+  target,
+  invalidate,
+  session,
+  sessionLost,
+  setSessionLost,
+}: CaptureDetailProps & {
+  session: boolean;
+  sessionLost: boolean;
+  setSessionLost: (lost: boolean) => void;
 }) {
   const { t, label } = useCaptureText();
   const navigate = useNavigate(),
@@ -196,70 +387,147 @@ export function CaptureDetail({
     attempt,
     load,
   );
-  const session = typeof target !== "string" && location.state?.captureDrill;
-  return (
-    <section className="space-y-4" aria-busy={pending}>
-      <header className="flex flex-wrap items-center justify-between gap-1">
-        <h3 className="font-semibold">
-          {session ? t("sessions") : t("title")}
-        </h3>
-        {session ? (
-          <Button
-            variant="link"
-            className="min-h-11"
-            onClick={() => void navigate(-1)}
-          >
-            {t("back")}
-          </Button>
-        ) : (
-          <Button
-            variant="ghost"
-            className="min-h-11"
-            disabled={pending}
-            onClick={() => refresh((a) => a + 1)}
-          >
-            <RefreshCw />
-            {t("refresh")}
-          </Button>
-        )}
-      </header>
-      {error ? (
-        <RequestFeedback
-          compact
-          title={t("error")}
-          failure={error}
-          onRetry={() => refresh((a) => a + 1)}
-        />
-      ) : !data ? (
-        <p role="status">…</p>
-      ) : session && data.sessionRef ? (
-        <CaptureRounds sessionRef={data.sessionRef} focus={data.turnRef} />
-      ) : data.result ? (
-        <>
-          {data.state === "final" && !data.turn && (
-            <p className="text-sm text-muted-foreground">
-              <Badge variant="outline">{t("history")}</Badge> {t("expiredLink")}
-            </p>
-          )}
-          <Result result={data.result} turn={data.turn} />
-          {data.sessionRef && !session && (
-            <Button
-              variant="link"
-              className="min-h-11 px-0"
-              onClick={() =>
-                void navigate(location.pathname, {
-                  state: { ...location.state, captureDrill: true },
-                  preventScrollReset: true,
-                })
-              }
-            >
-              {t("show")} →
-            </Button>
-          )}
-        </>
-      ) : (
-        <p role="status">{label(data.state)}</p>
+  const returnToCall = useCallback(() => {
+    void navigate(-1);
+  }, [navigate]);
+  const sessionUnavailable = useCallback(() => {
+    setSessionLost(true);
+    returnToCall();
+  }, [setSessionLost, returnToCall]);
+  useEffect(() => {
+    const denied = error?.kind === "notFound" || error?.kind === "forbidden";
+    if (session && (denied || (data && !data.sessionRef))) {
+      sessionUnavailable();
+    } else if (
+      denied ||
+      data?.state === "disabled" ||
+      data?.state === "unavailable"
+    ) {
+      invalidate?.();
+    }
+  }, [data, error, invalidate, session, sessionUnavailable]);
+  const standalone = typeof target === "string";
+  const historical = data?.state === "final" && !data.turn;
+  const showSession =
+    !session && !standalone && !!data?.sessionRef && !!data.result;
+  const loadingCallResult =
+    !standalone && !session && pending && !data && !error;
+  const iconOnly = session || showSession || loadingCallResult || !!onRelated;
+  const actions = (
+    <>
+      {(!session || error?.retryable) && (
+        <Button
+          variant="outline"
+          size={iconOnly ? "icon" : "default"}
+          aria-label={t("refresh")}
+          title={t("refresh")}
+          disabled={pending}
+          aria-busy={pending}
+          onClick={() => {
+            setSessionLost(false);
+            refresh((a) => a + 1);
+          }}
+        >
+          <RefreshCw
+            aria-hidden="true"
+            className={pending ? "motion-safe:animate-spin" : undefined}
+          />
+          {!iconOnly && t("refresh")}
+        </Button>
       )}
-    </section>
+      {session && (
+        <Button variant="outline" onClick={returnToCall}>
+          <ArrowLeft aria-hidden="true" />
+          {t("back")}
+        </Button>
+      )}
+      {loadingCallResult && (
+        <Skeleton aria-hidden="true" className="h-11 w-34 max-w-full" />
+      )}
+      {showSession && (
+        <Button
+          variant="outline"
+          onClick={() => {
+            setSessionLost(false);
+            void navigate(location.pathname, {
+              state: { ...location.state, captureDrill: true },
+              preventScrollReset: true,
+            });
+          }}
+        >
+          <ArrowRight aria-hidden="true" /> {t("show")}
+        </Button>
+      )}
+      {onRelated && (
+        <Button variant="outline" onClick={onRelated} title={t("hint")}>
+          <ArrowRight aria-hidden="true" /> {t("related")}
+        </Button>
+      )}
+    </>
+  );
+  return (
+    <ActivityDetailBody
+      label={standalone ? t("sessions") : t("title")}
+      actions={actions}
+    >
+      {children}
+      <section className="capture-view" aria-busy={pending}>
+        {(!standalone || data || error) && (
+          <header className="capture-view-heading">
+            {standalone && data?.result ? (
+              <Decision result={data.result} />
+            ) : (
+              <h3>
+                {session ? t("sessions") : t("title")}
+                {historical && <Badge variant="outline">{t("history")}</Badge>}
+              </h3>
+            )}
+          </header>
+        )}
+        {!session && sessionLost && (
+          <p role="status" className="text-xs text-muted-foreground">
+            {t("sessionLost")}
+          </p>
+        )}
+        {error ? (
+          <RequestFeedback
+            compact
+            title={t("error")}
+            failure={error}
+            pending={pending}
+          />
+        ) : !data ? (
+          session ? (
+            <CaptureRoundsSkeleton label={t("loadingTurns")} inSheet />
+          ) : (
+            <CaptureResultSkeleton label={t("loadingResult")} />
+          )
+        ) : session && data.sessionRef ? (
+          <CaptureRounds
+            sessionRef={data.sessionRef}
+            focus={data.turnRef}
+            invalidate={sessionUnavailable}
+          />
+        ) : data.result ? (
+          <>
+            {!standalone && <Decision result={data.result} />}
+            <ProcessingDetails result={data.result} turn={data.turn} />
+            {historical && !sessionLost && (
+              <p className="text-xs text-muted-foreground">
+                {t("expiredLink")}
+              </p>
+            )}
+          </>
+        ) : (
+          <p role="status">{label(data.state)}</p>
+        )}
+      </section>
+      {onRelated && (
+        <p className="capture-note">
+          <Info aria-hidden="true" />
+          {t("hint")}
+        </p>
+      )}
+    </ActivityDetailBody>
   );
 }

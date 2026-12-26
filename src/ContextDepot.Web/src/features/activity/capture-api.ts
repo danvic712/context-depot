@@ -41,6 +41,7 @@ function list(value: unknown): unknown[] {
   if (!Array.isArray(value)) throw new Error("Invalid capture list");
   return value;
 }
+/** Require contiguous candidate indices and recover a shared reason for earlier snapshots. */
 function conclusion(value: unknown) {
   const r = responseRecord(value);
   const candidates = list(r.candidates ?? []).map((item, i) => {
@@ -55,7 +56,11 @@ function conclusion(value: unknown) {
   });
   return {
     status: responseText(r.status),
-    reason: text(r.reason),
+    reason:
+      text(r.reason) ??
+      (candidates.every((c) => c.reason === candidates[0]?.reason)
+        ? candidates[0]?.reason
+        : undefined),
     completedAt: r.completedAt ? responseDate(r.completedAt) : undefined,
     createdCount:
       r.createdCount == null ? undefined : responseCount(r.createdCount),
@@ -64,6 +69,7 @@ function conclusion(value: unknown) {
     candidates,
   };
 }
+/** Parse a visible turn with its opaque reference, observed phases and recorded outcome. */
 function parseTurn(value: unknown) {
   const r = responseRecord(value);
   return {
@@ -72,11 +78,13 @@ function parseTurn(value: unknown) {
     workspaceLabel: text(r.workspaceLabel),
     matched: flag(r.matched),
     phases: list(r.phases).map(responseText),
+    routingState: text(r.routingState),
     processingStage: text(r.processingStage),
     nextAttemptAt: r.nextAttemptAt ? responseDate(r.nextAttemptAt) : undefined,
     result: conclusion(r.result),
   };
 }
+/** Require one status per visible turn and only expose a summary reason for a single turn. */
 function parseSession(value: unknown) {
   const r = responseRecord(value);
   const counts = Object.entries(responseRecord(r.statusCounts)).map(
@@ -93,6 +101,7 @@ function parseSession(value: unknown) {
     workspaceCount: responseCount(r.workspaceCount),
     hasUnbound: flag(r.hasUnbound),
     turnCount: total,
+    reason: total === 1 ? text(r.reason) : undefined,
     createdCount: responseCount(r.createdCount),
     reusedCount: responseCount(r.reusedCount),
     exclusionCount: responseCount(r.exclusionCount),

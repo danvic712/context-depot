@@ -4,33 +4,18 @@ import { useTranslation } from "react-i18next";
 import { AppSelect } from "@/components/ui/AppSelect";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { useRequestResource } from "@/hooks/use-request-resource";
-import { getAccessKeys } from "@/features/settings/settings-api";
+import { useActivityKeyFilter } from "./use-activity-key-filter";
 import { ActivityDateFilter } from "./ActivityDateFilter";
 import { ActivityToolSelect } from "./ActivityToolSelect";
 import {
-  isCalendarDay,
   normalizeAgentSource,
   outcomes,
-  shiftCalendarDay,
   validActivityDates,
   type ActivityDates,
   type CallFilters,
 } from "./activity-query";
 
 const allOption = ":all:";
-
-async function loadKeyOptions(signal: AbortSignal) {
-  const { items } = await getAccessKeys(signal);
-  return items.map(({ id, name }) => ({ value: id, label: name }));
-}
-
-function createDraft(dates: ActivityDates, filters: CallFilters) {
-  return {
-    dates: { ...dates, toDay: shiftCalendarDay(dates.toDay, -1) },
-    filters,
-  };
-}
 
 /** Draft edits stay local until one submission validates and commits the entire query. */
 export function ActivityFilters({
@@ -49,48 +34,25 @@ export function ActivityFilters({
   onSearch(dates: ActivityDates, filters: CallFilters): void;
 }) {
   const { t } = useTranslation("activity");
-  const { t: common } = useTranslation();
   const id = useId();
-  const [draft, setDraft] = useState(() => createDraft(dates, filters));
+  const [draft, setDraft] = useState({ dates, filters });
   const [seenQuery, setSeenQuery] = useState(queryKey);
   const [attempted, setAttempted] = useState(false);
   if (seenQuery !== queryKey) {
     setSeenQuery(queryKey);
-    setDraft(createDraft(dates, filters));
+    setDraft({ dates, filters });
     setAttempted(false);
   }
 
-  const [keyAttempt, setKeyAttempt] = useState(0);
-  const keys = useRequestResource(
-    "activity-access-keys",
-    keyAttempt,
-    loadKeyOptions,
-  );
   const { accessKeyId, agentSource, toolName, outcome } = draft.filters;
-  const keyOptions = [
-    { value: allOption, label: t("calls.allKeys") },
-    ...(keys.data ?? []),
-  ];
-  const selectedKey = keyOptions.find(
-    ({ value }) => value.toLowerCase() === accessKeyId?.toLowerCase(),
+  const keyFilter = useActivityKeyFilter(accessKeyId, (value) =>
+    changeFilters({ accessKeyId: value }),
   );
-  if (accessKeyId && !selectedKey) {
-    keyOptions.push({
-      value: accessKeyId,
-      label: keys.pending ? t("calls.selectedKey") : t("calls.historicalKey"),
-    });
-  }
 
-  const nextDates = {
-    fromDay: draft.dates.fromDay,
-    toDay: isCalendarDay(draft.dates.toDay)
-      ? shiftCalendarDay(draft.dates.toDay, 1)
-      : "",
-  };
-  const datesValid = validActivityDates(nextDates, today);
+  const datesValid = validActivityDates(draft.dates, today);
   const source = normalizeAgentSource(agentSource ?? "");
   const sourceValid = !agentSource?.trim() || Boolean(source);
-  const dateError = attempted && !datesValid ? `${id}-dates-error` : undefined;
+  const dateError = !datesValid ? `${id}-dates-error` : undefined;
   const sourceError =
     attempted && !sourceValid ? `${id}-source-error` : undefined;
   const canClear =
@@ -112,7 +74,7 @@ export function ActivityFilters({
     }
     setAttempted(false);
     changeFilters({ agentSource: source });
-    onSearch(nextDates, { ...draft.filters, agentSource: source });
+    onSearch(draft.dates, { ...draft.filters, agentSource: source });
   }
 
   return (
@@ -174,20 +136,13 @@ export function ActivityFilters({
         <span id={`${id}-source-hint`} hidden>
           {t("calls.sourceHint")}
         </span>
-        <AppSelect
-          contentPosition="popper"
-          contentAlign="start"
-          label={t("calls.accessKey")}
-          value={selectedKey?.value ?? accessKeyId ?? allOption}
-          className="activity-filter-control sm:max-w-40"
-          options={keyOptions}
-          onChange={(value) =>
-            changeFilters({
-              accessKeyId: value === allOption ? undefined : value,
-            })
-          }
-        />
-        <Button id={`${id}-search`} type="submit" size="sm">
+        {keyFilter.control}
+        <Button
+          id={`${id}-search`}
+          className="activity-call-submit"
+          type="submit"
+          size="sm"
+        >
           <SearchIcon aria-hidden="true" />
           {t("calls.search")}
         </Button>
@@ -198,7 +153,7 @@ export function ActivityFilters({
             variant="ghost"
             onClick={() => {
               document.getElementById(`${id}-search`)?.focus();
-              setDraft(createDraft(dates, {}));
+              setDraft({ dates, filters: {} });
               setAttempted(false);
               onSearch(dates, {});
             }}
@@ -209,7 +164,11 @@ export function ActivityFilters({
       </section>
       {dateError && (
         <p role="alert" id={dateError} className="activity-field-error">
-          {t("dates.invalid")}
+          {t(
+            draft.dates.fromDay >= draft.dates.toDay
+              ? "dates.reversed"
+              : "dates.invalid",
+          )}
         </p>
       )}
       {sourceError && (
@@ -217,18 +176,7 @@ export function ActivityFilters({
           {t("calls.invalidSource")}
         </p>
       )}
-      {keys.error && (
-        <span className="activity-key-error" role="status">
-          {t("calls.keysError")}
-          <Button
-            type="button"
-            variant="link"
-            onClick={() => setKeyAttempt((attempt) => attempt + 1)}
-          >
-            {common("retry")}
-          </Button>
-        </span>
-      )}
+      {keyFilter.error}
     </form>
   );
 }

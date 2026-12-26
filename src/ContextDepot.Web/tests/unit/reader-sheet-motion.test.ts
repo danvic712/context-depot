@@ -1,9 +1,6 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import {
-  advanceReaderSpring,
-  createReaderSheetMotion,
-} from "../../src/features/knowledge/reader-sheet-motion";
-import { createSpring } from "../../src/lib/spring-motion";
+import { createSheetMotion } from "../../src/lib/sheet-motion";
+import { advanceSpring, createSpring } from "../../src/lib/spring-motion";
 import { createDisclosureMotion } from "../../src/lib/disclosure-motion";
 import { createSearchDialogMotion } from "../../src/features/knowledge/search-dialog-motion";
 import { createPreviewSwitchMotion } from "../../src/features/knowledge/preview-switch-motion";
@@ -27,7 +24,7 @@ let callbacks: Map<number, FrameRequestCallback>;
 let preference: EventTarget & { matches: boolean };
 let surface: HTMLElement;
 let overlay: HTMLElement;
-let motion: ReturnType<typeof createReaderSheetMotion> | undefined;
+let motion: ReturnType<typeof createSheetMotion> | undefined;
 let closed: number;
 function tick(milliseconds: number) {
   time += milliseconds;
@@ -81,10 +78,10 @@ afterEach(() => {
 });
 
 test("critical damping settles without overshoot and is independent of frame rate", () => {
-  const single = advanceReaderSpring(400, 0, 0, 0.16);
+  const single = advanceSpring(400, 0, 0, 0.16);
   let split = { position: 400, velocity: 0 };
   for (let i = 0; i < 10; i++) {
-    const next = advanceReaderSpring(split.position, split.velocity, 0, 0.016);
+    const next = advanceSpring(split.position, split.velocity, 0, 0.016);
     expect(next.position).toBeGreaterThanOrEqual(0);
     expect(next.position).toBeLessThan(split.position);
     split = next;
@@ -92,8 +89,24 @@ test("critical damping settles without overshoot and is independent of frame rat
   expect(split.position).toBeCloseTo(single.position, 8);
   expect(split.velocity).toBeCloseTo(single.velocity, 8);
 });
+test("activity drawer and backdrop settle together and close only once", () => {
+  motion = createSheetMotion(surface, overlay, () => closed++, 0.21);
+  tick(80);
+  expect(position()).toBeGreaterThan(0);
+  expect(position()).toBeLessThan(400);
+  expect(Number(overlay.style.opacity)).toBeCloseTo(1 - position() / 400);
+  tick(260);
+  expect(position()).toBe(0);
+  motion.close();
+  tick(80);
+  expect(closed).toBe(0);
+  expect(Number(overlay.style.opacity)).toBeCloseTo(1 - position() / 400);
+  tick(260);
+  expect(closed).toBe(1);
+  expect(callbacks.size).toBe(0);
+});
 test("reversing mid-flight keeps the current position and carries velocity into closing", () => {
-  motion = createReaderSheetMotion(surface, overlay, () => closed++);
+  motion = createSheetMotion(surface, overlay, () => closed++);
   tick(32);
   const before = position();
   motion.close();
@@ -108,7 +121,7 @@ test("reversing mid-flight keeps the current position and carries velocity into 
   expect(callbacks.size).toBe(0);
 });
 test("a navigation during dismissal reverses the same sheet without running the close callback", () => {
-  motion = createReaderSheetMotion(surface, overlay, () => closed++);
+  motion = createSheetMotion(surface, overlay, () => closed++);
   tick(1000);
   motion.close();
   tick(48);
@@ -121,7 +134,7 @@ test("a navigation during dismissal reverses the same sheet without running the 
   expect(overlay.style.opacity).toBe("1");
 });
 test("reduced motion changes stop an active spring and dismissal never waits on a frame", () => {
-  motion = createReaderSheetMotion(surface, overlay, () => closed++);
+  motion = createSheetMotion(surface, overlay, () => closed++);
   tick(16);
   preference.matches = true;
   preference.dispatchEvent(new Event("change"));
@@ -132,7 +145,7 @@ test("reduced motion changes stop an active spring and dismissal never waits on 
   expect(callbacks.size).toBe(0);
 });
 test("unmount cancels pending frames without firing a stale close callback", () => {
-  motion = createReaderSheetMotion(surface, overlay, () => closed++);
+  motion = createSheetMotion(surface, overlay, () => closed++);
   motion.close();
   motion.dispose();
   tick(1000);

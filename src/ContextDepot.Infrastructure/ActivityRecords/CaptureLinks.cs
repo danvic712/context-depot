@@ -5,6 +5,7 @@ using ContextDepot.Application.ActivityRecords.Dtos;
 using ContextDepot.Application.AgentSessions.Dtos;
 using ContextDepot.Domain.Telemetry;
 using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.WebUtilities;
 
 namespace ContextDepot.Infrastructure.ActivityRecords;
 
@@ -35,11 +36,40 @@ internal sealed class CaptureLinks(IDataProtectionProvider provider)
         catch (Exception ex) when (ex is CryptographicException or JsonException or FormatException) { return null; }
     }
 
-    /// <summary>Returns only the internal anchor for archival; expired links cannot be used by live queries.</summary>
-    internal CaptureLocator? FinalizationAnchor(OtlpSpanEvent item) =>
-        item.Name == Pending && item.EventIndex == 0
-            ? Read(Purpose(Pending, item.TraceId, item.SpanId), Value(item.Attributes, "anchor"), DateTimeOffset.MinValue)
-            : null;
+    // A damaged optional link must never take a separately authorized result down with it.
+    internal CaptureLocator? ReadReference(SpanIdentity identity, string attributes, DateTimeOffset now)
+    {
+        try
+        {
+            return Read(Purpose(Reference, identity.TraceId, identity.SpanId), Value(attributes, Reference), now);
+        }
+        catch (Exception ex) when (InvalidMetadata(ex)) { return null; }
+    }
+
+    internal static CaptureSnapshot? ReadSnapshot(string attributes)
+    {
+        try
+        {
+            if (Value(attributes, "result") is not { } json) return null;
+            var saved = JsonSerializer.Deserialize<CaptureSnapshot>(json);
+            return saved is { Version: 1, Result: not null } && saved.IsValid() ? saved : null;
+        }
+        catch (Exception ex) when (InvalidMetadata(ex)) { return null; }
+    }
+
+    private static bool InvalidMetadata(Exception ex) =>
+        ex is JsonException or InvalidOperationException or KeyNotFoundException or FormatException;
+
+    /// <summary>Only the archiver can open expired locators. Keep format errors distinct from unavailable keys.</summary>
+    internal CaptureLocator? FinalizationAnchor(OtlpSpanEvent item)
+    {
+        if (item.Name != Pending || item.EventIndex != 0 ||
+            Value(item.Attributes, "anchor") is not { Length: > 0 and <= 4096 } token) return null;
+        var bytes = WebEncoders.Base64UrlDecode(token);
+        if (bytes.Length < 20 || WebEncoders.Base64UrlEncode(bytes) != token) return null;
+        var plaintext = Protector(Purpose(Pending, item.TraceId, item.SpanId)).Unprotect(bytes);
+        return JsonSerializer.Deserialize<CaptureLocator>(plaintext);
+    }
 
     internal static string? Value(string json, string key)
     {

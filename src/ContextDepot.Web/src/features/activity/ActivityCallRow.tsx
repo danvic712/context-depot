@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { ChevronRightIcon } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import {
@@ -16,7 +17,11 @@ import { CallDeliveries } from "./CallDeliveries";
 
 interface ActivityCallRowProps {
   call: AgentCallSummary;
-  onOpenCall(identity: ActivitySpanIdentity, anchor: string): void;
+  onOpenCall(
+    identity: ActivitySpanIdentity,
+    anchor: string,
+    toolName: string,
+  ): void;
 }
 
 const knowledgeReadTools = new Set([
@@ -39,6 +44,7 @@ export function ActivityCallRow({ call, onOpenCall }: ActivityCallRowProps) {
   const locale = i18n.resolvedLanguage ?? i18n.language;
   const { startedAt, toolName, agentSource, outcome, traceId, spanId } = call;
   const identity = { traceId, spanId };
+  const [open, setOpen] = useState(false);
   const anchor = activitySpanKey(identity);
   const triggerId = `${anchor}-trigger`;
   const expandable =
@@ -66,7 +72,9 @@ export function ActivityCallRow({ call, onOpenCall }: ActivityCallRowProps) {
       type="button"
       className="activity-detail-trigger"
       aria-haspopup="dialog"
-      onClick={() => onOpenCall(identity, expandable ? triggerId : anchor)}
+      onClick={() =>
+        onOpenCall(identity, expandable ? triggerId : anchor, toolName)
+      }
     >
       <span className="activity-operation-title">
         {expandable ? t("detail.fullCall") : operation}
@@ -128,14 +136,14 @@ export function ActivityCallRow({ call, onOpenCall }: ActivityCallRowProps) {
   }
 
   return (
-    <Collapsible asChild>
+    <Collapsible asChild open={open} onOpenChange={setOpen}>
       <li className="activity-trace-entry">
         <CollapsibleTrigger asChild>
           <button id={triggerId} type="button" className="activity-trace-row">
             {summary}
           </button>
         </CollapsibleTrigger>
-        <CollapsibleContent asChild>
+        <CollapsibleContent className="activity-disclosure" inert={!open}>
           <section className="activity-trace-expansion">
             <header>
               <h4>{t("detail.deliveries")}</h4>

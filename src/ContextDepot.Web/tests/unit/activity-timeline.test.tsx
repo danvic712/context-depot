@@ -1,13 +1,20 @@
-import { CaptureDetail } from "../../src/features/activity/CaptureDetail";
-import { expect, test } from "bun:test";
+import {
+  CaptureDetail,
+  CaptureRounds,
+} from "../../src/features/activity/CaptureDetail";
+import { expect, spyOn, test } from "bun:test";
+import * as sheet from "../../src/features/activity/ActivityDetailSheet";
 import type { AxiosAdapter } from "axios";
 import { Window } from "happy-dom";
 import { act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
-import { MemoryRouter } from "react-router";
+import { MemoryRouter, useNavigate } from "react-router";
 import { ActivityCoverageNotice } from "../../src/features/activity/ActivityCoverageNotice";
-import { ActivityCallsSkeleton } from "../../src/features/activity/activity-skeletons";
+import {
+  ActivityResultsSkeleton,
+  CaptureRoundsSkeleton,
+} from "../../src/features/activity/activity-skeletons";
 import { ActivityListPagination } from "../../src/features/activity/ActivityListPagination";
 import { useActivityPager } from "../../src/features/activity/use-activity-pager";
 import Activity from "../../src/pages/activity/Activity";
@@ -87,9 +94,9 @@ function response({ url, params }: Parameters<AxiosAdapter>[0]) {
   }
 }
 
-test("ActivityCallsSkeleton mirrors call rows and announces loading", () => {
+test("ActivityResultsSkeleton mirrors call rows and announces loading", () => {
   const markup = renderToStaticMarkup(
-    <ActivityCallsSkeleton label="Loading calls" />,
+    <ActivityResultsSkeleton label="Loading calls" />,
   );
   expect(markup).toContain('role="status" aria-label="Loading calls"');
   const document = new Window().document;
@@ -101,6 +108,27 @@ test("ActivityCallsSkeleton mirrors call rows and announces loading", () => {
   expect(surface?.querySelector(".activity-day-tile")).not.toBeNull();
   expect(surface?.querySelector(".activity-list-pagination")).not.toBeNull();
 });
+
+test.each([true, false])(
+  "a pending round reserves its layout without exposing a disclosure (inSheet=%s)",
+  (inSheet) => {
+    const document = new Window().document;
+    document.body.innerHTML = renderToStaticMarkup(
+      <CaptureRoundsSkeleton label="Loading turns" inSheet={inSheet} />,
+    );
+    const group = document.querySelector(
+      '[role="status"][aria-label="Loading turns"]',
+    );
+    expect(group?.getAttribute("data-inline")).toBe(String(inSheet));
+    expect(
+      group?.querySelectorAll("ol[aria-hidden=true] .capture-round"),
+    ).toHaveLength(1);
+    expect(
+      group?.querySelector("button, [tabindex], [aria-expanded]"),
+    ).toBeNull();
+    expect(Boolean(group?.querySelector(".capture-retention"))).toBe(inSheet);
+  },
+);
 
 async function withActivity(
   testActivity: (fixture: {
@@ -137,6 +165,7 @@ async function withActivity(
     document: window.document,
     navigator: window.navigator,
     HTMLElement: window.HTMLElement,
+    ResizeObserver: window.ResizeObserver,
     HTMLButtonElement: window.HTMLButtonElement,
     HTMLFormElement: window.HTMLFormElement,
     requestAnimationFrame: window.requestAnimationFrame.bind(window),
@@ -195,6 +224,84 @@ async function withActivity(
     void window.happyDOM.close();
   }
 }
+
+test("availability and calls hand off the same ledger layout without duplicate actions", async () => {
+  const metadata = Promise.withResolvers<void>();
+  const calls = Promise.withResolvers<void>();
+  await withActivity(
+    async ({ container, query }) => {
+      const bar = query(".activity-tab-bar");
+      expect(query(".activity-refresh .skeleton")).toBeTruthy();
+      expect(query(".activity-refresh button")).toBeNull();
+      expect(query(".activity-filter-row .skeleton")).toBeTruthy();
+      expect(query(".activity-ledger-placeholder button")).toBeNull();
+      await act(async () => metadata.resolve());
+      expect(query(".activity-tab-bar")).toBe(bar);
+      expect(query(".activity-query")).toBeTruthy();
+      expect(query(".activity-refresh-action")).toBeNull();
+      expect(query(".activity-refresh button").getAttribute("aria-busy")).toBe(
+        "true",
+      );
+      expect(
+        container.querySelectorAll(".activity-ledger-placeholder"),
+      ).toHaveLength(1);
+      await act(async () => calls.resolve());
+      expect(query(".activity-record-surface .skeleton")).toBeNull();
+      expect(query(".activity-refresh .skeleton")).toBeNull();
+      expect(query("button.activity-trace-row")).toBeTruthy();
+    },
+    async (config) => {
+      if (config.url === "/agent-calls/availability") await metadata.promise;
+      if (config.url === "/agent-calls") await calls.promise;
+      return {
+        config,
+        status: 200,
+        statusText: "OK",
+        headers: {},
+        data: response(config),
+      };
+    },
+  );
+});
+
+test("the call drawer replaces the decision placeholder with a non-navigable historical result", async () => {
+  const capture = Promise.withResolvers<void>();
+  await withActivity(
+    async ({ query, container }) => {
+      const placeholder = query('.capture-detail[role="status"]');
+      expect(placeholder.getAttribute("aria-label")).toBe(
+        "Loading capture result",
+      );
+      expect(
+        placeholder.querySelectorAll(".activity-fact-placeholder"),
+      ).toHaveLength(4);
+      expect(placeholder.querySelector("button")).toBeNull();
+      expect(query(".activity-sheet-actions .skeleton")).toBeTruthy();
+      await act(async () => capture.resolve());
+      expect(query(".skeleton")).toBeNull();
+      expect(container.textContent).toContain("Historical result");
+      expect(container.textContent).not.toContain("View session");
+    },
+    async (config) => {
+      await capture.promise;
+      return {
+        config,
+        status: 200,
+        statusText: "OK",
+        headers: {},
+        data: {
+          state: "final",
+          result: {
+            status: "failed",
+            reason: "retry_exhausted",
+            completedAt: timestamp,
+          },
+        },
+      };
+    },
+    <CaptureDetail target={identity} />,
+  );
+});
 
 test("shows no matches for filtered empty results with unknown coverage and clears only filters", async () => {
   await withActivity(
@@ -452,6 +559,53 @@ test("ignores legacy knowledge scopes and keeps inline returns, pagination and f
   });
 });
 
+test("a known capture row starts both detail reads before the call responds and does not reload the outcome", async () => {
+  // Happy DOM does not mount the Radix portal. Keep the real detail body and its request lifecycle.
+  const inline = spyOn(sheet, "ActivityDetailSheet").mockImplementation(
+    ({ children }) => <>{children}</>,
+  );
+  const gate = Promise.withResolvers<void>();
+  const captureCall = {
+    ...call,
+    toolName: "session_capture",
+    errorCategory: null,
+  };
+  try {
+    await withActivity(
+      async ({ query, requests, container }) => {
+        await act(() => query(".activity-detail-trigger").click());
+        const reads = () =>
+          requests.filter((r) => r.url?.startsWith(callPath)).map((r) => r.url);
+        expect(reads().sort()).toEqual([callPath, callPath + "/capture"]);
+        expect(container.textContent).toContain("Historical result");
+        await act(async () => {
+          gate.resolve();
+          await gate.promise;
+        });
+        expect(query(".activity-call-summary").textContent).toContain(
+          "session_capture",
+        );
+        expect(reads()).toHaveLength(2);
+      },
+      async (config) => {
+        if (config.url === callPath) await gate.promise;
+        const data =
+          config.url === callPath
+            ? captureCall
+            : config.url === callPath + "/capture"
+              ? { state: "final", result: { status: "empty" } }
+              : config.url === "/agent-calls"
+                ? { ...response(config), items: [captureCall] }
+                : response(config);
+        return { config, status: 200, statusText: "OK", headers: {}, data };
+      },
+    );
+  } finally {
+    gate.resolve();
+    inline.mockRestore();
+  }
+});
+
 test("expired capture still explains conflict inside the call without requesting a live session", async () => {
   await withActivity(
     async ({ container, requests }) => {
@@ -460,6 +614,11 @@ test("expired capture still explains conflict inside the call without requesting
         "Conflicts with existing knowledge",
       );
       expect(container.textContent).not.toContain("View session");
+      expect(
+        container.querySelector(
+          '.activity-sheet-body + [data-slot="sheet-footer"] button[aria-label="Refresh"]',
+        ),
+      ).toBeTruthy();
       expect(requests.map((r) => r.url)).toEqual([callPath + "/capture"]);
     },
     async (config) => ({
@@ -480,55 +639,365 @@ test("expired capture still explains conflict inside the call without requesting
   );
 });
 
-test("the capture tab groups sessions independently and loads rounds only on expansion", async () => {
-  const root = "/activity/capture-sessions";
-  const session = {
-    sessionRef: "opaque",
-    source: "codex",
-    lastTurnAt: timestamp,
-    workspaceCount: 1,
-    workspaceLabel: "Vault",
-    hasUnbound: false,
-    turnCount: 1,
-    createdCount: 0,
-    reusedCount: 0,
-    exclusionCount: 1,
-    statusCounts: { noneAccepted: 1 },
+test("opening a call's matching round adds processing facts without repeating the decision", async () => {
+  const result = {
+    status: "failed",
+    reason: "retry_exhausted",
+    completedAt: "2026-11-29T09:01:00Z",
   };
   const turn = {
-    turnRef: "round",
+    turnRef: "ref",
+    workspaceLabel: "Vault",
     receivedAt: timestamp,
-    matched: true,
     phases: ["user", "assistant"],
-    result: { status: "noneAccepted", reason: "conflict" },
+    matched: true,
+    result,
   };
   await withActivity(
-    async ({ container, requests }) => {
-      const tab = [...container.querySelectorAll("button")].find(
-        (b) => b.textContent === "Session capture",
-      )!;
+    async ({ container, query }) => {
+      const checkDecision = () => {
+        const text = container.textContent ?? "";
+        for (const value of [
+          "Processing failed",
+          "Retry limit reached",
+          "Vault",
+        ]) {
+          expect(text.split(value)).toHaveLength(2);
+        }
+      };
+      checkDecision();
+      const footer = () =>
+        query('.activity-sheet-body + [data-slot="sheet-footer"]');
+      expect(footer().querySelector('[aria-label="Refresh"]')).toBeTruthy();
+      expect(footer().textContent).toContain("View session");
+      expect(query(".activity-sheet-body").textContent).not.toContain(
+        "View session",
+      );
       await act(() =>
-        tab.dispatchEvent(
-          new window.KeyboardEvent("keydown", { bubbles: true, key: "Enter" }),
+        [...footer().querySelectorAll("button")]
+          .find((b) => b.textContent?.includes("View session"))!
+          .click(),
+      );
+      expect(footer().textContent).toContain("Back to call");
+      expect(footer().textContent).not.toContain("View session");
+      const trigger = query("button.capture-round");
+      expect(trigger.getAttribute("aria-expanded")).toBe("true");
+      checkDecision();
+      expect(container.querySelectorAll("time[datetime]")).toHaveLength(1);
+      expect(container.textContent).toContain("Completed");
+      expect(container.textContent).toContain("Received messages");
+      await act(() => trigger.click());
+      expect(trigger.getAttribute("aria-expanded")).toBe("false");
+      // Radix keeps the exiting content mounted until animationend.
+      const disclosure = query(".activity-disclosure");
+      expect(disclosure.hasAttribute("inert")).toBe(true);
+      expect(
+        container.querySelector(
+          ".activity-disclosure:not([inert]) .capture-detail",
         ),
-      );
-      expect(tab.getAttribute("aria-selected")).toBe("true");
-      expect(container.textContent).toContain("Vault");
-      expect(requests.some((r) => r.url === root + "/turns")).toBe(false);
-      const row = [...container.querySelectorAll("button")].find((b) =>
-        b.textContent?.includes("Vault"),
-      )!;
-      await act(() => row.click());
-      expect(container.textContent).toContain(
-        "Conflicts with existing knowledge",
-      );
+      ).toBeNull();
+      checkDecision();
+      await act(() => trigger.click());
+      expect(disclosure.hasAttribute("inert")).toBe(false);
+      expect(container.textContent).toContain("Completed");
+      checkDecision();
     },
     async (config) => ({
       config,
       status: 200,
       statusText: "OK",
       headers: {},
-      data: config.url?.startsWith(root)
+      data: config.url?.endsWith("/turns")
+        ? {
+            enabled: true,
+            focusIndex: 0,
+            asOf: timestamp,
+            currentDay: "2026-11-29",
+            retentionHours: 24,
+            data: { page: 1, pageSize: 12, totalCount: 1, items: [turn] },
+          }
+        : {
+            state: "final",
+            result,
+            turn,
+            turnRef: turn.turnRef,
+            sessionRef: "session",
+          },
+    }),
+    <CaptureDetail target={identity} />,
+  );
+});
+
+test("the turn drawer keeps refresh and related calls outside its scrolling content", async () => {
+  let opened = false;
+  const result = { status: "waitingAssistant" };
+  await withActivity(
+    async ({ query, requests }) => {
+      const footer = query('.activity-sheet-body + [data-slot="sheet-footer"]');
+      expect(query(".activity-sheet-body").querySelector("button")).toBeNull();
+      const refresh = footer.querySelector<HTMLButtonElement>(
+        'button[aria-label="Refresh"]',
+      )!;
+      await act(() => refresh.click());
+      expect(requests.map((request) => request.url)).toEqual([
+        "/activity/capture-sessions/turn",
+        "/activity/capture-sessions/turn",
+      ]);
+      const related = [...footer.querySelectorAll("button")].find((button) =>
+        button.textContent?.includes("View calls in this period"),
+      )!;
+      await act(() => related.click());
+      expect(opened).toBe(true);
+    },
+    async (config) => ({
+      config,
+      status: 200,
+      statusText: "OK",
+      headers: {},
+      data: {
+        state: "linked",
+        result,
+        turn: {
+          turnRef: "ref",
+          receivedAt: timestamp,
+          phases: ["user"],
+          matched: false,
+          result,
+        },
+      },
+    }),
+    <CaptureDetail
+      target="ref"
+      onRelated={() => {
+        opened = true;
+      }}
+    />,
+  );
+});
+
+test.each(["single", "mixed", "shared"])(
+  "the turn drawer renders each reason once for %s candidate outcomes",
+  async (mode) => {
+    const mixed = mode === "mixed";
+    const candidates = [{ index: 0, outcome: "skipped", reason: "conflict" }];
+    if (mixed)
+      candidates.push({
+        index: 1,
+        outcome: "rejected",
+        reason: "invalid_evidence",
+      });
+    if (mode === "shared") candidates.push({ ...candidates[0], index: 1 });
+    const result = {
+      status: "noneAccepted",
+      reason: mode === "shared" ? undefined : "conflict",
+      candidates,
+    };
+    await withActivity(
+      async ({ container }) => {
+        expect(
+          container.textContent?.split("Conflicts with existing knowledge"),
+        ).toHaveLength(2);
+        expect(
+          container.querySelectorAll(".capture-candidates li"),
+        ).toHaveLength(candidates.length);
+        expect(container.textContent).toContain("Skipped");
+        expect(
+          container.querySelector(".capture-decision")?.textContent,
+        ).toContain(`${candidates.length} excluded`);
+        if (mixed) {
+          expect(container.textContent).toContain("Rejected");
+          expect(container.textContent).toContain("Invalid evidence or format");
+        }
+      },
+      async (config) => ({
+        config,
+        status: 200,
+        statusText: "OK",
+        headers: {},
+        data: {
+          state: "linked",
+          result,
+          turn: {
+            turnRef: "ref",
+            receivedAt: timestamp,
+            phases: ["user", "assistant"],
+            matched: false,
+            result,
+          },
+        },
+      }),
+      <CaptureDetail target="ref" />,
+    );
+  },
+);
+
+function BrowserBack() {
+  const navigate = useNavigate();
+  return (
+    <button type="button" onClick={() => void navigate(-1)}>
+      History back
+    </button>
+  );
+}
+
+test.each(["Back to call", "History back"])(
+  "rechecks capture permissions on %s",
+  async (back) => {
+    let revoked = false;
+    const turn = {
+      turnRef: "turn",
+      receivedAt: timestamp,
+      phases: ["user", "assistant"],
+      matched: false,
+      result: { status: "created", createdCount: 1 },
+    };
+    await withActivity(
+      async ({ container, requests }) => {
+        function click(label: string) {
+          return act(() =>
+            [...container.querySelectorAll("button")]
+              .find((b) => b.textContent?.includes(label))!
+              .click(),
+          );
+        }
+        expect(container.textContent).toContain("Queued");
+        await click("View session");
+        expect(container.textContent).toContain("1 created");
+        revoked = true;
+        const before = requests.length;
+        await click(back);
+        expect(requests.slice(before).map((r) => r.url)).toEqual([
+          callPath + "/capture",
+        ]);
+        expect(container.textContent).not.toContain("Queued");
+        expect(container.textContent).not.toContain("1 created");
+        expect(container.textContent).toContain("No result is available");
+      },
+      async (config) => ({
+        config,
+        status: 200,
+        statusText: "OK",
+        headers: {},
+        data: config.url?.endsWith("/turns")
+          ? {
+              enabled: true,
+              focusIndex: 0,
+              asOf: timestamp,
+              currentDay: "2026-11-29",
+              retentionHours: 24,
+              data: { page: 1, pageSize: 12, totalCount: 1, items: [turn] },
+            }
+          : revoked
+            ? { state: "unavailable" }
+            : {
+                state: "linked",
+                result: { status: "queued" },
+                turnRef: "turn",
+                sessionRef: "session",
+              },
+      }),
+      <>
+        <BrowserBack />
+        <CaptureDetail target={identity} />
+      </>,
+    );
+  },
+);
+
+test.each(["final", "unavailable", "missingTurns"])(
+  "a lost session restores the call and its refresh action (%s)",
+  async (mode) => {
+    let reads = 0;
+    const notice = "Session details are no longer available";
+    await withActivity(
+      async ({ container, query }) => {
+        await act(() =>
+          [...container.querySelectorAll("button")]
+            .find((b) => b.textContent?.includes("View session"))!
+            .click(),
+        );
+        expect(container.textContent).toContain(notice);
+        expect(container.textContent).not.toContain("Back to call");
+        expect(container.textContent).not.toContain("Queued");
+        expect(container.textContent).not.toContain("View session");
+        if (mode === "unavailable") {
+          expect(container.textContent).toContain("No result is available");
+          expect(container.textContent).not.toContain("Historical result");
+        } else {
+          expect(container.textContent).toContain("Historical result");
+          expect(container.textContent).toContain("Retry limit reached");
+        }
+        expect(reads).toBe(3);
+        await act(() => query('button[aria-label="Refresh"]').click());
+        expect(reads).toBe(4);
+        expect(container.textContent).not.toContain(notice);
+      },
+      async (config) => {
+        if (config.url?.endsWith("/turns"))
+          throw { isAxiosError: true, response: { status: 404 } };
+        reads++;
+        return {
+          config,
+          status: 200,
+          statusText: "OK",
+          headers: {},
+          data:
+            reads === 1 || (mode === "missingTurns" && reads === 2)
+              ? {
+                  state: "linked",
+                  result: { status: "queued" },
+                  turnRef: "turn",
+                  sessionRef: "session",
+                }
+              : mode === "unavailable"
+                ? { state: "unavailable" }
+                : {
+                    state: "final",
+                    result: { status: "failed", reason: "retry_exhausted" },
+                  },
+        };
+      },
+      <CaptureDetail target={identity} />,
+    );
+  },
+);
+
+const capturedSession = {
+  sessionRef: "opaque",
+  source: "codex",
+  lastTurnAt: new Date(2026, 10, 29, 12).toISOString(),
+  workspaceCount: 1,
+  workspaceLabel: "Vault",
+  hasUnbound: false,
+  turnCount: 1,
+  createdCount: 0,
+  reusedCount: 0,
+  exclusionCount: 1,
+  statusCounts: { noneAccepted: 1 },
+  reason: "conflict",
+};
+
+function switchActivityTab(container: HTMLElement, name: string) {
+  const button = [...container.querySelectorAll('[role="tab"]')].find(
+    (tab) => tab.textContent === name,
+  )!;
+  return act(() => {
+    button.dispatchEvent(
+      new window.KeyboardEvent("keydown", { bubbles: true, key: "Enter" }),
+    );
+  });
+}
+
+function captureAdapter(
+  load: () => Promise<typeof capturedSession>,
+): AxiosAdapter {
+  return async (config) => ({
+    config,
+    headers: {},
+    status: 200,
+    statusText: "OK",
+    data:
+      config.url === "/activity/capture-sessions"
         ? {
             enabled: true,
             asOf: timestamp,
@@ -538,10 +1007,442 @@ test("the capture tab groups sessions independently and loads rounds only on exp
               page: 1,
               pageSize: 12,
               totalCount: 1,
-              items: [config.url === root ? session : turn],
+              items: [await load()],
             },
           }
         : response(config),
+  });
+}
+
+test.each(["Tool calls", "Session capture"])(
+  "%s shows inclusive dates and opens each calendar independently without submitting",
+  async (tab) => {
+    await withActivity(
+      async ({ container, query, requests }) => {
+        const captures = tab === "Session capture";
+        if (captures) await switchActivityTab(container, tab);
+        const endpoint = captures
+          ? "/activity/capture-sessions"
+          : "/agent-calls";
+        const searches = () => requests.filter(({ url }) => url === endpoint);
+        const initial = searches().length;
+        const start = query('button[aria-label^="Start date:"]');
+        const end = query('button[aria-label^="End date:"]');
+        for (const [button, day] of [
+          [start, captures ? "29" : "23"],
+          [end, "29"],
+        ] as const) {
+          const display = `Nov ${day}, 2026`;
+          expect(button.querySelector("time")?.getAttribute("datetime")).toBe(
+            `2026-11-${day}`,
+          );
+          expect(button.textContent).toContain(display);
+          expect(button.getAttribute("aria-label")).toContain(display);
+        }
+        await act(() => start.click());
+        expect(start.getAttribute("aria-expanded")).toBe("true");
+        expect(end.getAttribute("aria-expanded")).toBe("false");
+        await act(() => end.click());
+        expect(start.getAttribute("aria-expanded")).toBe("false");
+        expect(end.getAttribute("aria-expanded")).toBe("true");
+        await act(() => end.click());
+        expect(end.getAttribute("aria-expanded")).toBe("false");
+        expect(searches()).toHaveLength(initial);
+      },
+      captureAdapter(async () => capturedSession),
+    );
+  },
+);
+
+test("a pending tab keeps its controls and a late response cannot replace the active ledger", async () => {
+  let finish!: () => void;
+  const delayed = new Promise<void>((resolve) => {
+    finish = resolve;
+  });
+  let request = 0;
+  await withActivity(
+    async ({ container, query, requests }) => {
+      const heading = query(".page-heading h1");
+      const bar = query(".activity-tab-bar");
+      await switchActivityTab(container, "Session capture");
+      expect(query(".page-heading h1")).toBe(heading);
+      expect(query(".activity-tab-bar")).toBe(bar);
+      expect(query('[role="tablist"]').dataset.indicatorVisible).toBe("true");
+      expect(
+        query('[role="tab"][aria-selected="true"]').dataset.navigationItem,
+      ).toBe("captures");
+      expect(query(".activity-query")).toBeTruthy();
+      expect(query(".activity-refresh button").getAttribute("aria-busy")).toBe(
+        "true",
+      );
+      expect(
+        query(
+          '[role="status"][aria-label="Loading captured sessions"] .capture-session',
+        ),
+      ).toBeTruthy();
+      expect(query(".activity-detail-trigger")).toBeNull();
+      const pending = requests.find(
+        (r) => r.url === "/activity/capture-sessions",
+      );
+      await switchActivityTab(container, "Tool calls");
+      expect(pending?.signal?.aborted).toBe(true);
+      await switchActivityTab(container, "Session capture");
+      expect(container.textContent).toContain("Current workspace");
+      await act(async () => {
+        finish();
+        await delayed;
+      });
+      expect(container.textContent).not.toContain("Stale workspace");
+      expect(query(".activity-refresh button").getAttribute("aria-busy")).toBe(
+        "false",
+      );
+      expect(query(".activity-refresh time").getAttribute("datetime")).toBe(
+        timestamp,
+      );
+      expect(
+        query(".capture-session-outcomes .capture-badge").textContent,
+      ).toBe("1 excluded");
+      expect(query(".capture-session-outcomes").textContent).toContain(
+        "Conflicts with existing knowledge",
+      );
+    },
+    captureAdapter(async () => {
+      const first = ++request === 1;
+      if (first) await delayed;
+      return {
+        ...capturedSession,
+        workspaceLabel: first ? "Stale workspace" : "Current workspace",
+      };
     }),
   );
 });
+
+test("history back drops the selected turn when restoring a different session query", async () => {
+  const root = "/activity/capture-sessions";
+  const base = captureAdapter(async () => capturedSession);
+  const result = {
+    status: "created",
+    createdCount: 1,
+    candidates: [
+      { index: 0, outcome: "created" },
+      { index: 1, outcome: "skipped", reason: "conflict" },
+    ],
+  };
+  const turn = {
+    turnRef: "filtered",
+    receivedAt: timestamp,
+    matched: true,
+    phases: ["user", "assistant"],
+    result,
+  };
+  await withActivity(
+    async ({ container, query, requests }) => {
+      await switchActivityTab(container, "Session capture");
+      await act(() => query('.activity-query button[type="submit"]').click());
+      await act(() => query("button.capture-session-trigger").click());
+      expect(query("button.capture-round").textContent).toContain("1 created");
+      expect(query("button.capture-round").textContent).toContain("1 excluded");
+      await act(() => query("button.capture-round").click());
+      const before = requests.length;
+      // The portal is not mounted in happy-dom. The panel owns the selected turn.
+      const filteredPanel = query(".capture-panel");
+      await act(() => container.querySelector("button")!.click());
+      expect(filteredPanel.isConnected).toBe(false);
+      expect(
+        query("button.capture-session-trigger").getAttribute("aria-expanded"),
+      ).toBe("false");
+      expect(requests.slice(before).filter((r) => r.url === root)).toHaveLength(
+        1,
+      );
+      expect(requests.slice(before).some((r) => r.url === root + "/turn")).toBe(
+        false,
+      );
+      expect(query(".activity-sheet")).toBeNull();
+    },
+    async (config) => {
+      if (config.url !== root + "/turns" && config.url !== root + "/turn")
+        return base(config);
+      return {
+        config,
+        headers: {},
+        status: 200,
+        statusText: "OK",
+        data: config.url.endsWith("/turns")
+          ? {
+              enabled: true,
+              asOf: timestamp,
+              currentDay: "2026-11-29",
+              retentionHours: 24,
+              data: { page: 1, pageSize: 12, totalCount: 1, items: [turn] },
+            }
+          : { state: "linked", result, turn },
+      };
+    },
+    <>
+      <BrowserBack />
+      <Activity />
+    </>,
+  );
+});
+
+test.each([0, 1])(
+  "pending sessions expose partial candidate counts only alongside confirmed creations (%i)",
+  async (created) => {
+    const row = {
+      ...capturedSession,
+      turnCount: 3 + created,
+      createdCount: created,
+      reusedCount: 1,
+      statusCounts: {
+        noneAccepted: 1,
+        reuseOnly: 1,
+        waitingAssistant: 1,
+        ...(created ? { created: 1 } : {}),
+      },
+    };
+    await withActivity(
+      async ({ container, query }) => {
+        await switchActivityTab(container, "Session capture");
+        const summary = query(".capture-session-outcomes").textContent!;
+        expect(summary).toContain("Waiting for assistant reply");
+        expect(summary.includes("1 excluded")).toBe(Boolean(created));
+        expect(summary.includes("1 reused")).toBe(Boolean(created));
+        expect(summary.includes("1 created")).toBe(Boolean(created));
+        expect(summary).not.toContain("Conflicts with existing knowledge");
+      },
+      captureAdapter(async () => row),
+    );
+  },
+);
+
+test.each([12, 16])(
+  "turn paging returns to the last visible page after retention shrinks the total to %i",
+  async (remaining) => {
+    const pages: number[] = [];
+    const last = Math.ceil(remaining / 12);
+    await withActivity(
+      async ({ query }) => {
+        for (let n = 1; n <= last; n++) {
+          await act(() => query('button[aria-label="Next"]').click());
+        }
+        expect(pages).toEqual(last === 1 ? [1, 2, 1] : [1, 2, 3, 2]);
+        expect(query(".capture-round").textContent).toContain(
+          "Visible page " + last,
+        );
+        expect(Boolean(query('button[aria-label="Next"]'))).toBe(last === 2);
+      },
+      async (config) => {
+        const { page, pageSize } = JSON.parse(config.data);
+        pages.push(page);
+        const totalCount = pages.length <= last ? 25 : remaining;
+        const items = Array.from(
+          {
+            length: Math.min(
+              pageSize,
+              Math.max(0, totalCount - (page - 1) * pageSize),
+            ),
+          },
+          (_, i) => ({
+            turnRef: "turn-" + page + "-" + i,
+            receivedAt: timestamp,
+            workspaceLabel: "Visible page " + page,
+            matched: false,
+            phases: ["user"],
+            result: { status: "waitingAssistant" },
+          }),
+        );
+        return {
+          config,
+          status: 200,
+          statusText: "OK",
+          headers: {},
+          data: {
+            enabled: true,
+            asOf: timestamp,
+            currentDay: "2026-11-29",
+            retentionHours: 24,
+            data: { page, pageSize, totalCount, items },
+          },
+        };
+      },
+      <CaptureRounds
+        sessionRef="session"
+        invalidate={() => {
+          throw new Error("Session still exists");
+        }}
+      />,
+    );
+  },
+);
+
+test.each(["Tool calls", "Session capture"])(
+  "%s retries a failed key lookup independently of activity data",
+  async (tab) => {
+    let fail = tab === "Tool calls";
+    const adapter = captureAdapter(async () => capturedSession);
+    await withActivity(
+      async ({ query, container, requests }) => {
+        if (tab === "Session capture") {
+          fail = true;
+          await switchActivityTab(container, tab);
+        }
+        expect(query(".activity-key-error").textContent).toContain(
+          "Could not load access key options",
+        );
+        const before = requests.length;
+        fail = false;
+        await act(() => query(".activity-key-error button").click());
+        expect(requests.slice(before).map((r) => r.url)).toEqual([
+          "/settings/access-keys",
+        ]);
+        expect(query(".activity-key-error")).toBeNull();
+      },
+      async (config) => {
+        if (fail && config.url === "/settings/access-keys")
+          throw { isAxiosError: true, response: { status: 503 } };
+        return adapter(config);
+      },
+    );
+  },
+);
+
+test("manual capture refresh keeps rows while pending and clears them on access loss", async () => {
+  let finish!: () => void;
+  const delayed = new Promise<void>((resolve) => {
+    finish = resolve;
+  });
+  let revoked = false;
+  await withActivity(
+    async ({ container, query }) => {
+      await switchActivityTab(container, "Session capture");
+      const row = query("button.capture-session-trigger");
+      expect(row.textContent).toContain("Vault");
+      revoked = true;
+      await act(() => query(".activity-refresh button").click());
+      expect(query("button.capture-session-trigger")).toBe(row);
+      expect(query(".activity-ledger-placeholder")).toBeNull();
+      expect(query(".activity-refresh button").hasAttribute("disabled")).toBe(
+        true,
+      );
+      await act(async () => {
+        finish();
+        await delayed;
+      });
+      expect(container.textContent).not.toContain("Vault");
+      expect(query(".activity-refresh time")).toBeNull();
+      expect(query(".activity-refresh button").hasAttribute("disabled")).toBe(
+        false,
+      );
+    },
+    captureAdapter(async () => {
+      if (revoked) {
+        await delayed;
+        throw { isAxiosError: true, response: { status: 403 } };
+      }
+      return capturedSession;
+    }),
+  );
+});
+
+test.each(["visible", "expired", "disabled", "moved"])(
+  "the capture tab rechecks expanded sessions (%s)",
+  async (mode) => {
+    let expanded = false;
+    const root = "/activity/capture-sessions";
+    const session = capturedSession;
+    const moved = {
+      ...session,
+      lastTurnAt: new Date(2026, 10, 30, 12).toISOString(),
+      sessionRef: "new-ref",
+    };
+    const turn = {
+      turnRef: "round",
+      receivedAt: timestamp,
+      matched: true,
+      phases: ["user", "assistant"],
+      result: { status: "noneAccepted", reason: "conflict" },
+    };
+    await withActivity(
+      async ({ container, requests }) => {
+        await switchActivityTab(container, "Session capture");
+        expect(
+          container.querySelector('[role="tab"][aria-selected="true"]')
+            ?.textContent,
+        ).toBe("Session capture");
+        expect(container.textContent).toContain("Vault");
+        expect(requests.some((r) => r.url === root + "/turns")).toBe(false);
+        const row = [...container.querySelectorAll("button")].find((b) =>
+          b.textContent?.includes("Vault"),
+        )!;
+        expect(row.textContent).toContain("1 excluded");
+        expect(row.textContent).toContain("Conflicts with existing knowledge");
+        await act(() => row.click());
+        if (mode === "moved") {
+          expect(requests.filter((r) => r.url === root)).toHaveLength(2);
+          expect(
+            container
+              .querySelector(".activity-day-tile time")
+              ?.getAttribute("datetime"),
+          ).toBe("2026-11-30");
+          return;
+        }
+        if (mode !== "visible") {
+          expect(container.textContent).not.toContain("Vault");
+          expect(requests.filter((r) => r.url === root)).toHaveLength(2);
+          return;
+        }
+        expect(container.textContent).toContain("Updated workspace");
+        expect(
+          container.textContent?.split("Conflicts with existing knowledge"),
+        ).toHaveLength(2);
+        expect(
+          container.querySelector(".capture-round")?.textContent,
+        ).toContain("Conflicts with existing knowledge");
+        await act(() => row.click());
+        expect(row.textContent).toContain("Conflicts with existing knowledge");
+      },
+      async (config) => {
+        if (config.url === root + "/turns") {
+          expanded = true;
+          if (mode === "expired")
+            throw { isAxiosError: true, response: { status: 404 } };
+        }
+        return {
+          config,
+          status: 200,
+          statusText: "OK",
+          headers: {},
+          data: config.url?.startsWith(root)
+            ? {
+                enabled: !expanded || mode !== "disabled",
+                session:
+                  expanded && mode === "moved"
+                    ? moved
+                    : expanded && mode === "visible"
+                      ? { ...session, workspaceLabel: "Updated workspace" }
+                      : undefined,
+                asOf: timestamp,
+                currentDay: "2026-11-29",
+                retentionHours: 24,
+                data: {
+                  page: 1,
+                  pageSize: 12,
+                  totalCount: expanded && mode === "expired" ? 0 : 1,
+                  items:
+                    expanded && mode === "expired"
+                      ? []
+                      : [
+                          config.url === root
+                            ? expanded && mode === "moved"
+                              ? moved
+                              : session
+                            : turn,
+                        ],
+                },
+              }
+            : response(config),
+        };
+      },
+    );
+  },
+);

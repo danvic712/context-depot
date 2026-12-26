@@ -4,7 +4,7 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace ContextDepot.Controllers;
 
-/// <summary>在受信管理端查询捕获结果，不读取会话原文。</summary>
+/// <summary>Reads capture diagnostics for trusted management clients without exposing conversation text.</summary>
 [ApiController]
 [Route("api/activity/capture-sessions")]
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
@@ -14,58 +14,60 @@ namespace ContextDepot.Controllers;
 [ProducesResponseType<ProblemDetails>(503)]
 public sealed class CaptureActivityController(CaptureActivityAppService service) : ControllerBase
 {
-    /// <summary>查询一次捕获调用的实时进度或长期保留的脱敏结论。</summary>
-    /// <param name="traceId">32 位小写十六进制追踪标识。</param>
-    /// <param name="spanId">16 位小写十六进制调用标识。</param>
-    /// <param name="ct">请求取消信号。</param>
-    /// <returns>当前权限范围内的结果，时间使用 UTC。</returns>
-    /// <response code="200">查询成功。关闭或不可用时不返回受限内容。</response>
-    /// <response code="400">请求参数无效。</response>
-    /// <response code="403">需要同站管理访问。</response>
-    /// <response code="404">调用或定位引用不可用。</response>
-    /// <response code="503">数据库暂时不可用。</response>
+    /// <summary>Gets live progress or the retained, redacted outcome of a capture call.</summary>
+    /// <param name="traceId">The 32-character lowercase hexadecimal trace ID.</param>
+    /// <param name="spanId">The 16-character lowercase hexadecimal span ID.</param>
+    /// <param name="ct">The request cancellation token.</param>
+    /// <returns>Results visible to the current caller, with timestamps in UTC.</returns>
+    /// <response code="200">The query succeeded. Restricted data is omitted.</response>
+    /// <response code="400">The request parameters are invalid.</response>
+    /// <response code="403">The request failed the management access checks.</response>
+    /// <response code="404">The call or reference is no longer available.</response>
+    /// <response code="503">The database is temporarily unavailable.</response>
     [HttpGet("/api/agent-calls/{traceId}/{spanId}/capture")]
     [ProducesResponseType<CaptureActivityDetail>(200)]
     public Task<CaptureActivityDetail> CallAsync(string traceId, string spanId, CancellationToken ct) =>
         service.CallAsync(traceId, spanId, ct);
 
-    /// <summary>按本地接纳日期、密钥、来源和结果查询可见会话。</summary>
-    /// <param name="query">筛选或短期定位参数。</param>
-    /// <param name="ct">请求取消信号。</param>
-    /// <returns>当前权限范围内的结果，时间使用 UTC。</returns>
-    /// <response code="200">查询成功。关闭或不可用时不返回受限内容。</response>
-    /// <response code="400">请求参数无效。</response>
-    /// <response code="403">需要同站管理访问。</response>
-    /// <response code="404">调用或定位引用不可用。</response>
-    /// <response code="503">数据库暂时不可用。</response>
+    /// <summary>Lists visible sessions by local acceptance date, access key, source and outcome.</summary>
+    /// <param name="query">The local date range, session filters and pagination options.</param>
+    /// <param name="ct">The request cancellation token.</param>
+    /// <returns>Results visible to the current caller, with timestamps in UTC.</returns>
+    /// <response code="200">The query succeeded. Restricted data is omitted.</response>
+    /// <response code="400">The request parameters are invalid.</response>
+    /// <response code="403">The request failed the management access checks.</response>
+    /// <response code="404">The call or reference is no longer available.</response>
+    /// <response code="503">The database is temporarily unavailable.</response>
     [HttpGet]
     [ProducesResponseType<CaptureActivityPage<CaptureSessionView>>(200)]
     public Task<CaptureActivityPage<CaptureSessionView>> SessionsAsync([FromQuery] CaptureSessionQuery query, CancellationToken ct) =>
         service.SessionsAsync(query, ct);
 
-    /// <summary>读取会话回合，可定位到指定回合所在页。</summary>
-    /// <param name="query">筛选或短期定位参数。</param>
-    /// <param name="ct">请求取消信号。</param>
-    /// <returns>当前权限范围内的结果，时间使用 UTC。</returns>
-    /// <response code="200">查询成功。关闭或不可用时不返回受限内容。</response>
-    /// <response code="400">请求参数无效。</response>
-    /// <response code="403">需要同站管理访问。</response>
-    /// <response code="404">调用或定位引用不可用。</response>
-    /// <response code="503">数据库暂时不可用。</response>
+    /// <summary>Lists visible turns and optionally locates the page containing a specific turn.</summary>
+    /// <remarks>Requires the X-ContextDepot-Management header set to web.</remarks>
+    /// <param name="query">The session reference, pagination options and optional turn to focus.</param>
+    /// <param name="ct">The request cancellation token.</param>
+    /// <returns>Results visible to the current caller, with timestamps in UTC.</returns>
+    /// <response code="200">The query succeeded. Restricted data is omitted.</response>
+    /// <response code="400">The request parameters are invalid.</response>
+    /// <response code="403">The request failed the management access checks.</response>
+    /// <response code="404">The call or reference is no longer available.</response>
+    /// <response code="503">The database is temporarily unavailable.</response>
     [HttpPost("turns")]
     [ProducesResponseType<CaptureActivityPage<CaptureTurnView>>(200)]
     public Task<CaptureActivityPage<CaptureTurnView>> TurnsAsync([FromBody] CaptureTurnsQuery query, CancellationToken ct) =>
         service.TurnsAsync(query, ct);
 
-    /// <summary>读取单个回合及候选结果。</summary>
-    /// <param name="query">筛选或短期定位参数。</param>
-    /// <param name="ct">请求取消信号。</param>
-    /// <returns>当前权限范围内的结果，时间使用 UTC。</returns>
-    /// <response code="200">查询成功。关闭或不可用时不返回受限内容。</response>
-    /// <response code="400">请求参数无效。</response>
-    /// <response code="403">需要同站管理访问。</response>
-    /// <response code="404">调用或定位引用不可用。</response>
-    /// <response code="503">数据库暂时不可用。</response>
+    /// <summary>Gets a visible turn and its candidate decisions.</summary>
+    /// <remarks>Requires the X-ContextDepot-Management header set to web.</remarks>
+    /// <param name="query">The short-lived turn reference from a visible turn.</param>
+    /// <param name="ct">The request cancellation token.</param>
+    /// <returns>Results visible to the current caller, with timestamps in UTC.</returns>
+    /// <response code="200">The query succeeded. Restricted data is omitted.</response>
+    /// <response code="400">The request parameters are invalid.</response>
+    /// <response code="403">The request failed the management access checks.</response>
+    /// <response code="404">The call or reference is no longer available.</response>
+    /// <response code="503">The database is temporarily unavailable.</response>
     [HttpPost("turn")]
     [ProducesResponseType<CaptureActivityDetail>(200)]
     public Task<CaptureActivityDetail> TurnAsync([FromBody] CaptureTurnQuery query, CancellationToken ct) =>

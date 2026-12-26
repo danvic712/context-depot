@@ -9,30 +9,40 @@ namespace ContextDepot.Infrastructure.ActivityRecords;
 internal static class CaptureRows
 {
     internal static IQueryable<CaptureReadRow> Query(ContextDepotDbContext db, DateTimeOffset now,
-        int retentionHours, CaptureLocator? anchor = null, bool archive = false)
+        int retentionHours, CaptureLocator? anchor = null) =>
+        Build(db, now, retentionHours, anchor is null ? [] : [anchor], false);
+
+    // Archive by the original protected identity even during a grant change. Web reads always
+    // recheck grants against the stored workspace. Never archive an authorization failure.
+    internal static IQueryable<CaptureReadRow> Archive(ContextDepotDbContext db, DateTimeOffset now,
+        int retentionHours, CaptureLocator[] anchors) => Build(db, now, retentionHours, anchors, true);
+
+    private static IQueryable<CaptureReadRow> Build(ContextDepotDbContext db, DateTimeOffset now,
+        int retentionHours, CaptureLocator[] anchors, bool archive)
     {
-        if (archive) ArgumentNullException.ThrowIfNull(anchor);
-        if (anchor is { Key: var key } && key == Guid.Empty) throw new ArgumentException(null, nameof(anchor));
+        if (archive && anchors.Length == 0 || anchors.Any(a => a.Key == Guid.Empty))
+            throw new ArgumentException(null, nameof(anchors));
         var slots = CaptureOutcomeGroup.Signatures;
         // Compose only fixed SQL fragments. All values, including signature labels, remain EF parameters.
         var sql = FormattableStringFactory.Create(QueryText.Replace("/*slots*/", slots.Format, StringComparison.Ordinal)
             .Replace("/*args*/", string.Join(", ", Enumerable.Range(slots.ArgumentCount, 8).Select(i => "{" + i + "}")), StringComparison.Ordinal),
-            [.. slots.GetArguments(), now, retentionHours, anchor?.Id ?? Guid.Empty, anchor?.Key ?? Guid.Empty,
-                anchor?.Route ?? false, archive, ValidatedExtractionPlan.CurrentVersion, ValidatedExtractionPlan.EvidenceVersion]);
+            [.. slots.GetArguments(), now, retentionHours, anchors.Select(a => a.Id).ToArray(), anchors.Select(a => a.Key).ToArray(),
+                anchors.Select(a => a.Route).ToArray(), archive, ValidatedExtractionPlan.CurrentVersion, ValidatedExtractionPlan.EvidenceVersion]);
         return db.Database.SqlQuery<CaptureReadRow>(sql);
     }
 
     private const string QueryText = """
         WITH params(t, hours, anchor, k, route, archive, v2, v3) AS NOT MATERIALIZED (VALUES (/*args*/)),
+        anchors AS (SELECT a.* FROM params p, unnest(p.anchor,p.k,p.route) a(id,key_id,is_route)),
         signatures AS (/*slots*/),
         target AS (
           SELECT x.access_key_id, x.agent, x.client_session_id, x.turn_id
-          FROM public.session_capture_events x CROSS JOIN params p
-          WHERE NOT p.route AND x.id=p.anchor AND x.access_key_id=p.k
+          FROM public.session_capture_events x JOIN anchors p ON x.id=p.id AND x.access_key_id=p.key_id
+          WHERE NOT p.is_route
           UNION ALL
           SELECT x.access_key_id, x.agent, x.client_session_id, x.turn_id
-          FROM public.session_capture_turn_routes x CROSS JOIN params p
-          WHERE p.route AND x.id=p.anchor AND x.access_key_id=p.k
+          FROM public.session_capture_turn_routes x JOIN anchors p ON x.id=p.id AND x.access_key_id=p.key_id
+          WHERE p.is_route
         ),
         -- A user row owns a pair. An assistant is the anchor only while no user exists.
         messages AS (
@@ -55,7 +65,7 @@ internal static class CaptureRows
           WHERE (e.phase='user' OR b.id IS NULL)
             AND (b.id IS NULL OR (b.workspace_id=e.workspace_id AND b.session_id IS NOT DISTINCT FROM e.session_id))
             AND (p.archive OR e.created_at>=p.t-p.hours*interval '1 hour' OR e.capture_expires_at>p.t)
-            AND (p.k='00000000-0000-0000-0000-000000000000' OR
+            AND (cardinality(p.k)=0 OR
                 (e.access_key_id,e.agent,e.client_session_id,e.turn_id) IN (SELECT * FROM target))
         ), rounds AS (
           SELECT coalesce(r.id,m.id) id, r.id rid, m.uid,m.aid,m.access_key_id,m.agent,m.client_session_id,m.session_id,
@@ -66,8 +76,8 @@ internal static class CaptureRows
           LEFT JOIN public.session_capture_turn_routes r ON r.access_key_id=m.access_key_id AND r.agent=m.agent
             AND r.client_session_id=m.client_session_id AND r.turn_id=m.turn_id
           WHERE (r.id IS NULL OR (r.state='promoted' AND r.workspace_id=m.workspace_id))
-            AND (NOT p.route OR r.id=p.anchor)
-            AND (p.route OR p.k='00000000-0000-0000-0000-000000000000' OR m.uid=p.anchor OR m.aid=p.anchor)
+            AND (cardinality(p.k)=0 OR EXISTS (SELECT FROM anchors h WHERE h.key_id=m.access_key_id
+              AND CASE WHEN h.is_route THEN r.id=h.id ELSE m.uid=h.id OR m.aid=h.id END))
           UNION ALL
           SELECT r.id,r.id,NULL,NULL,r.access_key_id,r.agent,r.client_session_id,NULL,
             r.workspace_id,r.created_at,r.expires_at,r.result_code,r.processing_stage,r.extraction_reason,NULL,NULL,
@@ -76,7 +86,7 @@ internal static class CaptureRows
             EXISTS(SELECT FROM public.session_capture_inbox_events i WHERE i.turn_route_id=r.id AND i.phase='assistant')
           FROM public.session_capture_turn_routes r CROSS JOIN params p
           WHERE r.state<>'promoted' AND (p.archive OR r.expires_at>p.t)
-            AND (p.k='00000000-0000-0000-0000-000000000000' OR (p.route AND r.access_key_id=p.k AND r.id=p.anchor))
+            AND (cardinality(p.k)=0 OR EXISTS (SELECT FROM anchors h WHERE h.is_route AND r.access_key_id=h.key_id AND r.id=h.id))
         ), classified AS (
           SELECT a.*, CASE WHEN NOT p.archive THEN w.name END label, s."Slots" slots,
             CASE WHEN a.failed AND a.code IS DISTINCT FROM 'saved' THEN 'failed'
@@ -106,12 +116,12 @@ internal static class CaptureRows
                   ELSE 'unknown' END
               ELSE 'unknown' END status
           FROM rounds a CROSS JOIN params p
-          JOIN public.access_keys k ON k.id=a.access_key_id AND k.revoked_at IS NULL
+          LEFT JOIN public.access_keys k ON k.id=a.access_key_id AND k.revoked_at IS NULL
           LEFT JOIN public.workspaces w ON w.id=a.workspace_id
           LEFT JOIN signatures s ON s."Id"=a.uid
           WHERE (p.archive OR a.expires>p.t) AND a.code IS DISTINCT FROM 'skipped_unauthorized'
-            AND (a.workspace_id IS NULL OR (w.id IS NOT NULL AND EXISTS(
-              SELECT FROM public.workspace_access_grants g WHERE g.access_key_id=k.id AND g.workspace_id=w.id)))
+            AND (p.archive OR (k.id IS NOT NULL AND (a.workspace_id IS NULL OR (w.id IS NOT NULL AND EXISTS(
+              SELECT FROM public.workspace_access_grants g WHERE g.access_key_id=k.id AND g.workspace_id=w.id)))))
         ), valid AS (
           SELECT c.*, CASE WHEN status IN ('created','reuseOnly','reuseWithExclusions','noneAccepted')
             THEN slots ELSE '' END actions FROM classified c

@@ -32,23 +32,29 @@ internal sealed class CaptureReadRow
     public int Reused { get; init; }
     public int Excluded { get; init; }
 
+    internal static CaptureCandidateResult Candidate(string slot, int i) =>
+        slot switch
+        {
+            "created" or "reused" => new CaptureCandidateResult(i, slot),
+            CaptureReason.SameTurn => new(i, "reused", slot),
+            CaptureReason.InvalidEvidence or CaptureReason.SemanticMismatch or CaptureReason.InsufficientSupport
+                or CaptureReason.SafetyRejected => new(i, "rejected", slot),
+            CaptureReason.Conflict or CaptureReason.Supersedes or CaptureReason.Refinement or CaptureReason.UncertainRelation
+                or CaptureReason.RecallIncomplete => new(i, "skipped", slot),
+            _ => throw new InvalidOperationException()
+        };
+
+    internal static bool PublicFailure(string? code) => code is
+        "retry_exhausted" or "content_unavailable" or "invalid_routing_response" or "invalid_extraction_response"
+        or "invalid_verification_response" or "chat_unavailable" or "routing_timeout" or "routing_provider_rejected"
+        or "routing_unavailable" or "knowledge_changed";
+
     internal CaptureConclusion Conclusion()
     {
-        var candidates = Slots.Split(',', StringSplitOptions.RemoveEmptyEntries)
-            .Select((slot, i) => slot switch
-            {
-                "created" or "reused" => new CaptureCandidateResult(i, slot),
-                CaptureReason.SameTurn => new(i, "reused", slot),
-                CaptureReason.InvalidEvidence or CaptureReason.SemanticMismatch or CaptureReason.InsufficientSupport
-                    or CaptureReason.SafetyRejected => new(i, "rejected", slot),
-                CaptureReason.Conflict or CaptureReason.Supersedes or CaptureReason.Refinement or CaptureReason.UncertainRelation
-                    or CaptureReason.RecallIncomplete => new(i, "skipped", slot),
-                _ => throw new InvalidOperationException()
-            }).ToArray();
-        var reason = candidates.Length == 1 ? candidates[0].Reason : Status == "failed" && Code is
-            "retry_exhausted" or "content_unavailable" or "invalid_routing_response" or "invalid_extraction_response"
-            or "invalid_verification_response" or "chat_unavailable" or "routing_timeout" or "routing_provider_rejected"
-            or "routing_unavailable" or "knowledge_changed" ? Code : null;
+        var candidates = Slots.Split(',', StringSplitOptions.RemoveEmptyEntries).Select(Candidate).ToArray();
+        var reason = candidates.Length > 0 && candidates.All(c => c.Reason == candidates[0].Reason)
+            ? candidates[0].Reason
+            : Status == "failed" && PublicFailure(Code) ? Code : null;
         var known = !Waiting && Status is not ("unknown" or "failed");
         return new(Status, reason, Waiting ? null : Completed, known ? Created : null, known ? Reused : null,
             candidates.Length == 0 ? null : candidates);

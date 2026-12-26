@@ -86,3 +86,19 @@ test("only filters use the URL, navigation references remain in a management POS
     httpClient.defaults.adapter = adapter;
   }
 });
+
+test("routing progress is retained for a linked turn", () => {
+  const detail = parseCaptureDetail({
+    state: "linked",
+    result,
+    turn: {
+      result,
+      routingState: "promoted",
+      receivedAt: disabled.asOf,
+      phases: ["user", "assistant"],
+      matched: false,
+      turnRef: "opaque",
+    },
+  });
+  expect(detail.turn?.routingState).toBe("promoted");
+});

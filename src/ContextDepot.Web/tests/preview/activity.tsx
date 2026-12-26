@@ -1,5 +1,6 @@
 import { createRoot } from "react-dom/client";
 import { MemoryRouter } from "react-router";
+import { ActivitySessionContext } from "../../src/features/activity/activity-session";
 import Activity from "../../src/pages/activity/Activity";
 import { initializeI18n } from "../../src/lib/i18n";
 import { httpClient } from "../../src/lib/http-client";
@@ -46,7 +47,52 @@ const session = {
   reusedCount: 0,
   exclusionCount: 1,
   statusCounts: { noneAccepted: 1 },
+  reason: result.reason,
 };
+const examples = [
+  ["Vault", "pi", "created"],
+  ["ThinkRail", "thinkrail", "reuseOnly"],
+  ["ContextDepot", "codex", "waitingAssistant"],
+  ["Vault", "codex", "failed"],
+].map(([workspaceLabel, source, status], i) => {
+  const receivedAt = new Date(
+    Date.parse(now) - (i + 1) * 1900000,
+  ).toISOString();
+  const createdCount = Number(status === "created"),
+    reusedCount = Number(status === "reuseOnly");
+  const outcome = {
+    status,
+    createdCount,
+    reusedCount,
+    reason: status === "failed" ? "retry_exhausted" : undefined,
+    completedAt:
+      status === "waitingAssistant"
+        ? undefined
+        : new Date(Date.parse(receivedAt) + 4000).toISOString(),
+  };
+  return {
+    summary: {
+      ...session,
+      sessionRef: "sample" + i,
+      workspaceLabel,
+      source,
+      lastTurnAt: receivedAt,
+      createdCount,
+      reusedCount,
+      exclusionCount: 0,
+      statusCounts: { [status]: 1 },
+      reason: outcome.reason,
+    },
+    round: {
+      ...turn,
+      turnRef: "round" + i,
+      workspaceLabel,
+      receivedAt,
+      result: outcome,
+      phases: status === "waitingAssistant" ? ["user"] : turn.phases,
+    },
+  };
+});
 const meta = { asOf: now, currentDay, retentionHours: 24, enabled: true };
 function page(items: unknown[]) {
   return { items, page: 1, pageSize: 12, totalCount: items.length };
@@ -54,6 +100,28 @@ function page(items: unknown[]) {
 // Never send a preview request to a running host.
 httpClient.defaults.adapter = async (config) => {
   const { url } = config;
+  const params = new URLSearchParams(location.search);
+  if (params.has("slowAll")) {
+    await new Promise((resolve) => setTimeout(resolve, 850));
+  } else if (
+    params.has("slow") &&
+    (url === "/activity/capture-sessions" || url === "/agent-calls")
+  )
+    await new Promise((resolve) => setTimeout(resolve, 1200));
+  const body = config.data ? JSON.parse(config.data) : {};
+  const sample = examples.find(
+    (e) =>
+      e.summary.sessionRef === body.sessionRef ||
+      e.round.turnRef === body.turnRef,
+  );
+  const failed = params.has("failed")
+    ? examples.find((example) => example.round.result.status === "failed")
+    : undefined;
+  const linkedTurn = failed?.round ?? turn;
+  const linkedSession = failed?.summary ?? session;
+  const visibleCalls = failed
+    ? [{ ...calls[0], startedAt: linkedTurn.receivedAt }, calls[1]]
+    : calls;
   let data;
   if (url === "/settings/access-keys") data = { items: [], workspaces: [] };
   else if (url === "/agent-calls/availability")
@@ -64,7 +132,7 @@ httpClient.defaults.adapter = async (config) => {
     };
   else if (url === "/agent-calls")
     data = {
-      ...page(calls),
+      ...page(visibleCalls),
       asOf: now,
       coverage: {
         status: "complete",
@@ -74,24 +142,35 @@ httpClient.defaults.adapter = async (config) => {
       },
     };
   else if (url === "/activity/capture-sessions")
-    data = { ...meta, data: page([session]) };
+    data = {
+      ...meta,
+      data: page([session, ...examples.map((e) => e.summary)]),
+    };
   else if (url === "/activity/capture-sessions/turns")
     data = {
       ...meta,
-      session,
-      data: page([turn]),
+      session: sample?.summary ?? session,
+      data: page([sample?.round ?? turn]),
       focusIndex: JSON.parse(config.data).focusTurnRef ? 0 : null,
     };
   else if (url === "/activity/capture-sessions/turn")
-    data = { state: "linked", turn, result };
+    data = {
+      state: "linked",
+      turn: sample?.round ?? turn,
+      result: sample?.round.result ?? result,
+    };
   else if (url?.startsWith("/agent-calls/")) {
-    const call = calls.find((c) => url.includes(c.spanId));
+    const call = visibleCalls.find((c) => url.includes(c.spanId));
     data = url.endsWith("/capture")
       ? {
           state: "final",
-          result,
-          ...(call === calls[0]
-            ? { sessionRef: "session", turnRef: "turn", turn }
+          result: call === visibleCalls[0] ? linkedTurn.result : result,
+          ...(call === visibleCalls[0]
+            ? {
+                sessionRef: linkedSession.sessionRef,
+                turnRef: linkedTurn.turnRef,
+                turn: linkedTurn,
+              }
             : {}),
         }
       : call;
@@ -99,9 +178,15 @@ httpClient.defaults.adapter = async (config) => {
   if (!data) throw new Error("Unexpected preview request");
   return { data, config, headers: {}, status: 200, statusText: "OK" };
 };
-await initializeI18n("zh");
+const language = new URLSearchParams(location.search).has("en") ? "en" : "zh";
+document.documentElement.lang = language;
+await initializeI18n(language);
 createRoot(document.getElementById("preview")!).render(
   <MemoryRouter initialEntries={["/activity"]}>
-    <Activity />
+    <ActivitySessionContext.Provider
+      value={{ positions: new Map(), closeBackgrounds: new Map() }}
+    >
+      <Activity />
+    </ActivitySessionContext.Provider>
   </MemoryRouter>,
 );
