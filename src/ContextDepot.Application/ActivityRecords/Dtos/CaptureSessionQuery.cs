@@ -26,7 +26,23 @@ public sealed record CaptureSessionQuery : PaginationQuery
     [Description("The identifier of the access key used for the original call.")]
     public Guid? AccessKeyId { get; init; }
 
-    /// <summary>The session-level result filter. Possible values are noCreated, hasCreated, hasExclusions, unmatched, waiting, failed and unknown.</summary>
-    [Description("The session-level result filter. Possible values are noCreated, hasCreated, hasExclusions, unmatched, waiting, failed and unknown.")]
+    /// <summary>The session-level result filter. Possible values are noCreated, hasCreated, hasReused, hasExclusions, unmatched, waiting, failed and unknown.</summary>
+    [Description("The session-level result filter. Possible values are noCreated, hasCreated, hasReused, hasExclusions, unmatched, waiting, failed and unknown.")]
     public string? Result { get; init; }
+
+    /// <summary>Restrict to one authorized workspace.</summary>
+    [Description("Restrict to one authorized workspace.")]
+    public Guid? WorkspaceId { get; init; }
+
+    /// <summary>Only include never-bound turns.</summary>
+    [Description("Only include never-bound turns.")]
+    public bool UnboundOnly { get; init; }
+
+    /// <summary>Request counts before result and reason filtering.</summary>
+    [Description("Request counts before result and reason filtering.")]
+    public bool IncludeOverview { get; init; }
+
+    /// <summary>Repeated public reason codes prefixed with turn, skipped or rejected and a dot. At most 32 values.</summary>
+    [Description("Repeated public reason codes prefixed with turn, skipped or rejected and a dot. At most 32 values.")]
+    public string[] Reason { get; init; } = [];
 }

@@ -92,12 +92,27 @@ internal sealed class CaptureActivityTimeline(ContextDepotDbContext db, CaptureL
         return new(steps.OrderBy(x => x.At ?? DateTimeOffset.MaxValue).ToArray(), version, r.Source, until);
     }
 
-    private CaptureTurnView View(CaptureReadRow row, CaptureLocator locator) =>
-        new(links.Seal(CaptureLinks.Turn, locator), row.Received, row.Label, row.Conclusion(),
+    internal CaptureTurnView View(CaptureReadRow row, CaptureLocator locator)
+    {
+        var reasons = MatchingReasons(row, locator);
+        var matched = (locator.Reasons is not { Length: > 0 } || reasons.Length > 0) && MatchesResult(row, locator);
+        if (!matched) reasons = [];
+        var result = row.Conclusion();
+        var indices = result.Candidates?.Where(c => reasons.Contains(c.Outcome + "." + c.Reason))
+            .Select(c => c.Index).ToArray() ?? [];
+        return new(links.Seal(CaptureLinks.Turn, locator), row.Received, row.Label, result,
             [.. row.HasUser ? new[] { "user" } : Array.Empty<string>(), .. row.HasAssistant ? new[] { "assistant" } : Array.Empty<string>()],
             row.Routing, row.Stage is "verification" or "extraction" or "persistence" ? row.Stage : null,
-            row.Status == "retry" ? row.Retry : null, locator.Filter switch
+            row.Status == "retry" ? row.Retry : null, matched, MatchedReasons: reasons, MatchedCandidateIndices: indices);
+    }
+
+    private static string[] MatchingReasons(CaptureReadRow row, CaptureLocator locator) =>
+        CaptureQualityQuery.Reasons(row.Status, row.Code, row.Slots).Intersect(locator.Reasons ?? []).ToArray();
+
+    private static bool MatchesResult(CaptureReadRow row, CaptureLocator locator) =>
+        locator.Filter switch
             {
+                CaptureResultFilter.HasReused => row.Reused > 0,
                 CaptureResultFilter.HasCreated => row.Created > 0,
                 CaptureResultFilter.HasExclusions => row.Excluded > 0,
                 CaptureResultFilter.Waiting => row.Waiting,
@@ -105,6 +120,6 @@ internal sealed class CaptureActivityTimeline(ContextDepotDbContext db, CaptureL
                 CaptureResultFilter.Unmatched => row.Status is "noMatch" or "ambiguous",
                 CaptureResultFilter.Unknown => row.Status == "unknown",
                 CaptureResultFilter.NoCreated => row.Created == 0 && !row.Waiting && row.Status is not ("failed" or "incomplete" or "unknown"),
-                _ => false
-            });
+                _ => locator.Reasons is { Length: > 0 }
+            };
 }

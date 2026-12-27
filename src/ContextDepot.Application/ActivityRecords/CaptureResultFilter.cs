@@ -9,6 +9,9 @@ public static class CaptureResultFilter
     /// <summary>At least one turn created knowledge.</summary>
     public const string HasCreated = "hasCreated";
 
+    /// <summary>At least one turn reused knowledge.</summary>
+    public const string HasReused = "hasReused";
+
     /// <summary>At least one candidate was skipped or rejected.</summary>
     public const string HasExclusions = "hasExclusions";
 
@@ -25,6 +28,6 @@ public static class CaptureResultFilter
     public const string Unknown = "unknown";
 
     /// <summary>Accepts an omitted filter or one of the public wire values.</summary>
-    public static bool IsValid(string? value) => value is null or NoCreated or HasCreated or HasExclusions
+    public static bool IsValid(string? value) => value is null or NoCreated or HasCreated or HasReused or HasExclusions
         or Unmatched or Waiting or Failed or Unknown;
 }

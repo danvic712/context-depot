@@ -13,6 +13,8 @@ namespace ContextDepot.Application.ActivityRecords.Dtos;
 /// <param name="NextAttemptAt">The scheduled retry time in UTC. Omitted when no retry is scheduled.</param>
 /// <param name="Matched">Whether this turn matches the session result filter.</param>
 /// <param name="Timeline">Temporary processing facts for a live turn.</param>
+/// <param name="MatchedReasons">Selected reason codes present on this turn.</param>
+/// <param name="MatchedCandidateIndices">Original zero-based indices matching selected reasons.</param>
 public sealed record CaptureTurnView(
     [property: Description("An opaque turn reference valid for up to 15 minutes. Repeat the query after it expires.")] string TurnRef,
     [property: Description("The time in UTC when this turn was first accepted.")] DateTimeOffset ReceivedAt,
@@ -23,4 +25,6 @@ public sealed record CaptureTurnView(
     [property: Description("The observed processing stage, if known. Possible values are extraction, verification and persistence.")] string? ProcessingStage,
     [property: Description("The scheduled retry time in UTC. Omitted when no retry is scheduled.")] DateTimeOffset? NextAttemptAt,
     [property: Description("Whether this turn matches the session result filter.")] bool Matched,
-    [property: Description("Temporary processing facts for a live turn.")] CaptureTimeline? Timeline = null);
+    [property: Description("Temporary processing facts for a live turn.")] CaptureTimeline? Timeline = null,
+    [property: Description("Selected reason codes present on this turn.")] string[]? MatchedReasons = null,
+    [property: Description("Original zero-based indices matching selected reasons.")] int[]? MatchedCandidateIndices = null);

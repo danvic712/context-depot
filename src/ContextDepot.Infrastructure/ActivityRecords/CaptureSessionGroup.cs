@@ -25,6 +25,8 @@ internal sealed class CaptureSessionGroup
     internal static IQueryable<CaptureReadRow> InScope(IQueryable<CaptureReadRow> rows, string groupId, CaptureLocator scope)
     {
         var session = rows.Where(x => x.GroupId == groupId);
+        if (scope.Workspace.HasValue) session = session.Where(x => x.WorkspaceId == scope.Workspace);
+        if (scope.Unbound) session = session.Where(x => x.WorkspaceId == null);
         return scope.From.HasValue
             ? session.Where(x => x.Received >= scope.From && x.Received < scope.To)
             : session;
@@ -47,6 +49,7 @@ internal sealed class CaptureSessionGroup
         return result switch
         {
             CaptureResultFilter.NoCreated => groups.Where(x => x.Created == 0 && !x.Waiting && !x.Failed && !x.Unknown),
+            CaptureResultFilter.HasReused => groups.Where(x => x.Reused > 0),
             CaptureResultFilter.HasCreated => groups.Where(x => x.Created > 0),
             CaptureResultFilter.HasExclusions => groups.Where(x => x.Excluded > 0),
             CaptureResultFilter.Unmatched => groups.Where(x => x.Unmatched),

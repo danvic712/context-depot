@@ -903,9 +903,7 @@ button.capture-round:hover {
     gap: 8px;
     grid-template-columns: repeat(4, minmax(0, 1fr));
   }
-  .activity-tabs .capture-panel .activity-filter-row {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
+
   .activity-filter-row > :is(button, input, .skeleton) {
     min-inline-size: 0;
     inline-size: 100%;
@@ -1142,9 +1140,124 @@ button.capture-round:hover {
 .candidate-evidence blockquote {
   padding: 0.5rem 0.875rem;
   border-inline-start: 2px solid var(--primary);
-  background: var(--muted);
+  background: var(--subtle);
 }
 .candidate-evidence small {
   display: block;
   margin-top: 0.875rem;
+}
+
+/* Keep the review confirmation in the owning sheet footer. */
+.activity-sheet-actions [data-review-confirm] button {
+  order: 1;
+}
+.activity-sheet-actions:has([data-review-confirm="true"])
+  button:not([data-review-confirm] button) {
+  display: none;
+}
+
+/* Keep the metrics and the ranked reasons on the same alignment grid. */
+.quality-metrics,
+.quality-reasons {
+  display: grid;
+  margin-inline: -0.625rem;
+}
+.quality-metrics {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  padding-block: 0.25rem 1rem;
+}
+.quality-metrics button,
+.quality-reasons button {
+  min-inline-size: 0;
+  padding-inline: 0.625rem;
+  border-radius: var(--radius-compact);
+  overflow-wrap: anywhere;
+  transition: background-color var(--motion-fast) ease-out;
+}
+.quality-metrics button {
+  position: relative;
+  display: grid;
+  align-content: start;
+  gap: 0.375rem;
+  padding-block: 0.5rem;
+  text-align: start;
+}
+.quality-metrics button + button {
+  margin-inline-start: 0.75rem;
+}
+.quality-metrics button + button::before {
+  content: "";
+  position: absolute;
+  inset-block: 0.625rem;
+  inset-inline-start: -0.375rem;
+  border-inline-start: 1px solid var(--border);
+}
+.quality-metrics strong {
+  font-size: 1.625rem;
+  line-height: 1.2;
+  font-weight: 600;
+  letter-spacing: -0.025em;
+}
+.quality-metrics [data-metric="hasCreated"] svg {
+  color: var(--success);
+}
+.quality-reasons {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0 1.25rem;
+  padding-block-end: 0.375rem;
+}
+.quality-reasons:has(button:nth-child(2):last-child) {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.capture-quality button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.capture-quality
+  button:is(:hover, :focus-visible):enabled:not(.app-button, [aria-expanded]) {
+  background: var(--subtle);
+}
+.capture-quality button[aria-pressed="true"],
+.quality-selection button[data-variant="secondary"] {
+  color: var(--success);
+  background: var(--success-surface);
+}
+.quality-selection button[data-variant="secondary"] {
+  max-width: 100%;
+  white-space: normal;
+  height: auto;
+  padding-block: 0.375rem;
+  font-size: 0.8125rem;
+}
+@container activity-tabs (width < 50rem) {
+  .quality-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 4px;
+  }
+  .quality-metrics button:first-child {
+    grid-column: 1/-1;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .quality-metrics button + button {
+    margin-inline-start: 0;
+    background: var(--subtle);
+  }
+  .quality-metrics button + button::before {
+    display: none;
+  }
+  .quality-reasons,
+  .quality-reasons:has(button:nth-child(2):last-child) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.capture-query-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.capture-query-actions button[type="submit"] {
+  flex: 1;
 }

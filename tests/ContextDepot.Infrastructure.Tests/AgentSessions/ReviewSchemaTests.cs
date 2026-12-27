@@ -180,6 +180,29 @@ public sealed class ReviewSchemaTests
     }
 
     [Fact]
+    public void Manual_discovery_consumes_only_the_confirmed_group_and_keeps_the_binding()
+    {
+        using var db = Model();
+        var provider = new EphemeralDataProtectionProvider();
+        var protector = new SessionContentProtector(provider);
+        var capture = new ReviewCapture(db, Settings(provider, true), protector,
+            new CaptureEvidenceProtector(provider), new HighConfidenceSecretDetector(), null!, TimeProvider.System, NullLogger<ReviewCapture>.Instance);
+        var user = new SessionCaptureEvent { Id = Guid.NewGuid(), ExtractionPlanHash = "plan" };
+        var binding = ReviewPolicy.Hash(new { user.Id, user.ExtractionPlanHash });
+        ReviewBasis[] groups = [new(0, "conflict", null, [], false, 0), new(1, "conflict", null, [], false, 0),
+            new(2, "supersedes", null, [], false)];
+        user.ReviewBasis = protector.Protect(binding + JsonSerializer.Serialize(groups));
+        capture.CompleteDiscovery(user, [0, 1]);
+        Assert.Null(user.ReviewCheckedAt);
+        var saved = protector.Unprotect(user.ReviewBasis!);
+        Assert.StartsWith(binding, saved);
+        Assert.Equal(2, Assert.Single(JsonSerializer.Deserialize<ReviewBasis[]>(saved[64..])!).Index);
+        capture.CompleteDiscovery(user, [2]);
+        Assert.Null(user.ReviewBasis);
+        Assert.NotNull(user.ReviewCheckedAt);
+    }
+
+    [Fact]
     public void Diagnosis_requires_both_permissions_exact_evidence_and_the_committed_decision()
     {
         using var db = Model();
@@ -210,6 +233,13 @@ public sealed class ReviewSchemaTests
         var id = Guid.NewGuid();
         capture.BindDiagnosis(user, outcomes, new() { [0] = new(0, "conflict", null, new() { [id] = "version" }, false) });
         Assert.DoesNotContain(quote, protector.Unprotect(user.DiagnosticBasis!));
+        var issue = Guid.NewGuid();
+        capture.BindIssue(user, [0, 1], issue);
+        capture.BindIssue(user, [2], Guid.NewGuid());
+        Assert.Equal(issue, capture.LinkedIssue(user, 0));
+        Assert.Equal(issue, capture.LinkedIssue(user, 1));
+        Assert.NotEqual(issue, capture.LinkedIssue(user, 2));
+        Assert.DoesNotContain(quote, protector.Unprotect(user.DiagnosticBasis!));
         // A JSONB round trip preserves values, not the serializer's formatting.
         user.CandidateOutcomesJson = """[{"reason": "conflict", "index": 0, "contextId": null, "outcome": "skipped"}]""";
         var readable = capture.Diagnose(user, decision);
@@ -233,6 +263,7 @@ public sealed class ReviewSchemaTests
         Assert.Null(capture.Diagnose(user, decision));
         SessionCapturePolicy.Purge(user, DateTimeOffset.UtcNow);
         Assert.Null(user.DiagnosticBasis);
+        Assert.Null(capture.LinkedIssue(user, 0));
     }
 
     private sealed class FailedProtector : ContextDepot.Application.AgentSessions.Contracts.ISessionContentProtector

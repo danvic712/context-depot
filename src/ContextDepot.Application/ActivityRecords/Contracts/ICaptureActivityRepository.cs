@@ -5,6 +5,10 @@ namespace ContextDepot.Application.ActivityRecords.Contracts;
 /// <summary>Management-only, consistent reads of local call results and retained rounds.</summary>
 public interface ICaptureActivityRepository
 {
+    /// <summary>Authorize one candidate group and run the operation within its storage transaction.</summary>
+    Task<CaptureReviewResponse> InReviewTransactionAsync(CaptureReviewRequest request,
+        Func<CaptureReviewSession, Task<CaptureReviewResponse>> operation, CancellationToken ct);
+
     /// <summary>Read a specific local capture call.</summary>
     Task<CaptureActivityDetail> CallAsync(SpanIdentity identity, CancellationToken ct);
     /// <summary>Resolve dates at the database snapshot and filter visible sessions.</summary>

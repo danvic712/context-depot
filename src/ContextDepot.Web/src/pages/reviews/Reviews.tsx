@@ -8,7 +8,15 @@ import {
   ArrowLeft,
   ListChecks,
 } from "lucide-react";
-import { Link, useLocation, useParams, useSearchParams } from "react-router";
+import { useCaptureText } from "@/features/activity/use-capture-text";
+import { hasActivityReturn } from "@/features/activity/capture-return";
+import {
+  Link,
+  useNavigate,
+  useLocation,
+  useParams,
+  useSearchParams,
+} from "react-router";
 import "@/styles/pagination.css";
 import { PageHeader } from "@/components/content/PageHeader";
 import { Button } from "@/components/ui/button";
@@ -178,7 +186,14 @@ function Workbench({
       ? queue
       : "/reviews";
   const back = searchReturn ?? (location.state?.home ? "/" : queueReturn);
-  const returnAction = (
+  const navigate = useNavigate();
+  const activity = useCaptureText();
+  const returnAction = hasActivityReturn(location.state?.activityReturn) ? (
+    <Button variant="outline" onClick={() => void navigate(-1)}>
+      <ArrowLeft />
+      {activity.t("qBack")}
+    </Button>
+  ) : (
     <Button asChild variant="outline">
       <Link to={back}>
         <ArrowLeft />

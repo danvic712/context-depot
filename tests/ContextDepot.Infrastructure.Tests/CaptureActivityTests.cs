@@ -1,3 +1,4 @@
+using ContextDepot.Application.Shared.Exceptions;
 using ContextDepot.Infrastructure.Jobs;
 using ContextDepot.Infrastructure.Repositories;
 using ContextDepot.Infrastructure.Telemetry;
@@ -167,7 +168,19 @@ public sealed class CaptureActivityTests
             () => service.CandidateAsync(new("ref", 1), CancellationToken.None));
         await Assert.ThrowsAsync<ContextDepot.Application.Shared.Exceptions.ContextDepotApplicationException>(
             () => service.RelatedAsync(new("ref"), CancellationToken.None));
+        await Assert.ThrowsAsync<ContextDepot.Application.Shared.Exceptions.ContextDepotApplicationException>(
+            () => service.ReviewAsync(new(ReviewRef: "ref"), true, CancellationToken.None));
         access.AllowInternalAccess();
+        foreach (var query in new ContextDepot.Application.ActivityRecords.Dtos.CaptureSessionQuery[]
+        {
+            new() { Reason = ["rejected.conflict"] }, new() { Reason = ["turn.retry"] },
+            new() { Reason = Enumerable.Repeat("turn.empty", 33).ToArray() },
+            new() { WorkspaceId = Guid.NewGuid(), UnboundOnly = true }
+        })
+            await Assert.ThrowsAsync<ContextDepot.Application.Shared.Exceptions.ContextDepotApplicationException>(
+                () => service.SessionsAsync(query, CancellationToken.None));
+        await Assert.ThrowsAsync<ContextDepot.Application.Shared.Exceptions.ContextDepotApplicationException>(
+            () => service.ReviewAsync(new("ref", Guid.Empty), false, CancellationToken.None));
         foreach (var index in new[] { -1, 3 })
             await Assert.ThrowsAsync<ContextDepot.Application.Shared.Exceptions.ContextDepotApplicationException>(
                 () => service.CandidateAsync(new("ref", index), CancellationToken.None));
@@ -350,5 +363,128 @@ public sealed class CaptureActivityTests
         Assert.True(OtlpSpanStore.IsReplay(original, [Item(pending.Attributes, 100)], original));
         Assert.True(OtlpSpanStore.IsReplay(original, [last], original));
         Assert.False(OtlpSpanStore.IsReplay(original, [Item("[]", 100)], original));
+    }
+
+    [Theory]
+    [InlineData("hasCreated")]
+    [InlineData("hasReused")]
+    [InlineData("noCreated")]
+    [InlineData(null)]
+    public void Quality_filters_and_latest_match_translate_without_loading_conversations(string? filter)
+    {
+        using var db = new ContextDepotDbContext(
+            new DbContextOptionsBuilder<ContextDepotDbContext>().UseNpgsql("Host=localhost;Database=unused").Options,
+            new WorkspaceAccessContext());
+        var rows = CaptureRows.Query(db, DateTimeOffset.UtcNow, 24);
+        string[] reasons = ["turn.empty", "skipped.conflict"];
+        Assert.Contains("DISTINCT", CaptureQualityQuery.Counts(rows).ToQueryString());
+        Assert.Contains("GROUP BY", CaptureQualityQuery.Buckets(rows).ToQueryString());
+        var groups = CaptureQualityQuery.Groups(rows, filter, reasons).ToQueryString();
+        Assert.Contains("GROUP BY", groups);
+        var sql = CaptureQualityQuery.Matches(rows, filter, reasons).GroupBy(x => x.GroupId)
+            .Select(g => new { Id = g.Key, Count = g.Count(),
+                Focus = g.OrderByDescending(x => x.Received).ThenByDescending(x => x.Id).Select(x => x.Id).First() })
+            .ToQueryString();
+        Assert.Contains("ORDER BY", sql);
+        Assert.DoesNotContain("encrypted_content", sql);
+    }
+
+    [Fact]
+    public void Quality_counts_distinct_turn_reasons_and_matches_same_turn_only()
+    {
+        var rows = new[]
+        {
+            new CaptureReadRow { GroupId = "one", Source = "pi", Slots = "created", Status = "created", Created = 1 },
+            new CaptureReadRow { GroupId = "one", Source = "pi", Slots = "conflict,conflict,insufficient_support", Status = "noneAccepted", Excluded = 3 },
+            new CaptureReadRow { GroupId = "two", Source = "pi", Slots = "reused,conflict", Status = "reuseWithExclusions", Reused = 1, Excluded = 1 },
+            new CaptureReadRow { GroupId = "three", Source = "pi", Slots = "", Status = "retry", Waiting = true, Code = "chat_unavailable" }
+        }.AsQueryable();
+        string[] reasons = ["skipped.conflict", "rejected.insufficient_support"];
+        Assert.Equal(reasons, CaptureQualityQuery.Reasons("noneAccepted", null, rows.ElementAt(1).Slots));
+        Assert.Empty(CaptureQualityQuery.Reasons("retry", "chat_unavailable", ""));
+        Assert.Empty(CaptureQualityQuery.Reasons("failed", "internal_error", ""));
+        Assert.Equal(["turn.retry_exhausted"], CaptureQualityQuery.Reasons("failed", "retry_exhausted", ""));
+        Assert.Empty(CaptureQualityQuery.Groups(rows, "hasCreated", reasons));
+        Assert.Equal(2, CaptureQualityQuery.Matches(rows, null, reasons).Count());
+        Assert.Equal("two", CaptureQualityQuery.Groups(rows, "hasReused", reasons).Single().GroupId);
+        Assert.Equal("two", CaptureQualityQuery.Groups(rows, "noCreated", reasons).Single().GroupId);
+        Assert.Equal(2, CaptureQualityQuery.Groups(rows, null, reasons).Single(x => x.GroupId == "one").Total);
+    }
+
+    [Fact]
+    public void Overview_deduplicates_reasons_per_turn_and_failures_per_session_before_paging()
+    {
+        var rows = new[]
+        {
+            new CaptureReadRow { GroupId = "a", Source = "pi", Slots = "created,conflict,conflict", Status = "created", Created = 1, Excluded = 2 },
+            new CaptureReadRow { GroupId = "a", Source = "pi", Slots = "same_turn,reused", Status = "reuseOnly", Reused = 2 },
+            new CaptureReadRow { GroupId = "b", Source = "pi", Slots = "", Status = "failed", Code = "retry_exhausted" },
+            new CaptureReadRow { GroupId = "b", Source = "pi", Slots = "", Status = "incomplete" }
+        }.AsQueryable();
+        var overview = CaptureQualityQuery.Summarize(CaptureQualityQuery.Counts(rows).Single(), CaptureQualityQuery.Buckets(rows).ToArray());
+        Assert.Equal(4, overview.TurnCount);
+        Assert.Equal(2, overview.SessionCount);
+        Assert.Equal(1, overview.Created.TurnCount);
+        Assert.Equal(2, overview.Reused.ItemCount);
+        Assert.Equal(1, overview.Exclusions.TurnCount);
+        Assert.Equal(2, overview.Exclusions.ItemCount);
+        Assert.Equal(2, overview.Failures.TurnCount);
+        Assert.Equal(1, overview.Failures.SessionCount);
+        Assert.Equal(1, overview.Reasons.Single(x => x.Code == "skipped.conflict").TurnCount);
+        Assert.Empty(CaptureQualityQuery.Summarize(null, []).Reasons);
+    }
+
+    [Fact]
+    public void Review_confirmations_cannot_be_used_for_navigation_or_after_expiry()
+    {
+        var links = new CaptureLinks(new EphemeralDataProtectionProvider());
+        var now = DateTimeOffset.UtcNow;
+        var scope = new CaptureLocator(Guid.NewGuid(), Guid.NewGuid(), false, now.AddMinutes(1),
+            Candidate: 1, Issue: Guid.NewGuid(), Workspace: Guid.NewGuid(), Reasons: ["skipped.conflict"]);
+        var token = links.Seal("capture-review-submit", scope);
+        Assert.Null(links.Read("capture-review-resolve", token, now));
+        Assert.Null(links.Read("capture-review-submit", token, scope.Until));
+        var read = links.Read("capture-review-submit", token, now)!;
+        Assert.Equal(scope.Workspace, read.Workspace);
+        Assert.Equal(scope.Reasons, read.Reasons);
+        Assert.Equal(scope.Issue, read.Issue);
+    }
+
+    [Fact]
+    public void Context_turns_do_not_expose_partial_reason_or_candidate_matches()
+    {
+        using var db = new ContextDepotDbContext(
+            new DbContextOptionsBuilder<ContextDepotDbContext>().UseNpgsql("Host=localhost;Database=unused").Options,
+            new WorkspaceAccessContext());
+        var projection = new CaptureActivityTimeline(db, new CaptureLinks(new EphemeralDataProtectionProvider()));
+        var locator = new CaptureLocator(Guid.NewGuid(), Guid.NewGuid(), false, DateTimeOffset.UtcNow.AddMinutes(1),
+            Filter: "hasCreated", Reasons: ["skipped.conflict", "rejected.insufficient_support"]);
+        var context = projection.View(new CaptureReadRow { GroupId = "s", Source = "pi", Status = "noneAccepted",
+            Slots = "conflict,insufficient_support", Excluded = 2 }, locator);
+        Assert.False(context.Matched);
+        Assert.Empty(context.MatchedReasons!);
+        Assert.Empty(context.MatchedCandidateIndices!);
+        Assert.Equal(2, context.Result.Candidates!.Length);
+        var match = projection.View(new CaptureReadRow { GroupId = "s", Source = "pi", Status = "created",
+            Slots = "created,conflict,insufficient_support", Excluded = 2, Created = 1 }, locator);
+        Assert.True(match.Matched);
+        Assert.Equal(2, match.MatchedReasons!.Length);
+        Assert.Equal([1, 2], match.MatchedCandidateIndices!);
+    }
+
+    [Fact]
+    public async Task Review_database_failures_map_to_unavailable_without_swallowing_cancellation_or_programming_errors()
+    {
+        foreach (var error in new Exception[] { new TimeoutException(), new Npgsql.NpgsqlException("offline"),
+            new DbUpdateException("save", new Npgsql.NpgsqlException("offline")) })
+        {
+            var mapped = await Assert.ThrowsAsync<ContextDepotApplicationException>(() =>
+                CaptureActivityRepository.WithDatabaseErrors<int>(() => throw error, default));
+            Assert.Equal(ApplicationErrorCodes.DatabaseUnavailable, mapped.ErrorCode);
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+                CaptureActivityRepository.WithDatabaseErrors<int>(() => throw error, new CancellationToken(true)));
+        }
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            CaptureActivityRepository.WithDatabaseErrors<int>(() => throw new InvalidOperationException(), default));
     }
 }

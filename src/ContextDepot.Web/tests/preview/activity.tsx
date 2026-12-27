@@ -130,6 +130,8 @@ const examples = [
     },
   };
 });
+let submitted = false;
+let conflictFilter = false;
 const meta = { asOf: now, currentDay, retentionHours: 24, enabled: true };
 function page(items: unknown[]) {
   return { items, page: 1, pageSize: 12, totalCount: items.length };
@@ -178,22 +180,69 @@ httpClient.defaults.adapter = async (config) => {
         reasons: [],
       },
     };
-  else if (url === "/activity/capture-sessions")
+  else if (url === "/knowledge/workspaces")
+    data = [{ id: key.id, name: "ContextDepot", path: "ContextDepot" }];
+  else if (url === "/activity/capture-sessions") {
+    conflictFilter =
+      config.params.reason?.includes("skipped.conflict") ?? false;
+    const metric = { turnCount: 1, itemCount: 1 };
     data = {
       ...meta,
-      data: page([session, ...examples.map((e) => e.summary)]),
+      qualityVersion: 1,
+      matchedTurnCount: conflictFilter ? 1 : 5,
+      overview: {
+        turnCount: 5,
+        sessionCount: 5,
+        created: metric,
+        reused: metric,
+        exclusions: metric,
+        failures: { turnCount: 1, sessionCount: 1 },
+        reasons: [
+          { code: "skipped.conflict", turnCount: 1 },
+          { code: "turn.retry_exhausted", turnCount: 1 },
+        ],
+      },
+      data: page(
+        conflictFilter
+          ? [{ ...session, focusTurnRef: "turn", matchedTurnCount: 1 }]
+          : [session, ...examples.map((e) => e.summary)],
+      ),
     };
-  else if (url === "/activity/capture-sessions/turns")
+  } else if (url === "/contexts/reviews/from-capture") {
+    submitted = true;
+    data = {
+      outcome: "created",
+      review: { state: "linked", status: "open", reviewRef: "preview" },
+    };
+  } else if (url === "/activity/capture-sessions/turns")
     data = {
       ...meta,
-      session: sample?.summary ?? session,
-      data: page([sample?.round ?? turn]),
+      session:
+        sample?.summary ??
+        (conflictFilter
+          ? { ...session, focusTurnRef: "turn", matchedTurnCount: 1 }
+          : session),
+      data: page([
+        sample?.round ?? {
+          ...turn,
+          matched: conflictFilter,
+          matchedCandidateIndices: conflictFilter ? [0] : [],
+        },
+      ]),
       focusIndex: JSON.parse(config.data).focusTurnRef ? 0 : null,
     };
   else if (url === "/activity/capture-sessions/turn/candidate")
     data = {
       asOf: now,
       until,
+      review: submitted
+        ? { state: "linked", status: "open", reviewRef: "preview" }
+        : {
+            state: "eligible",
+            requestId: key.id,
+            requestRef: "preview",
+            candidateIndices: [0],
+          },
       summary: "活动追踪默认显示最近 30 天的记录。",
       quote: "默认看最近 30 天。",
       targets: [
@@ -215,7 +264,11 @@ httpClient.defaults.adapter = async (config) => {
     data = {
       asOf: now,
       state: "linked",
-      turn: sample?.round ?? turn,
+      turn: sample?.round ?? {
+        ...turn,
+        matched: conflictFilter,
+        matchedCandidateIndices: conflictFilter ? [0] : [],
+      },
       result: sample?.round.result ?? result,
     };
   else if (url?.startsWith("/agent-calls/")) {

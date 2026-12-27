@@ -5,6 +5,7 @@ import {
   captureDeadline,
   captureTurns,
   captureSessions,
+  captureReview,
 } from "../../src/features/activity/capture-api";
 import { httpClient } from "../../src/lib/http-client";
 
@@ -123,4 +124,150 @@ test("late expansion and time in transit do not restart a turn's lifetime", () =
   expect(parsed.turn?.timeline?.deadline).toBe(3000);
   expect(captureDeadline(startedAt, until, asOf)).toBe(startedAt);
   expect(() => parseCaptureDetail({ state: "linked", turn, result })).toThrow();
+});
+
+test("quality uses full-scope counts, clears disabled data and serializes repeated reasons", async () => {
+  const metric = { turnCount: 2, itemCount: 3 };
+  const overview = {
+    turnCount: 86,
+    sessionCount: 34,
+    created: metric,
+    reused: metric,
+    exclusions: metric,
+    failures: { turnCount: 1, sessionCount: 1 },
+    reasons: [{ code: "skipped.conflict", turnCount: 8 }],
+  };
+  const payload = {
+    ...disabled,
+    qualityVersion: 1,
+    matchedTurnCount: 8,
+    overview,
+  };
+  expect(parseCapturePage(payload, (x) => x).overview).toBeUndefined();
+  const adapter = httpClient.defaults.adapter;
+  try {
+    httpClient.defaults.adapter = async (config) => {
+      const url = httpClient.getUri(config);
+      expect(url).toContain(
+        "reason=skipped.conflict&reason=rejected.insufficient_support",
+      );
+      expect(config.params.includeOverview).toBe(true);
+      return {
+        config,
+        status: 200,
+        statusText: "OK",
+        headers: {},
+        data: {
+          ...payload,
+          enabled: true,
+          data: { page: 1, pageSize: 12, totalCount: 6, items: [] },
+        },
+      };
+    };
+    const data = await captureSessions(
+      {
+        reason: ["skipped.conflict", "rejected.insufficient_support"],
+        page: 1,
+        pageSize: 12,
+      },
+      new AbortController().signal,
+    );
+    expect(data.matchedTurnCount).toBe(8);
+    expect(data.overview?.turnCount).toBe(86);
+    expect(data.overview?.reasons[0].count).toBe(8);
+    expect(data.data?.totalCount).toBe(6);
+  } finally {
+    httpClient.defaults.adapter = adapter;
+  }
+});
+test("review navigation resolves only the protected reference in a management POST", async () => {
+  const adapter = httpClient.defaults.adapter;
+  try {
+    httpClient.defaults.adapter = async (config) => {
+      expect(config.url).toBe("/contexts/reviews/resolve-capture");
+      expect(config.headers.get("X-ContextDepot-Management")).toBe("web");
+      expect(JSON.parse(config.data)).toEqual({ reviewRef: "opaque" });
+      return {
+        config,
+        status: 200,
+        statusText: "OK",
+        headers: {},
+        data: { outcome: "resolved", issueId: "destination" },
+      };
+    };
+    const data = await captureReview(
+      {
+        state: "linked",
+        reviewRef: "opaque",
+        deadline: undefined,
+        indices: [],
+        status: "open",
+        remind: undefined,
+        requestRef: undefined,
+        requestId: undefined,
+      },
+      new AbortController().signal,
+    );
+    expect(data.issueId).toBe("destination");
+  } finally {
+    httpClient.defaults.adapter = adapter;
+  }
+});
+
+test("context turns never inherit highlighted reasons from partial matches", () => {
+  const turn = parseCaptureDetail({
+    state: "linked",
+    result,
+    turn: {
+      result,
+      turnRef: "context",
+      receivedAt: "2026-11-29T09:00:00Z",
+      phases: ["user"],
+      matched: false,
+      matchedReasons: ["skipped.conflict"],
+      matchedCandidateIndices: [0],
+    },
+  }).turn;
+  expect(turn?.matchedReasons).toEqual([]);
+  expect(turn?.matchedCandidateIndices).toEqual([]);
+});
+
+test("a submission receipt can shorten the review lifetime without relying on client clock alignment", async () => {
+  const adapter = httpClient.defaults.adapter;
+  try {
+    httpClient.defaults.adapter = async (config) => ({
+      config,
+      status: 200,
+      statusText: "OK",
+      headers: {},
+      data: {
+        outcome: "linked",
+        review: {
+          state: "linked",
+          reviewRef: "protected",
+          status: "open",
+          asOf: "2026-11-29T09:00:00Z",
+          until: "2026-11-29T09:00:03Z",
+        },
+      },
+    });
+    const before = Date.now();
+    const result = await captureReview(
+      {
+        state: "eligible",
+        requestId: "confirmed",
+        requestRef: "request",
+        indices: [1],
+        status: undefined,
+        reviewRef: undefined,
+        remind: undefined,
+        deadline: undefined,
+      },
+      new AbortController().signal,
+    );
+    expect(result.review?.deadline).toBeGreaterThanOrEqual(before + 3000);
+    expect(result.review?.deadline).toBeLessThanOrEqual(Date.now() + 3000);
+  } finally {
+    httpClient.defaults.adapter = adapter;
+  }
 });

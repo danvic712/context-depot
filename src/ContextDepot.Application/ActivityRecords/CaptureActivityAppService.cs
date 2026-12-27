@@ -9,6 +9,17 @@ namespace ContextDepot.Application.ActivityRecords;
 /// <summary>Validates capture diagnosis requests before accessing protected management data.</summary>
 public sealed class CaptureActivityAppService(ICaptureActivityRepository repository, IWorkspaceAccessContext access)
 {
+    /// <summary>Validate purpose-specific review references before resolving or submitting.</summary>
+    public Task<CaptureReviewResponse> ReviewAsync(CaptureReviewRequest request, bool resolve, CancellationToken ct)
+    {
+        ManagementAccess.RequireManagement(access);
+        if (resolve ? request.ReviewRef is not { Length: > 0 and <= 4096 } || request.RequestRef != null || request.RequestId != null
+            : request.RequestRef is not { Length: > 0 and <= 4096 } || request.ReviewRef != null || request.RequestId == null || request.RequestId == Guid.Empty)
+            throw ActivityDateRange.Invalid("reference");
+        return repository.InReviewTransactionAsync(request, session =>
+            resolve ? Task.FromResult(session.Resolve()) : session.SubmitAsync(), ct);
+    }
+
     /// <summary>Reads the conclusion of this invocation independently of live session retention.</summary>
     public Task<CaptureActivityDetail> CallAsync(string traceId, string spanId, CancellationToken ct)
     {
@@ -20,12 +31,14 @@ public sealed class CaptureActivityAppService(ICaptureActivityRepository reposit
     public Task<CaptureActivityPage<CaptureSessionView>> SessionsAsync(CaptureSessionQuery query, CancellationToken ct)
     {
         ManagementAccess.RequireManagement(access);
-        if (!query.IsValid() || query.AccessKeyId == Guid.Empty ||
+        if (!query.IsValid() || query.AccessKeyId == Guid.Empty || query.WorkspaceId == Guid.Empty ||
+            query.UnboundOnly && query.WorkspaceId.HasValue || query.Reason.Length > 32 ||
+            query.Reason.Any(x => !CaptureQuality.Codes.Contains(x)) ||
             query.Source is not (null or "codex" or "pi" or "thinkrail" or "unknown") ||
             !CaptureResultFilter.IsValid(query.Result))
             throw ActivityDateRange.Invalid("filters");
         var dates = ActivityQueryAppService.ParseDates(query.FromDay, query.ToDay) with { TimeZone = ActivityCalendar.ResolveZone(query.TimeZone) };
-        return repository.SessionsAsync(query, dates, ct);
+        return repository.SessionsAsync(query with { Reason = query.Reason.Distinct().Order(StringComparer.Ordinal).ToArray() }, dates, ct);
     }
 
     /// <summary>Shows all visible turns in the selected scope.</summary>

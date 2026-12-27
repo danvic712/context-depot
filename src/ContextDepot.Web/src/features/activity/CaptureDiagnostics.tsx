@@ -1,11 +1,5 @@
-import {
-  useSyncExternalStore,
-  Fragment,
-  useState,
-  useEffect,
-  useCallback,
-  useRef,
-} from "react";
+import { useExpiry } from "./use-capture-expiry";
+import { Fragment, useState, useEffect, useCallback, useRef } from "react";
 import { createPortal } from "react-dom";
 import {
   CircleCheck,
@@ -30,6 +24,7 @@ import { useRequestResource } from "@/hooks/use-request-resource";
 import { activityLocalDay } from "./activity-time";
 import { captureEvidence, type Round } from "./capture-api";
 import { useCaptureText } from "./use-capture-text";
+import { CaptureReviewAction } from "./CaptureReviewAction";
 import { CaptureBadge } from "./CaptureBadge";
 
 type Timeline = NonNullable<Round["timeline"]>;
@@ -44,6 +39,7 @@ type Props = {
   standalone?: boolean;
   /** Restore only the tab after refresh. Candidate disclosures always start closed. */
   initialTab?: string;
+  restoredIndex?: number;
   onTab?: (tab: string) => void;
 };
 const icons = new Map([
@@ -65,31 +61,6 @@ const guidance = new Map([
   ["incomplete", "checkPair"],
   ["failed", "checkReceipt"],
 ]);
-
-/** Check the original deadline on mount and resume, including delayed session expansion. */
-function useExpiry(deadline: number | undefined, onLost: () => void) {
-  const subscribe = useCallback(
-    (notify: () => void) => {
-      if (deadline === undefined) return () => {};
-      const timer = setTimeout(notify, Math.max(0, deadline - Date.now()));
-      document.addEventListener("visibilitychange", notify);
-      return () => {
-        clearTimeout(timer);
-        document.removeEventListener("visibilitychange", notify);
-      };
-    },
-    [deadline],
-  );
-  const expired = useSyncExternalStore(
-    subscribe,
-    () => deadline !== undefined && Date.now() >= deadline,
-    () => true,
-  );
-  useEffect(() => {
-    if (expired) onLost();
-  }, [expired, onLost]);
-  return expired;
-}
 
 /** Show only observed steps. Scheduled retry times never occupy the event time column. */
 function Steps({ turn, timeline }: { turn: Round; timeline: Timeline }) {
@@ -309,7 +280,18 @@ function Evidence({
               </>
             )
           )}
-          {!target && reason && !data.conflicts.length && (
+          {!target && data.review && footer && (
+            <CaptureReviewAction
+              key={data.deadline}
+              index={index}
+              deadline={data.deadline}
+              initial={data.review}
+              footer={footer}
+              turnRef={turn.turnRef}
+              onLost={onLost}
+            />
+          )}
+          {!target && !data.review && reason && !data.conflicts.length && (
             <small>{t(advice)}</small>
           )}
         </>
@@ -352,7 +334,7 @@ function Evidence({
 }
 
 /** At most one evidence request is active in the drawer. */
-function Candidates({ turn, footer, onLost }: Props) {
+function Candidates({ turn, footer, onLost, restoredIndex }: Props) {
   const { t, label } = useCaptureText();
   const [selected, select] = useState<number>();
   return (
@@ -363,9 +345,17 @@ function Candidates({ turn, footer, onLost }: Props) {
             open={selected === c.index}
             onOpenChange={(open) => select(open ? c.index : undefined)}
           >
-            <CollapsibleTrigger className="group flex w-full flex-wrap items-center gap-2 py-4 text-left text-sm">
+            <CollapsibleTrigger
+              autoFocus={
+                (restoredIndex ?? turn.matchedCandidateIndices?.[0]) === c.index
+              }
+              className="group flex w-full flex-wrap items-center gap-2 py-4 text-left text-sm"
+            >
               <strong>{t("candidate", { number: c.index + 1 })}</strong>
               <CaptureBadge status={c.outcome} />
+              {turn.matchedCandidateIndices?.includes(c.index) && (
+                <small className="text-primary">{t("qMatch")}</small>
+              )}
               {c.reason && (
                 <span className="text-muted-foreground">{label(c.reason)}</span>
               )}
@@ -397,7 +387,12 @@ export function CaptureDiagnostics(props: Props) {
   const { result, timeline } = turn;
   const { t, label, time } = useCaptureText();
   const [tab, setTab] = useState(
-    result.candidates.length ? (props.initialTab ?? "timeline") : "timeline",
+    result.candidates.length
+      ? (props.initialTab ??
+          (props.turn.matchedCandidateIndices?.length
+            ? "candidates"
+            : "timeline"))
+      : "timeline",
   );
   const lost = useRef(false);
   const invalidate = useCallback(() => {

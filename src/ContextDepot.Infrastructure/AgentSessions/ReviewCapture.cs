@@ -82,7 +82,7 @@ public sealed class ReviewCapture(ContextDepotDbContext db, ReviewEvidenceSettin
         user.Id, user.AccessKeyId, user.WorkspaceId, user.ContentHash, user.ExtractionPlanHash, outcomes, settings.FingerprintKey
     });
 
-    private sealed record Diagnosis(Dictionary<int, Dictionary<Guid, string>> Targets, int[] Conflicts);
+    private sealed record Diagnosis(Dictionary<int, Dictionary<Guid, string>> Targets, int[] Conflicts, Dictionary<int, Guid>? Reviews = null);
 
     internal void BindDiagnosis(SessionCaptureEvent user, CaptureCandidateOutcome[] outcomes, Dictionary<int, ReviewBasis> matches,
         IReadOnlyDictionary<int, string>? verdicts = null)
@@ -197,12 +197,13 @@ public sealed class ReviewCapture(ContextDepotDbContext db, ReviewEvidenceSettin
         }
     }
 
-    internal async Task DiscoverAsync(Guid id, IReviewRepository repository, CancellationToken ct)
+    internal async IAsyncEnumerable<ReviewIssue> PendingAsync(SessionCaptureEvent user,
+        [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct, int? selected = null)
     {
-        var user = await db.SessionCaptureEvents.SingleAsync(x => x.Id == id, ct);
+        var id = user.Id;
         var now = clock.GetUtcNow();
         var fingerprintKey = settings.FingerprintKey;
-        if (user.ReviewCheckedAt != null || user.ReviewBasis == null || Deadline(user) <= now || fingerprintKey is null) return;
+        if (user.ReviewCheckedAt != null || user.ReviewBasis == null || Deadline(user) <= now || fingerprintKey is null) yield break;
         await GuardAsync(user.AccessKeyId, user.WorkspaceId, ct);
         var payload = protector.Unprotect(user.ReviewBasis);
         if (!payload.StartsWith(ReviewPolicy.Hash(new { user.Id, user.ExtractionPlanHash }), StringComparison.Ordinal)) throw new CryptographicException();
@@ -212,6 +213,7 @@ public sealed class ReviewCapture(ContextDepotDbContext db, ReviewEvidenceSettin
             var first = group.First();
             var origin = ReviewPolicy.GroupOrigin(group);
             var indices = group.Select(x => x.Index).Order().ToArray();
+            if (selected.HasValue && !indices.Contains(selected.Value)) continue;
             var candidates = Candidates(user, indices);
             var snapshots = group.SelectMany(x => x.Targets).DistinctBy(x => x.Key).Take(6).ToArray();
             var ids = snapshots.Select(x => x.Key).ToArray();
@@ -233,9 +235,66 @@ public sealed class ReviewCapture(ContextDepotDbContext db, ReviewEvidenceSettin
             issue.CandidateIndices = indices;
             issue.EvidenceExpiresAt = Deadline(user);
             issue.ComparisonStatus = ReviewPolicy.ComparisonStatus(group, items.Length);
-            await repository.InsertAsync(issue, ct);
+            yield return issue;
         }
-        user.ReviewCheckedAt = now;
+    }
+
+    internal Guid? LinkedIssue(SessionCaptureEvent user, int index)
+    {
+        if (user.DiagnosticBasis == null) return null;
+        var payload = protector.Unprotect(user.DiagnosticBasis);
+        var links = JsonSerializer.Deserialize<Diagnosis>(payload[64..])?.Reviews;
+        return links != null && links.TryGetValue(index, out var id) ? id : null;
+    }
+
+    internal void BindIssue(SessionCaptureEvent user, int[] indices, Guid id)
+    {
+        if (user.DiagnosticBasis == null) return;
+        try
+        {
+            var payload = protector.Unprotect(user.DiagnosticBasis);
+            var diagnosis = JsonSerializer.Deserialize<Diagnosis>(payload[64..])!;
+            var references = diagnosis.Reviews ?? [];
+            foreach (var index in indices) references[index] = id;
+            user.DiagnosticBasis = protector.Protect(payload[..64] + JsonSerializer.Serialize(diagnosis with { Reviews = references }));
+        }
+        catch (Exception ex) when (ex is CryptographicException or JsonException or ArgumentException)
+        {
+            logger.LogWarning("Could not bind optional activity review metadata.");
+        }
+    }
+
+    // Leave every unconfirmed group available for background discovery.
+    internal void CompleteDiscovery(SessionCaptureEvent user, int[]? consumed)
+    {
+        if (consumed != null)
+        {
+            var payload = protector.Unprotect(user.ReviewBasis!);
+            var remaining = JsonSerializer.Deserialize<ReviewBasis[]>(payload[64..])!.Where(x => !consumed.Contains(x.Index)).ToArray();
+            if (remaining.Length > 0)
+            {
+                user.ReviewBasis = protector.Protect(payload[..64] + JsonSerializer.Serialize(remaining));
+                return;
+            }
+        }
+        user.ReviewCheckedAt = clock.GetUtcNow();
         user.ReviewBasis = null;
+    }
+
+    internal async Task<ReviewReported?> DiscoverAsync(Guid id, IReviewRepository repository, CancellationToken ct, int? selected = null)
+    {
+        var user = (await SessionCaptureLocks.LockTurnAsync(db, id, id, ct)).Single();
+        if (user.ReviewCheckedAt != null || user.ReviewBasis == null || !Enabled || Deadline(user) <= clock.GetUtcNow()) return null;
+        ReviewReported? result = null;
+        int[] consumed = [];
+        await foreach (var issue in PendingAsync(user, ct, selected))
+        {
+            result = await repository.InsertAsync(issue, ct);
+            consumed = issue.CandidateIndices!;
+            BindIssue(user, consumed, result.Id);
+        }
+        if (selected.HasValue && result == null) throw ReviewPolicy.Conflict();
+        CompleteDiscovery(user, selected.HasValue ? consumed : null);
+        return result;
     }
 }

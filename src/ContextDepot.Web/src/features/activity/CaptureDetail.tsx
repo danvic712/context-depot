@@ -1,6 +1,7 @@
 import { useCallback, useState, useEffect, type ReactNode } from "react";
 import { useLocation, useNavigate } from "react-router";
 import {
+  CircleCheck,
   ArrowLeft,
   ArrowRight,
   RefreshCw,
@@ -14,6 +15,12 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@/components/ui/collapsible";
+import {
+  activityReturn,
+  ReviewNotice,
+  ReviewOrigin,
+  type RoundPosition,
+} from "./capture-return";
 import { CaptureDiagnostics } from "./CaptureDiagnostics";
 import { CaptureBadge } from "./CaptureBadge";
 import {
@@ -194,6 +201,7 @@ function ProcessingDetails({
 export function CaptureRounds({
   sessionRef,
   focus,
+  initialPosition,
   onOpen,
   onSummary,
   footer = null,
@@ -201,13 +209,19 @@ export function CaptureRounds({
 }: {
   sessionRef: string;
   focus?: string;
+  initialPosition?: RoundPosition;
   invalidate: () => void;
   footer?: HTMLElement | null;
   onSummary?: (summary: SessionRow) => void;
-  onOpen?: (ref: string) => void;
+  onOpen?: (ref: string, position: RoundPosition) => void;
 }) {
-  const { t, time } = useCaptureText();
-  const [paging, setPaging] = useState({ page: 1, size: 12, focus });
+  const { t, time, label } = useCaptureText();
+  const location = useLocation();
+  const [paging, setPaging] = useState({
+    page: initialPosition?.page ?? 1,
+    size: initialPosition?.size ?? 12,
+    focus,
+  });
   const [attempt, retry] = useState(0);
   const [selected, select] = useState<string | null>();
   const load = useCallback(
@@ -261,16 +275,27 @@ export function CaptureRounds({
             selected !== undefined
               ? selected === round.turnRef
               : index === data.focusIndex;
+          const reasons = round.matchedReasons;
+          const first = reasons[0]?.split(".")[1];
           const trigger = (
             <button
               type="button"
               ref={(element) => {
-                if (element && !selected && current) element.focus();
+                if (element && !selected && current && !initialPosition)
+                  element.focus();
               }}
               aria-haspopup={onOpen ? "dialog" : undefined}
               className="capture-round"
               data-matched={round.matched}
-              onClick={onOpen ? () => onOpen(round.turnRef) : undefined}
+              onClick={
+                onOpen
+                  ? () =>
+                      onOpen(round.turnRef, {
+                        page: page.page,
+                        size: page.pageSize,
+                      })
+                  : undefined
+              }
             >
               <span className="capture-context">
                 <time
@@ -283,14 +308,28 @@ export function CaptureRounds({
                 <span className="capture-workspace">
                   <span className="sr-only">{t("space")} </span>
                   {round.workspaceLabel ?? t("unbound")}
+                  {round.matched && (
+                    <span className="ms-2 text-xs text-primary">
+                      <CircleCheck
+                        aria-hidden="true"
+                        className="inline size-3.5"
+                      />{" "}
+                      {t("qMatch")}
+                      {first && " · " + label(first)}
+                      {reasons.length > 1 &&
+                        " · " + t("qReasonCount", { n: reasons.length })}
+                    </span>
+                  )}
                 </span>
               </span>
+
               <Decision
                 result={
-                  current &&
-                  !onOpen &&
-                  round.timeline &&
-                  round.result.candidates.length
+                  (first && first === round.result.reason) ||
+                  (current &&
+                    !onOpen &&
+                    round.timeline &&
+                    round.result.candidates.length)
                     ? { ...round.result, reason: undefined }
                     : round.result
                 }
@@ -316,12 +355,30 @@ export function CaptureRounds({
                 >
                   {current &&
                     (round.timeline ? (
-                      <CaptureDiagnostics
-                        turn={round}
-                        inline
-                        footer={footer}
-                        onLost={invalidate}
-                      />
+                      <ReviewOrigin
+                        value={{ page: page.page, size: page.pageSize }}
+                      >
+                        <CaptureDiagnostics
+                          turn={round}
+                          restoredIndex={
+                            selected === undefined
+                              ? activityReturn(location.key)?.index
+                              : undefined
+                          }
+                          inline
+                          initialTab={
+                            selected === undefined &&
+                            activityReturn(location.key)
+                              ? "candidates"
+                              : undefined
+                          }
+                          footer={footer}
+                          onLost={() => {
+                            select(undefined);
+                            retry((n) => n + 1);
+                          }}
+                        />
+                      </ReviewOrigin>
                     ) : (
                       <ProcessingDetails
                         result={round.result}
@@ -368,21 +425,26 @@ interface CaptureDetailProps {
 /** Discard cached results on every transition, including browser Back and Forward. */
 export function CaptureDetail(props: CaptureDetailProps) {
   const location = useLocation();
+  const [notice, setNotice] = useState<"qLost" | "qBasisChanged">();
   const [sessionLost, setSessionLost] = useState(false);
   const session =
     typeof props.target !== "string" && location.state?.captureDrill === true;
   return (
-    <CaptureView
-      key={session ? "session" : "detail"}
-      {...props}
-      session={session}
-      sessionLost={sessionLost}
-      setSessionLost={setSessionLost}
-    />
+    <ReviewNotice value={setNotice}>
+      <CaptureView
+        notice={notice}
+        key={session ? "session" : "detail"}
+        {...props}
+        session={session}
+        sessionLost={sessionLost}
+        setSessionLost={setSessionLost}
+      />
+    </ReviewNotice>
   );
 }
 
 function CaptureView({
+  notice,
   children,
   onRelated,
   target,
@@ -391,6 +453,7 @@ function CaptureView({
   sessionLost,
   setSessionLost,
 }: CaptureDetailProps & {
+  notice?: "qLost" | "qBasisChanged";
   session: boolean;
   sessionLost: boolean;
   setSessionLost: (lost: boolean) => void;
@@ -398,6 +461,7 @@ function CaptureView({
   const { t, label } = useCaptureText();
   const navigate = useNavigate(),
     location = useLocation();
+  const [restored] = useState(() => activityReturn(location.key));
   const [attempt, refresh] = useState(0);
   const key =
     typeof target === "string" ? target : target.traceId + "/" + target.spanId;
@@ -466,7 +530,7 @@ function CaptureView({
           {!iconOnly && t("refresh")}
         </Button>
       )}
-      <span className="contents" ref={setFooter} />
+
       {session && (
         <Button variant="outline" onClick={returnToCall}>
           <ArrowLeft aria-hidden="true" />
@@ -495,6 +559,7 @@ function CaptureView({
           <ArrowRight aria-hidden="true" /> {t("related")}
         </Button>
       )}
+      <span className="contents" ref={setFooter} />
     </>
   );
   return (
@@ -503,6 +568,11 @@ function CaptureView({
       actions={actions}
     >
       {children}
+      {notice && (
+        <p className="text-sm text-muted-foreground" role="status">
+          {t(notice)}
+        </p>
+      )}
       <section className="capture-view" aria-busy={pending}>
         {(!data?.turn?.timeline || session) &&
           (!standalone || data || error) && (
@@ -541,7 +611,8 @@ function CaptureView({
           <CaptureRounds
             sessionRef={data.sessionRef}
             footer={footer}
-            focus={data.turnRef}
+            focus={restored?.turn ?? data.turnRef}
+            initialPosition={restored?.position}
             invalidate={sessionUnavailable}
           />
         ) : data.turn?.timeline ? (
@@ -549,8 +620,13 @@ function CaptureView({
             key={data.turn.turnRef}
             turn={data.turn}
             standalone={standalone}
+            restoredIndex={restored?.index}
             initialTab={
-              diagnosticTab?.key === key ? diagnosticTab.tab : undefined
+              diagnosticTab?.key === key
+                ? diagnosticTab.tab
+                : restored
+                  ? "candidates"
+                  : undefined
             }
             onTab={(tab) => setDiagnosticTab({ key, tab })}
             footer={footer}

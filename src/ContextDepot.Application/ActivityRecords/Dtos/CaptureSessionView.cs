@@ -15,6 +15,8 @@ namespace ContextDepot.Application.ActivityRecords.Dtos;
 /// <param name="ExclusionCount">The number of rejected or skipped candidates.</param>
 /// <param name="StatusCounts">The number of visible turns in each status. Each turn counts once.</param>
 /// <param name="Reason">The public reason code for a single visible turn with one unambiguous reason. Omitted otherwise.</param>
+/// <param name="MatchedTurnCount">Matching turns within this session.</param>
+/// <param name="FocusTurnRef">Temporary locator of the latest matching turn.</param>
 public sealed record CaptureSessionView(
     [property: Description("An opaque session reference valid for up to 15 minutes. Repeat the query after it expires.")] string SessionRef,
     [property: Description("The time in UTC when the latest visible turn was first accepted.")] DateTimeOffset LastTurnAt,
@@ -27,4 +29,6 @@ public sealed record CaptureSessionView(
     [property: Description("Confirmed knowledge entries reused across visible turns. Check statusCounts for unfinished turns even when this count is zero.")] int ReusedCount,
     [property: Description("The number of rejected or skipped candidates.")] int ExclusionCount,
     [property: Description("The number of visible turns in each status. Each turn counts once.")] Dictionary<string, int> StatusCounts,
-    [property: Description("The public reason code for a single visible turn with one unambiguous reason. Omitted otherwise.")] string? Reason = null);
+    [property: Description("The public reason code for a single visible turn with one unambiguous reason. Omitted otherwise.")] string? Reason = null,
+    [property: Description("Matching turns within this session.")] int? MatchedTurnCount = null,
+    [property: Description("Temporary locator of the latest matching turn.")] string? FocusTurnRef = null);

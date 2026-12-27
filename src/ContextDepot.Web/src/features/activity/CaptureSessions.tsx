@@ -1,16 +1,25 @@
-import { useCallback, useId, useState } from "react";
+import { useEffect, useCallback, useId, useState } from "react";
+import { CaptureQuality, QualityFilters } from "./CaptureQuality";
 import { createPortal } from "react-dom";
-import { Link, useNavigate } from "react-router";
+import {
+  activityReturn,
+  clearActivityReturn,
+  hasActivityReturn,
+  ReviewOrigin,
+  type RoundPosition,
+} from "./capture-return";
+import { Link, useNavigate, useLocation } from "react-router";
 import { useTranslation } from "react-i18next";
 import {
   ArrowRight,
   ChevronRight,
   History,
-  Info,
+  RotateCcw,
   MessagesSquare,
   Search,
   Settings2,
 } from "lucide-react";
+import { Skeleton } from "@/components/ui/skeleton";
 import { Button } from "@/components/ui/button";
 import { ActivityEmpty } from "./ActivityEmpty";
 import { ActivityRefresh } from "./ActivityRefresh";
@@ -46,7 +55,9 @@ import {
 } from "./activity-query";
 import {
   captureSessions,
+  sameSessionTotals,
   resultFilters,
+  type QualityPage,
   type SessionRow,
   type SessionQuery,
 } from "./capture-api";
@@ -61,24 +72,29 @@ const sourceNames = new Map([
 
 function SessionLine({
   row: initial,
+  restored,
   invalidate,
   open,
 }: {
   row: SessionRow;
   invalidate: () => void;
-  open: (ref: string) => void;
+  restored?: ReturnType<typeof activityReturn>;
+  open: (ref: string, position: RoundPosition) => void;
 }) {
   const { t, label, time } = useCaptureText();
   const { i18n } = useTranslation();
   const [row, update] = useState(initial);
-  const [expanded, setExpanded] = useState(false);
+  const [expanded, setExpanded] = useState(!!restored);
   const receiveSummary = useCallback(
     (summary: SessionRow) => {
       // The server owns ordering and pagination across days, including the last item on this page.
-      if (summary.lastTurnAt !== initial.lastTurnAt) invalidate();
-      else update(summary);
+      if (!sameSessionTotals(initial, summary)) invalidate();
+      else {
+        update(summary);
+        if (restored) window.scrollTo?.(0, restored.scroll);
+      }
     },
-    [initial.lastTurnAt, invalidate],
+    [initial, invalidate, restored],
   );
   const exceptional = row.counts.filter(
     ([key]) =>
@@ -149,6 +165,12 @@ function SessionLine({
               {t(row.turnCount === 1 ? "singleTurn" : "turns", {
                 count: row.turnCount,
               })}
+              {row.focusTurnRef && (
+                <span className="text-primary">
+                  {" "}
+                  · {t("qMatches", { n: row.matchedTurnCount })}
+                </span>
+              )}
             </span>
           </span>
           <span className="capture-session-outcomes">
@@ -173,6 +195,8 @@ function SessionLine({
           <section className="capture-expansion">
             <CaptureRounds
               sessionRef={initial.sessionRef}
+              focus={restored?.turn ?? initial.focusTurnRef}
+              initialPosition={restored?.position}
               onOpen={open}
               onSummary={receiveSummary}
               invalidate={invalidate}
@@ -185,10 +209,14 @@ function SessionLine({
 }
 
 function Filters({
+  data,
+  retry,
   query,
   today,
   submit,
 }: {
+  data?: QualityPage;
+  retry: () => void;
   query: SessionQuery;
   today: string;
   submit: (q: SessionQuery) => void;
@@ -196,6 +224,8 @@ function Filters({
   const { t } = useTranslation("activity");
   const { label } = useCaptureText();
   const [draft, set] = useState(query);
+  const [open, toggle] = useState(false);
+  const dirty = JSON.stringify(query) !== JSON.stringify(draft);
   const keyFilter = useActivityKeyFilter(draft.accessKeyId, (accessKeyId) =>
     set({ ...draft, accessKeyId }),
   );
@@ -203,79 +233,126 @@ function Filters({
   const valid = validActivityDates(range, today);
   const dateError = useId();
   return (
-    <form
-      className="activity-query"
-      onSubmit={(e) => {
-        e.preventDefault();
-        if (valid) submit({ ...draft, dates: range, page: 1 });
-      }}
-    >
-      <section className="activity-filter-row">
-        <ActivityDateFilter
-          dates={range}
-          today={today}
-          errorId={valid ? undefined : dateError}
-          onChange={(dates) => set({ ...draft, dates })}
-        />
-        <AppSelect
-          className="activity-filter-control"
-          contentPosition="popper"
-          label={t("calls.agentSource")}
-          value={draft.source ?? "all"}
-          options={[
-            { value: "all", label: t("capture.source") },
-            ...["codex", "pi", "thinkrail", "unknown"].map((value) => ({
-              value,
-              label: sourceNames.get(value) ?? t("calls.unknownSource"),
-            })),
-          ]}
-          onChange={(v) =>
-            set({ ...draft, source: v === "all" ? undefined : v })
-          }
-        />
-        <AppSelect
-          className="activity-filter-control"
-          contentPosition="popper"
-          label={t("calls.outcome")}
-          value={draft.result ?? "all"}
-          options={[
-            { value: "all", label: t("calls.allOutcomes") },
-            ...resultFilters.map((value) => ({ value, label: label(value) })),
-          ]}
-          onChange={(v) =>
-            set({ ...draft, result: v === "all" ? undefined : v })
-          }
-        />
-        {keyFilter.control}
-        <Button type="submit" size="sm">
-          <Search />
-          {t("calls.search")}
-        </Button>
-        {(draft.result || draft.source || draft.accessKeyId) && (
-          <Button
-            type="button"
-            variant="ghost"
-            onClick={() => {
-              const cleared = {
-                dates: query.dates,
-                page: 1,
-                pageSize: query.pageSize,
-              };
-              set(cleared);
-              submit(cleared);
-            }}
-          >
-            {t("calls.clearFilters")}
-          </Button>
+    <>
+      <form
+        className="activity-query"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (valid) submit({ ...draft, dates: range, page: 1 });
+        }}
+      >
+        <section className="activity-filter-row">
+          <ActivityDateFilter
+            dates={range}
+            today={today}
+            errorId={valid ? undefined : dateError}
+            onChange={(dates) => set({ ...draft, dates })}
+          />
+          <AppSelect
+            className="activity-filter-control"
+            contentPosition="popper"
+            label={t("calls.agentSource")}
+            value={draft.source ?? "all"}
+            options={[
+              { value: "all", label: t("capture.source") },
+              ...["codex", "pi", "thinkrail", "unknown"].map((value) => ({
+                value,
+                label: sourceNames.get(value) ?? t("calls.unknownSource"),
+              })),
+            ]}
+            onChange={(v) =>
+              set({ ...draft, source: v === "all" ? undefined : v })
+            }
+          />
+          <AppSelect
+            className="activity-filter-control"
+            contentPosition="popper"
+            label={t("calls.outcome")}
+            value={draft.result ?? "all"}
+            options={[
+              { value: "all", label: t("calls.allOutcomes") },
+              ...resultFilters
+                .filter((x) => data?.quality || x !== "hasReused")
+                .map((value) => ({ value, label: label(value) })),
+            ]}
+            onChange={(v) =>
+              set({ ...draft, result: v === "all" ? undefined : v })
+            }
+          />
+          {keyFilter.control}
+          {data?.quality && (
+            <QualityFilters
+              draft={draft}
+              set={set}
+              open={open}
+              toggle={toggle}
+            />
+          )}
+          <section className="capture-query-actions">
+            <Button type="submit" size="sm">
+              <Search />
+              {t("calls.search")}
+            </Button>
+            {(draft.result ||
+              draft.source ||
+              draft.accessKeyId ||
+              draft.workspaceId ||
+              draft.unboundOnly ||
+              draft.reason?.length ||
+              dirty) && (
+              <Button
+                type="button"
+                variant="ghost"
+                size={data?.quality ? "icon" : "default"}
+                title={dirty ? t("capture.qReset") : t("calls.clearFilters")}
+                onClick={() => {
+                  if (dirty && data?.quality) {
+                    set(query);
+                    return;
+                  }
+                  const cleared = {
+                    dates: query.dates,
+                    page: 1,
+                    pageSize: query.pageSize,
+                  };
+                  set(cleared);
+                  submit(cleared);
+                }}
+              >
+                {data?.quality ? (
+                  <>
+                    <RotateCcw />
+                    <span className="sr-only">
+                      {dirty ? t("capture.qReset") : t("calls.clearFilters")}
+                    </span>
+                  </>
+                ) : (
+                  t("calls.clearFilters")
+                )}
+              </Button>
+            )}
+          </section>
+        </section>
+        {!valid && (
+          <p id={dateError} role="alert" className="activity-field-error">
+            {t(
+              range.fromDay >= range.toDay ? "dates.reversed" : "dates.invalid",
+            )}
+          </p>
         )}
-      </section>
-      {!valid && (
-        <p id={dateError} role="alert" className="activity-field-error">
-          {t(range.fromDay >= range.toDay ? "dates.reversed" : "dates.invalid")}
-        </p>
+        {keyFilter.error}
+      </form>
+      {data?.quality && (
+        <CaptureQuality
+          data={data}
+          query={query}
+          submit={submit}
+          dirty={dirty}
+          all={() => toggle(true)}
+          retry={retry}
+        />
       )}
-      {keyFilter.error}
-    </form>
+    </>
   );
 }
 
@@ -297,7 +374,13 @@ export function CaptureSessions({
   const [attempt, refresh] = useState(0);
   // Changing the key discards rows on invalidation. Manual refresh only changes the attempt.
   const [revision, invalidate] = useState(0);
-  const [selected, select] = useState<string>();
+  const location = useLocation();
+  const [restored, restore] = useState(() => activityReturn(location.key));
+  const [lost, setLost] = useState(
+    () => hasActivityReturn(location.key) && !restored,
+  );
+  const [selected, select] = useState(restored?.turn);
+  const [origin, setOrigin] = useState(restored?.position);
   const navigate = useNavigate();
   const load = useCallback(
     (signal: AbortSignal) => captureSessions(query, signal),
@@ -309,12 +392,35 @@ export function CaptureSessions({
     error,
   } = useRequestResource(JSON.stringify([query, revision]), attempt, load);
   const retry = useCallback(() => {
+    if (hasActivityReturn(location.key)) setLost(true);
+    clearActivityReturn(location.key);
+    restore(undefined);
     select(undefined);
     invalidate((a) => a + 1);
-  }, []);
+  }, [location.key]);
   useCalendarDayChange(retry);
   const data = error ? undefined : response;
   const page = data?.data;
+  // Reordering can change the row index. Only the authenticated focus lookup confirms membership.
+  const position = restored?.position;
+  const candidates = page?.items.filter(
+    (row) =>
+      row.lastTurnAt === position?.lastTurnAt &&
+      row.source === position?.source,
+  );
+  const returnRow =
+    candidates?.length === 1
+      ? candidates[0]
+      : position?.row !== undefined
+        ? page?.items[position.row]
+        : undefined;
+  useEffect(() => {
+    if (!selected || data?.enabled === false) {
+      clearActivityReturn(location.key);
+    } else if (page && restored && !restored.position) {
+      window.scrollTo?.(0, restored.scroll);
+    }
+  }, [location.key, selected, restored, page, data?.enabled]);
   const [localDay] = useState(() => activityLocalDay(new Date().toISOString()));
   const today = data?.currentDay ?? currentDay ?? localDay;
   const dates = query.dates ?? recentActivityDates(today, 1);
@@ -363,17 +469,46 @@ export function CaptureSessions({
         asOf={data?.asOf}
         pending={pending}
         reload={() => {
+          restore(undefined);
           select(undefined);
           refresh((a) => a + 1);
         }}
       />
       {data?.enabled !== false && (
-        <Filters query={query} today={today} submit={submit} />
+        <Filters
+          data={data}
+          retry={retry}
+          query={query}
+          today={today}
+          submit={submit}
+        />
       )}
-      {error ? (
+      {lost && <p role="status">{t("qLost")}</p>}
+      {data?.enabled &&
+      !data.quality &&
+      (query.workspaceId ||
+        query.unboundOnly ||
+        query.reason?.length ||
+        query.result === "hasReused") ? (
+        <p role="alert">{t("qLegacy")}</p>
+      ) : error ? (
         <RequestFeedback title={t("error")} failure={error} onRetry={retry} />
       ) : !data ? (
-        <ActivityResultsSkeleton captures label={t("loading")} />
+        <>
+          <section
+            aria-hidden="true"
+            className="hidden rounded-xl border bg-card p-5 sm:block"
+          >
+            <Skeleton className="h-5 w-36" />
+            <section className="my-5 grid grid-cols-5 gap-8">
+              {[0, 1, 2, 3, 4].map((i) => (
+                <Skeleton key={i} className="h-12" />
+              ))}
+            </section>
+            <Skeleton className="h-16" />
+          </section>
+          <ActivityResultsSkeleton captures label={t("loading")} />
+        </>
       ) : !page ? (
         <ActivityEmpty
           icon={History}
@@ -398,7 +533,17 @@ export function CaptureSessions({
                       <SessionLine
                         key={JSON.stringify([data.asOf, row.sessionRef])}
                         row={row}
-                        open={select}
+                        restored={returnRow === row ? restored : undefined}
+                        open={(ref, position) => {
+                          setLost(false);
+                          setOrigin({
+                            ...position,
+                            row: page.items.indexOf(row),
+                            lastTurnAt: row.lastTurnAt,
+                            source: row.source,
+                          });
+                          select(ref);
+                        }}
                         invalidate={retry}
                       />
                     ))}
@@ -447,21 +592,23 @@ export function CaptureSessions({
               </section>
             </ActivityEmpty>
           )}
-          <p className="capture-note">
-            <Info aria-hidden="true" />
-            {t("scope", { hours: data.retentionHours })}
-          </p>
           {selected && (
-            <ActivityDetailSheet
-              heading={t("turnDetails")}
-              onClose={() => select(undefined)}
-            >
-              <CaptureDetail
-                target={selected}
-                invalidate={retry}
-                onRelated={openRelated}
-              />
-            </ActivityDetailSheet>
+            <ReviewOrigin value={origin}>
+              <ActivityDetailSheet
+                heading={t("turnDetails")}
+                onClose={() => {
+                  clearActivityReturn(location.key);
+                  restore(undefined);
+                  select(undefined);
+                }}
+              >
+                <CaptureDetail
+                  target={selected}
+                  invalidate={retry}
+                  onRelated={openRelated}
+                />
+              </ActivityDetailSheet>
+            </ReviewOrigin>
           )}
         </>
       )}

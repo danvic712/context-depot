@@ -9,7 +9,7 @@ import { Window } from "happy-dom";
 import { act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
-import { MemoryRouter, useNavigate } from "react-router";
+import { MemoryRouter, useNavigate, useLocation } from "react-router";
 import { ActivityCoverageNotice } from "../../src/features/activity/ActivityCoverageNotice";
 import {
   ActivityResultsSkeleton,
@@ -1543,4 +1543,397 @@ test("live candidates load on demand and discard evidence on collapse, navigatio
     },
     <CaptureDetail target="ref" />,
   );
+});
+
+test("reason matches focus the candidate tab without reading evidence and require confirmation before discovery", async () => {
+  const until = "2026-11-29T09:15:00Z";
+  const result = {
+    status: "noneAccepted",
+    candidates: [{ index: 0, outcome: "skipped", reason: "conflict" }],
+  };
+  const turn = {
+    turnRef: "turn",
+    matched: true,
+    receivedAt: timestamp,
+    phases: ["user", "assistant"],
+    result,
+    matchedCandidateIndices: [0],
+    matchedReasons: ["skipped.conflict"],
+    timeline: { source: "codex", until, steps: [] },
+  };
+  await withActivity(
+    async ({ container, query, requests }) => {
+      expect(requests).toHaveLength(1);
+      await act(() => query(".diagnostic-candidates button").click());
+      const click = (text: string) =>
+        act(() =>
+          [...container.querySelectorAll("button")]
+            .find((x) => x.textContent === text)!
+            .click(),
+        );
+      await click("Request review");
+      expect(container.textContent).toContain("Create or link");
+      await click("Cancel");
+      expect(requests).toHaveLength(2);
+      await click("Request review");
+      await click("Confirm");
+      expect(requests.at(-1)?.url).toBe("/contexts/reviews/from-capture");
+      expect(JSON.parse(requests.at(-1)!.data)).toEqual({
+        requestRef: "opaque",
+        requestId: id,
+      });
+      expect(container.textContent).toContain("Open review");
+      expect(container.textContent).toContain("Review created");
+      expect(container.textContent).not.toContain("Request review");
+    },
+    async (config) => ({
+      config,
+      headers: {},
+      status: 200,
+      statusText: "OK",
+      data: config.url?.endsWith("/candidate")
+        ? {
+            asOf: timestamp,
+            until,
+            summary: "candidate summary",
+            targets: [],
+            review: {
+              state: "eligible",
+              candidateIndices: [0],
+              requestRef: "opaque",
+              requestId: id,
+            },
+          }
+        : config.url?.endsWith("/from-capture")
+          ? {
+              outcome: "created",
+              review: { state: "linked", status: "open", reviewRef: "linked" },
+            }
+          : { asOf: timestamp, state: "linked", turn, result },
+    }),
+    <CaptureDetail target="ref" />,
+  );
+});
+
+test("quality flows into the session list without a retention note or a standalone session total", async () => {
+  const base = captureAdapter(async () => capturedSession);
+  const metric = { turnCount: 1, itemCount: 1 };
+  await withActivity(
+    async ({ container, query }) => {
+      await switchActivityTab(container, "Session capture");
+      expect(
+        container.querySelectorAll(".quality-metrics button"),
+      ).toHaveLength(5);
+      expect(
+        container.querySelector(".capture-panel > .capture-note"),
+      ).toBeNull();
+      expect(container.querySelector(".quality-selection")).toBeNull();
+      expect(
+        container.querySelector(".capture-panel")?.textContent,
+      ).not.toContain("9 sessions");
+      expect(container.querySelector(".capture-session-trigger")).toBeTruthy();
+      const toggle = query(".capture-quality [aria-expanded]");
+      await act(() => toggle.click());
+      expect(toggle.getAttribute("aria-expanded")).toBe("false");
+      await act(() => toggle.click());
+      expect(toggle.getAttribute("aria-expanded")).toBe("true");
+      await act(() =>
+        container
+          .querySelector<HTMLButtonElement>(".quality-reasons button")!
+          .click(),
+      );
+      expect(
+        container.querySelector(".quality-selection")?.textContent,
+      ).toContain("1 matching turns");
+      expect(
+        container.querySelector(".quality-selection")?.textContent,
+      ).not.toContain("9 sessions");
+    },
+    async (config) => {
+      if (config.url === "/knowledge/workspaces")
+        return { config, headers: {}, status: 200, statusText: "OK", data: [] };
+      const result = await base(config);
+      if (config.url === "/activity/capture-sessions") {
+        result.data.data.totalCount = 9;
+        Object.assign(result.data, {
+          qualityVersion: 1,
+          matchedTurnCount: 1,
+          overview: {
+            turnCount: 16,
+            sessionCount: 9,
+            created: metric,
+            reused: metric,
+            exclusions: metric,
+            failures: { turnCount: 0, sessionCount: 0 },
+            reasons: [{ code: "skipped.conflict", turnCount: 1 }],
+          },
+        });
+      }
+      return result;
+    },
+  );
+});
+
+const reviewTurn = {
+  turnRef: "verified-turn",
+  receivedAt: timestamp,
+  phases: ["user", "assistant"],
+  matched: true,
+  matchedReasons: ["skipped.conflict", "rejected.insufficient_support"],
+  matchedCandidateIndices: [0, 1],
+  result: {
+    status: "noneAccepted",
+    candidates: [
+      { index: 0, outcome: "skipped", reason: "conflict" },
+      { index: 1, outcome: "rejected", reason: "insufficient_support" },
+    ],
+  },
+  timeline: { source: "codex", until: "2026-11-29T09:15:00Z", steps: [] },
+};
+const reviewDetail = {
+  asOf: timestamp,
+  state: "linked",
+  turn: reviewTurn,
+  result: reviewTurn.result,
+};
+
+test.each(["retry", "linked", "offline", "conflict", "revoked"])(
+  "review confirmation keeps feedback and reconciles the original request (%s)",
+  async (mode) => {
+    let checks = 0,
+      submissions = 0;
+    const linked = { state: "linked", status: "open", reviewRef: "sealed" };
+    await withActivity(
+      async ({ container, query, requests }) => {
+        const click = (text: string) =>
+          act(() =>
+            [...container.querySelectorAll("button")]
+              .find((b) => b.textContent === text)!
+              .click(),
+          );
+        await act(() => query(".diagnostic-candidates button").click());
+        await click("Request review");
+        await click("Confirm");
+        expect(submissions).toBe(1);
+        if (mode === "revoked" || mode === "conflict") {
+          expect(container.textContent).toContain(
+            mode === "revoked"
+              ? "Session details are no longer available"
+              : "Review evidence changed",
+          );
+          expect(container.textContent).not.toContain("protected summary");
+          expect(checks).toBe(1);
+          return;
+        }
+        expect(checks).toBe(2);
+        if (mode === "offline") {
+          expect(container.textContent).toContain("Submission not confirmed");
+          await click("Check review status");
+          expect(checks).toBe(3);
+          expect(submissions).toBe(1);
+        }
+        if (mode === "retry") {
+          expect(container.textContent).toContain("No linked review found");
+          await click("Request review");
+          await click("Confirm");
+          const posts = requests.filter((x) =>
+            x.url?.endsWith("/from-capture"),
+          );
+          expect(posts).toHaveLength(2);
+          expect(posts[1].data).toBe(posts[0].data);
+        }
+        expect(container.textContent).toContain("Open review");
+      },
+      async (config) => {
+        let data: unknown = reviewDetail;
+        if (config.url?.endsWith("/candidate")) {
+          checks++;
+          if (mode === "offline" && checks === 2) throw new Error("offline");
+          data = {
+            asOf: timestamp,
+            until: reviewTurn.timeline.until,
+            summary: "protected summary",
+            targets: [],
+            review:
+              checks > 1 && mode !== "retry"
+                ? linked
+                : {
+                    state: "eligible",
+                    requestId: "id-" + checks,
+                    requestRef: "token-" + checks,
+                    candidateIndices: [0],
+                  },
+          };
+        }
+        if (config.url?.endsWith("/from-capture")) {
+          submissions++;
+          if (submissions === 1)
+            throw {
+              isAxiosError: true,
+              response: {
+                status:
+                  mode === "revoked" ? 403 : mode === "conflict" ? 409 : 503,
+              },
+            };
+          data = { outcome: "linked", review: linked };
+        }
+        return { config, headers: {}, status: 200, statusText: "OK", data };
+      },
+      <CaptureDetail target="source" />,
+    );
+  },
+);
+
+test("a completed turn refreshes list totals even if its reception time did not change", async () => {
+  let reads = 0;
+  const completed = {
+    ...capturedSession,
+    reason: undefined,
+    createdCount: 1,
+    statusCounts: { created: 1 },
+    exclusionCount: 0,
+  };
+  const root = "/activity/capture-sessions";
+  await withActivity(
+    async ({ container, query }) => {
+      await switchActivityTab(container, "Session capture");
+      await act(() => query(".capture-session-trigger").click());
+      expect(reads).toBe(2);
+      expect(query(".capture-session-trigger").textContent).not.toContain(
+        "Knowledge conflict",
+      );
+      expect(container.querySelector(".capture-round")).toBeNull();
+    },
+    async (config) => {
+      const list = config.url === root;
+      const data = config.url?.startsWith(root)
+        ? {
+            enabled: true,
+            asOf: timestamp,
+            currentDay: "2026-11-29",
+            retentionHours: 24,
+            session: list ? undefined : completed,
+            data: {
+              page: 1,
+              pageSize: 12,
+              totalCount: 1,
+              items: [
+                list
+                  ? ++reads === 1
+                    ? capturedSession
+                    : completed
+                  : reviewTurn,
+              ],
+            },
+          }
+        : response(config);
+      return { config, headers: {}, status: 200, statusText: "OK", data };
+    },
+  );
+});
+
+function ActivityWithReviewBack() {
+  const location = useLocation();
+  const navigate = useNavigate();
+  return location.pathname.startsWith("/reviews/issues/") ? (
+    <button data-back onClick={() => void navigate(-1)}>
+      Return
+    </button>
+  ) : (
+    <Activity />
+  );
+}
+
+test("review return reopens the authorized session and inner page with collapsed evidence", async () => {
+  const inline = spyOn(sheet, "ActivityDetailSheet").mockImplementation(
+    ({ children }) => <>{children}</>,
+  );
+  const root = "/activity/capture-sessions";
+  let lists = 0;
+  try {
+    await withActivity(
+      async ({ container, query, requests }) => {
+        await switchActivityTab(container, "Session capture");
+        await act(() => query(".capture-session-trigger").click());
+        expect(query(".capture-round").textContent).toContain(
+          "Knowledge conflict",
+        );
+        expect(query(".capture-round").textContent).toContain("2 reasons");
+        await act(() => query(".capture-round").click());
+        await act(() => query(".diagnostic-candidates button").click());
+        await act(() =>
+          [...container.querySelectorAll("button")]
+            .find((x) => x.textContent === "Open review")!
+            .click(),
+        );
+        await act(() => query("[data-back]").click());
+        expect(
+          query(".capture-session-trigger").getAttribute("aria-expanded"),
+        ).toBe("true");
+        const turns = requests.filter((x) => x.url === root + "/turns");
+        expect(turns).toHaveLength(2);
+        expect(JSON.parse(turns[1].data)).toEqual({
+          sessionRef: "s2",
+          focusTurnRef: reviewTurn.turnRef,
+          page: 2,
+          pageSize: 24,
+        });
+        expect(
+          query(".diagnostic-candidates button").getAttribute("aria-expanded"),
+        ).toBe("false");
+        expect(
+          requests.filter((x) => x.url?.endsWith("/candidate")),
+        ).toHaveLength(1);
+        expect(container.textContent).not.toContain("private summary");
+      },
+      async (config) => {
+        const list = config.url === root;
+        if (list) lists++;
+        const row = {
+          ...capturedSession,
+          sessionRef: "s" + lists,
+          turnCount: 25,
+          statusCounts: { noneAccepted: 25 },
+          reason: undefined,
+        };
+        const data =
+          config.url === root + "/turn/candidate"
+            ? {
+                asOf: timestamp,
+                until: reviewTurn.timeline.until,
+                summary: "private summary",
+                targets: [],
+                review: {
+                  state: "linked",
+                  reviewRef: "linked",
+                  status: "open",
+                },
+              }
+            : config.url === root + "/turn"
+              ? reviewDetail
+              : config.url?.endsWith("/resolve-capture")
+                ? { outcome: "resolved", issueId: id }
+                : list || config.url === root + "/turns"
+                  ? {
+                      enabled: true,
+                      asOf: timestamp,
+                      currentDay: "2026-11-29",
+                      retentionHours: 24,
+                      session: list ? undefined : row,
+                      focusIndex: list ? undefined : 0,
+                      data: {
+                        page: list ? 1 : 2,
+                        pageSize: list ? 12 : 24,
+                        totalCount: list ? 1 : 25,
+                        items: [list ? row : reviewTurn],
+                      },
+                    }
+                  : response(config);
+        return { config, status: 200, statusText: "OK", headers: {}, data };
+      },
+      <ActivityWithReviewBack />,
+    );
+  } finally {
+    inline.mockRestore();
+  }
 });

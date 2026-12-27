@@ -30,8 +30,8 @@ public sealed class CaptureActivityController(CaptureActivityAppService service)
     public Task<CaptureActivityDetail> CallAsync(string traceId, string spanId, CancellationToken ct) =>
         service.CallAsync(traceId, spanId, ct);
 
-    /// <summary>Lists visible sessions by local acceptance date, access key, source and outcome.</summary>
-    /// <remarks>Returns aggregate metadata only. Session references are short-lived.</remarks>
+    /// <summary>Lists visible sessions by local acceptance date, key, source, workspace, outcome and reasons.</summary>
+    /// <remarks>The optional overview precedes result and reason filters. Repeated reasons match any selected code on the same turn. Session references are short-lived.</remarks>
     /// <param name="query">The local date range, session filters and pagination options.</param>
     /// <param name="ct">The request cancellation token.</param>
     /// <returns>Results visible to the current caller, with timestamps in UTC.</returns>
@@ -104,4 +104,36 @@ public sealed class CaptureActivityController(CaptureActivityAppService service)
     [ProducesResponseType<CaptureEvidenceView>(200)]
     public Task<CaptureEvidenceView> RelatedAsync([FromBody] CaptureRelatedQuery query, CancellationToken ct) =>
         service.RelatedAsync(query, ct);
+
+    /// <summary>Discover one authorized candidate group without changing knowledge.</summary>
+    /// <param name="request">Purpose-bound reference and confirmation identifier when submitting.</param>
+    /// <param name="ct">Request cancellation token.</param>
+    /// <returns>The discovery receipt or authorized destination.</returns>
+    /// <response code="200">The operation succeeded.</response>
+    /// <response code="400">Invalid request shape.</response>
+    /// <response code="403">Management access required.</response>
+    /// <response code="404">Reference or evidence unavailable.</response>
+    /// <response code="409">The candidate basis has changed.</response>
+    /// <response code="503">Storage temporarily unavailable.</response>
+    [HttpPost("/api/contexts/reviews/from-capture")]
+    [ProducesResponseType<CaptureReviewResponse>(200)]
+    [ProducesResponseType<ProblemDetails>(409)]
+    public Task<CaptureReviewResponse> SubmitReviewAsync([FromBody] CaptureReviewRequest request, CancellationToken ct) =>
+        service.ReviewAsync(request, false, ct);
+
+    /// <summary>Resolve a short-lived review link under current source grants.</summary>
+    /// <param name="request">Purpose-bound reference and confirmation identifier when submitting.</param>
+    /// <param name="ct">Request cancellation token.</param>
+    /// <returns>The discovery receipt or authorized destination.</returns>
+    /// <response code="200">The operation succeeded.</response>
+    /// <response code="400">Invalid request shape.</response>
+    /// <response code="403">Management access required.</response>
+    /// <response code="404">Reference or evidence unavailable.</response>
+    /// <response code="409">The candidate basis has changed.</response>
+    /// <response code="503">Storage temporarily unavailable.</response>
+    [HttpPost("/api/contexts/reviews/resolve-capture")]
+    [ProducesResponseType<CaptureReviewResponse>(200)]
+    [ProducesResponseType<ProblemDetails>(409)]
+    public Task<CaptureReviewResponse> ResolveReviewAsync([FromBody] CaptureReviewRequest request, CancellationToken ct) =>
+        service.ReviewAsync(request, true, ct);
 }
