@@ -27,6 +27,12 @@ const switches = [
     label: "settingsReviewEvidenceEnable",
     scope: "settingsReviewEvidenceScope",
   },
+  {
+    field: "allowActivityEvidence",
+    id: "activity-evidence",
+    label: "settingsAllowActivityEvidence",
+    scope: "settingsAllowActivityEvidenceScope",
+  },
 ] as const;
 
 const qualitySwitches = [

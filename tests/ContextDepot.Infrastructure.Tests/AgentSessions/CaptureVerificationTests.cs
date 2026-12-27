@@ -15,10 +15,11 @@ public sealed class CaptureVerificationTests
     {
         var progress = new CaptureProgress
         {
-            PlanHash = hash, VerificationProfile = profile, Verdicts = { [1] = "supported" }, VectorSlots = [1]
+            VerifiedAt = DateTimeOffset.UnixEpoch, PlanHash = hash, VerificationProfile = profile, Verdicts = { [1] = "supported" }, VectorSlots = [1]
         };
         CaptureVerification.BindProfile(progress, "current");
         Assert.Equal(reuse, progress.Verdicts.ContainsKey(1));
+        Assert.Equal(reuse, progress.VerifiedAt.HasValue);
         Assert.Equal(hash, progress.PlanHash);
         Assert.Equal(1, Assert.Single(progress.VectorSlots));
     }

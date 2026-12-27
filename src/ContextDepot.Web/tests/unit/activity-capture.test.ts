@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import {
   parseCaptureDetail,
   parseCapturePage,
+  captureDeadline,
   captureTurns,
   captureSessions,
 } from "../../src/features/activity/capture-api";
@@ -101,4 +102,25 @@ test("routing progress is retained for a linked turn", () => {
     },
   });
   expect(detail.turn?.routingState).toBe("promoted");
+});
+
+test("late expansion and time in transit do not restart a turn's lifetime", () => {
+  const asOf = "2026-12-24T12:00:00Z";
+  const until = "2026-12-24T12:00:02Z";
+  const turn = {
+    receivedAt: asOf,
+    turnRef: "short",
+    matched: true,
+    phases: ["user", "assistant"],
+    result,
+    timeline: { source: "codex", steps: [], until },
+  };
+  const startedAt = 1000;
+  const parsed = parseCaptureDetail(
+    { asOf, state: "linked", turn, result },
+    startedAt,
+  );
+  expect(parsed.turn?.timeline?.deadline).toBe(3000);
+  expect(captureDeadline(startedAt, until, asOf)).toBe(startedAt);
+  expect(() => parseCaptureDetail({ state: "linked", turn, result })).toThrow();
 });

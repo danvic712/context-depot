@@ -11,6 +11,7 @@ using ContextDepot.Application.Shared.Safety.Contracts;
 using ContextDepot.Domain.AgentSessions;
 using ContextDepot.Domain.Reviews;
 using ContextDepot.Infrastructure.RuntimeConfiguration;
+using ContextDepot.Infrastructure.Repositories;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -30,7 +31,7 @@ public sealed class ReviewCapture(ContextDepotDbContext db, ReviewEvidenceSettin
         try
         {
             var basis = ReviewPolicy.AttributeCandidates(plan, outcomes, verdicts, matches);
-            if (basis.Count == 0) return;
+            if (basis.Count == 0 && !(storePlan && options.CurrentValue.AllowActivityEvidence)) return;
             var serialized = storePlan ? CapturePlanCodec.Serialize(plan) : null;
             var hash = serialized == null ? user.ExtractionPlanHash : CapturePlanCodec.Hash(serialized);
             var encrypted = serialized == null ? null : protector.Protect(serialized);
@@ -40,7 +41,7 @@ public sealed class ReviewCapture(ContextDepotDbContext db, ReviewEvidenceSettin
                 user.EncryptedExtractionPlan = encrypted;
                 user.ExtractionPlanHash = hash;
             }
-            user.ReviewBasis = payload;
+            if (basis.Count > 0) user.ReviewBasis = payload;
         }
         catch (Exception ex) when (ex is not OperationCanceledException and not OutOfMemoryException)
         {
@@ -63,7 +64,7 @@ public sealed class ReviewCapture(ContextDepotDbContext db, ReviewEvidenceSettin
     {
         var plan = CapturePlanCodec.Read(protector.Unprotect(user.EncryptedExtractionPlan!), user.ExtractionPlanHash!);
         var raw = protector.Unprotect(user.EncryptedContent!);
-        if (CapturePlanCodec.Hash(raw) != user.ContentHash) throw new CryptographicException();
+        if (CapturePlanCodec.Hash(raw) != user.ContentHash || secrets.Detect(raw).IsSecret) throw new CryptographicException();
         return indices.Select(i =>
         {
             var c = plan.Candidates.Single(x => x.Index == i);
@@ -73,6 +74,87 @@ public sealed class ReviewCapture(ContextDepotDbContext db, ReviewEvidenceSettin
             return new ReviewCandidate(i, c.Summary, c.Key, c.Kind, c.Evidence.Select(e => e.Text).ToArray());
         }).ToArray();
     }
+
+    // Bind decisions and pointers to their source. Never persist a second copy of the text.
+    // JSONB does not preserve property order or whitespace. Bind typed, persisted fields only.
+    private string Binding(SessionCaptureEvent user, CaptureCandidateOutcome[] outcomes) => ReviewPolicy.Hash(new
+    {
+        user.Id, user.AccessKeyId, user.WorkspaceId, user.ContentHash, user.ExtractionPlanHash, outcomes, settings.FingerprintKey
+    });
+
+    private sealed record Diagnosis(Dictionary<int, Dictionary<Guid, string>> Targets, int[] Conflicts);
+
+    internal void BindDiagnosis(SessionCaptureEvent user, CaptureCandidateOutcome[] outcomes, Dictionary<int, ReviewBasis> matches,
+        IReadOnlyDictionary<int, string>? verdicts = null)
+    {
+        if (!Enabled || !options.CurrentValue.AllowActivityEvidence || user.ExtractionPlanHash is null || outcomes.Length == 0) return;
+        try
+        {
+            var conflicts = outcomes.Where(x => x.Reason == CaptureReason.Conflict &&
+                (x.TurnBlocked || verdicts?.GetValueOrDefault(x.Index) == "conflict")).Select(x => x.Index).ToArray();
+            var targets = new Dictionary<int, Dictionary<Guid, string>>();
+            foreach (var item in outcomes)
+            {
+                if (item.TurnBlocked || conflicts.Contains(item.Index) || item.Reason == CaptureReason.SameTurn) continue;
+                if (item.Outcome == "created" && db.ContextItems.Local.FirstOrDefault(x => x.Id == item.ContextId) is { } created)
+                    targets[item.Index] = new() { [created.Id] = ReviewPolicy.Snapshot(created) };
+                else if (matches.TryGetValue(item.Index, out var match) && match.Reason == (item.Reason ?? item.Outcome))
+                    targets[item.Index] = match.Targets.Where(x => item.Outcome != "reused" || x.Key == item.ContextId)
+                        .Take(5).ToDictionary(x => x.Key, x => x.Value);
+            }
+            user.DiagnosticBasis = protector.Protect(Binding(user, outcomes) + JsonSerializer.Serialize(new Diagnosis(targets, conflicts)));
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException and not OutOfMemoryException)
+        {
+            logger.LogWarning("Skipped optional capture diagnosis after {FailureType}", ex.GetType().Name);
+        }
+    }
+
+    internal (string Summary, string Quote, Dictionary<Guid, string> Targets, int[] Conflicts)? Diagnose(
+        SessionCaptureEvent user, CaptureCandidateResult decision)
+    {
+        if (!Enabled || !options.CurrentValue.AllowActivityEvidence || user.DiagnosticBasis is null ||
+            user.ContentPurgedAt != null || user.EncryptedContent == null || user.EncryptedExtractionPlan == null ||
+            user.ExtractionPlanHash == null || decision.Reason is CaptureReason.InvalidEvidence or CaptureReason.SafetyRejected)
+            return null;
+        try
+        {
+            var payload = protector.Unprotect(user.DiagnosticBasis);
+            var outcomes = JsonSerializer.Deserialize<CaptureCandidateOutcome[]>(user.CandidateOutcomesJson, CapturePlanCodec.Json);
+            if (outcomes == null || !payload.StartsWith(Binding(user, outcomes), StringComparison.Ordinal)) return null;
+            var outcome = outcomes.SingleOrDefault(x => x.Index == decision.Index);
+            if (outcome == null) return null;
+            if (outcome.Outcome != decision.Outcome || outcome.Reason != decision.Reason) return null;
+            var candidate = Candidates(user, [decision.Index]).Single();
+            var quote = candidate.Fragments.Where(x => !string.IsNullOrWhiteSpace(x)).MinBy(x => x.Length);
+            if (quote is null || quote.Length > 300 || string.IsNullOrWhiteSpace(candidate.Summary)) return null;
+            var diagnosis = JsonSerializer.Deserialize<Diagnosis>(payload[64..])!;
+            var others = diagnosis.Conflicts.Contains(decision.Index)
+                ? diagnosis.Conflicts.Where(i => i != decision.Index).ToArray() : [];
+            return (candidate.Summary, quote, diagnosis.Targets.GetValueOrDefault(decision.Index) ?? [], others);
+        }
+        catch (Exception ex) when (ex is CryptographicException or JsonException or InvalidOperationException or FormatException)
+        {
+            logger.LogWarning("Capture evidence validation failed with {FailureType}", ex.GetType().Name);
+            return null;
+        }
+    }
+
+    internal async Task<bool> HasEvidenceAccessAsync(CancellationToken ct)
+    {
+        var key = settings.FingerprintKey;
+        if (key == null || !options.CurrentValue.AllowActivityEvidence) return false;
+        var grants = await db.ApplicationSettings.AsNoTracking()
+            .Where(x => x.Key == AgentSessionSettingsRepository.ActivityEvidenceKey || x.Key == ReviewEvidenceSettings.EnabledKey ||
+                x.Key == ReviewEvidenceSettings.SecretKey || x.Key == AgentSessionSettingsRepository.EnabledKey)
+            .ToDictionaryAsync(x => x.Key, x => x.ValueJson, ct);
+        return grants.GetValueOrDefault(AgentSessionSettingsRepository.EnabledKey) == "true" &&
+            grants.GetValueOrDefault(AgentSessionSettingsRepository.ActivityEvidenceKey) == "true" &&
+            grants.GetValueOrDefault(ReviewEvidenceSettings.EnabledKey) == "true" &&
+            settings.Keys.ReadKey(grants.GetValueOrDefault(ReviewEvidenceSettings.SecretKey)) == key;
+    }
+
+    internal bool SafeContent(string content) => !secrets.Detect(content).IsSecret;
 
     internal async Task<ReviewEvidence> ReadAsync(ReviewIssue issue, DateTimeOffset now, CancellationToken ct)
     {

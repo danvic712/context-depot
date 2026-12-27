@@ -27,7 +27,26 @@ const result = {
   completedAt: now,
   candidates: [{ index: 0, outcome: "skipped", reason: "conflict" }],
 };
+const until = new Date(Date.parse(now) + 900000).toISOString();
+const timeline = {
+  source: "codex",
+  extractor: "capture-summary-v3",
+  until,
+  steps: [
+    "user",
+    "specified",
+    "assistant",
+    "extraction",
+    "verification",
+    "completion",
+  ].map((stage, i) => ({
+    stage,
+    state: "done",
+    at: new Date(Date.parse(now) - (5 - i) * 1000).toISOString(),
+  })),
+};
 const turn = {
+  timeline,
   receivedAt: now,
   turnRef: "turn",
   result,
@@ -85,6 +104,24 @@ const examples = [
     },
     round: {
       ...turn,
+      timeline: {
+        until,
+        source,
+        steps: [
+          { stage: "user", state: "done", at: receivedAt },
+          ...(status === "waitingAssistant"
+            ? [{ stage: "waitingAssistant", state: "waiting" }]
+            : [
+                { stage: "assistant", state: "done", at: receivedAt },
+                {
+                  stage: status === "failed" ? "verification" : "completion",
+                  state: status === "failed" ? "failed" : "done",
+                  at: outcome.completedAt,
+                  reason: outcome.reason,
+                },
+              ]),
+        ],
+      },
       turnRef: "round" + i,
       workspaceLabel,
       receivedAt,
@@ -153,8 +190,30 @@ httpClient.defaults.adapter = async (config) => {
       data: page([sample?.round ?? turn]),
       focusIndex: JSON.parse(config.data).focusTurnRef ? 0 : null,
     };
+  else if (url === "/activity/capture-sessions/turn/candidate")
+    data = {
+      asOf: now,
+      until,
+      summary: "活动追踪默认显示最近 30 天的记录。",
+      quote: "默认看最近 30 天。",
+      targets: [
+        {
+          targetRef: "example",
+          updated: false,
+          summary: "活动追踪默认显示最近 7 天的记录。",
+        },
+      ],
+    };
+  else if (url === "/activity/capture-sessions/turn/related")
+    data = {
+      asOf: now,
+      until,
+      summary: "活动追踪默认显示最近 7 天的记录。",
+      targets: [],
+    };
   else if (url === "/activity/capture-sessions/turn")
     data = {
+      asOf: now,
       state: "linked",
       turn: sample?.round ?? turn,
       result: sample?.round.result ?? result,
@@ -163,6 +222,7 @@ httpClient.defaults.adapter = async (config) => {
     const call = visibleCalls.find((c) => url.includes(c.spanId));
     data = url.endsWith("/capture")
       ? {
+          asOf: now,
           state: "final",
           result: call === visibleCalls[0] ? linkedTurn.result : result,
           ...(call === visibleCalls[0]

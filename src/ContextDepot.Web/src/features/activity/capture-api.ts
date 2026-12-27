@@ -69,14 +69,52 @@ function conclusion(value: unknown) {
     candidates,
   };
 }
+/** Start the server-granted lifetime before dispatch, including all time in transit. */
+export function captureDeadline(
+  startedAt: number,
+  asOf: string,
+  until: string,
+) {
+  return startedAt + Math.max(0, Date.parse(until) - Date.parse(asOf));
+}
+
+/** Allow only the public fields, discarding any unexpected response payload. */
+function parseTimeline(value: unknown, startedAt: number, asOf: unknown) {
+  const r = responseRecord(value);
+  return {
+    source: responseText(r.source),
+    extractor: text(r.extractor),
+    deadline: captureDeadline(
+      startedAt,
+      responseDate(asOf),
+      responseDate(r.until),
+    ),
+    steps: list(r.steps).map((item) => {
+      const step = responseRecord(item);
+      return {
+        stage: responseText(step.stage),
+        state: responseText(step.state),
+        reason: text(step.reason),
+        at: step.at ? responseDate(step.at) : undefined,
+        retryAt: step.retryAt ? responseDate(step.retryAt) : undefined,
+        attempts:
+          step.attempts == null ? undefined : responseCount(step.attempts, 1),
+      };
+    }),
+  };
+}
+
 /** Parse a visible turn with its opaque reference, observed phases and recorded outcome. */
-function parseTurn(value: unknown) {
+function parseTurn(value: unknown, startedAt: number, asOf: unknown) {
   const r = responseRecord(value);
   return {
     turnRef: responseText(r.turnRef),
     receivedAt: responseDate(r.receivedAt),
     workspaceLabel: text(r.workspaceLabel),
     matched: flag(r.matched),
+    timeline: r.timeline
+      ? parseTimeline(r.timeline, startedAt, asOf)
+      : undefined,
     phases: list(r.phases).map(responseText),
     routingState: text(r.routingState),
     processingStage: text(r.processingStage),
@@ -109,7 +147,7 @@ function parseSession(value: unknown) {
   };
 }
 /** Drop expired navigation and never infer a conclusion from the call outcome. */
-export function parseCaptureDetail(value: unknown) {
+export function parseCaptureDetail(value: unknown, startedAt = Date.now()) {
   const r = responseRecord(value);
   const state = responseText(r.state);
   if (
@@ -121,8 +159,9 @@ export function parseCaptureDetail(value: unknown) {
   const visible = state === "final" || state === "linked";
   return {
     state,
+    asOf: r.asOf ? responseDate(r.asOf) : undefined,
     result: visible ? conclusion(r.result) : undefined,
-    turn: visible && r.turn ? parseTurn(r.turn) : undefined,
+    turn: visible && r.turn ? parseTurn(r.turn, startedAt, r.asOf) : undefined,
     sessionRef: visible ? text(r.sessionRef) : undefined,
     turnRef: visible ? text(r.turnRef) : undefined,
   };
@@ -151,6 +190,7 @@ export function captureDetail(
   target: ActivitySpanIdentity | string,
   signal: AbortSignal,
 ) {
+  const startedAt = Date.now();
   return httpRequest({
     ...(typeof target === "string"
       ? {
@@ -161,7 +201,7 @@ export function captureDetail(
         }
       : { url: `/agent-calls/${target.traceId}/${target.spanId}/capture` }),
     signal,
-    parse: parseCaptureDetail,
+    parse: (value) => parseCaptureDetail(value, startedAt),
   });
 }
 /** Submit local calendar bounds and session-level filters. */
@@ -184,12 +224,53 @@ export function captureTurns(
   pageSize: number,
   signal: AbortSignal,
 ) {
+  const startedAt = Date.now();
   return httpRequest({
     url: root + "/turns",
     method: "POST",
     headers,
     data: { sessionRef, focusTurnRef, page, pageSize },
     signal,
-    parse: (v) => parseCapturePage(v, parseTurn),
+    parse: (v) =>
+      parseCapturePage(v, (item) =>
+        parseTurn(item, startedAt, responseRecord(v).asOf),
+      ),
+  });
+}
+
+/** Request evidence only for the open disclosure. Opaque references stay in the POST body. */
+export function captureEvidence(
+  request: { turnRef: string; index: number } | { targetRef: string },
+  signal: AbortSignal,
+) {
+  const startedAt = Date.now();
+  return httpRequest({
+    url: root + ("/turn/" + ("targetRef" in request ? "related" : "candidate")),
+    method: "POST",
+    headers,
+    data: request,
+    signal,
+    parse: (value) => {
+      const r = responseRecord(value);
+      return {
+        deadline: captureDeadline(
+          startedAt,
+          responseDate(r.asOf),
+          responseDate(r.until),
+        ),
+        summary: text(r.summary),
+        quote: text(r.quote),
+        conflicts: list(r.conflicts ?? []).map((x) => responseCount(x)),
+        targets: list(r.targets).map((item) => {
+          const target = responseRecord(item);
+          const updated = flag(target.updated);
+          return {
+            targetRef: responseText(target.targetRef),
+            updated,
+            summary: updated ? undefined : text(target.summary),
+          };
+        }),
+      };
+    },
   });
 }

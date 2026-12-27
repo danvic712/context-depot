@@ -610,9 +610,7 @@ test("expired capture still explains conflict inside the call without requesting
   await withActivity(
     async ({ container, requests }) => {
       expect(container.textContent).toContain("Historical result");
-      expect(container.textContent).toContain(
-        "Conflicts with existing knowledge",
-      );
+      expect(container.textContent).toContain("Knowledge conflict");
       expect(container.textContent).not.toContain("View session");
       expect(
         container.querySelector(
@@ -794,9 +792,9 @@ test.each(["single", "mixed", "shared"])(
     };
     await withActivity(
       async ({ container }) => {
-        expect(
-          container.textContent?.split("Conflicts with existing knowledge"),
-        ).toHaveLength(2);
+        expect(container.textContent?.split("Knowledge conflict")).toHaveLength(
+          2,
+        );
         expect(
           container.querySelectorAll(".capture-candidates li"),
         ).toHaveLength(candidates.length);
@@ -1103,7 +1101,7 @@ test("a pending tab keeps its controls and a late response cannot replace the ac
         query(".capture-session-outcomes .capture-badge").textContent,
       ).toBe("1 excluded");
       expect(query(".capture-session-outcomes").textContent).toContain(
-        "Conflicts with existing knowledge",
+        "Knowledge conflict",
       );
     },
     captureAdapter(async () => {
@@ -1208,7 +1206,7 @@ test.each([0, 1])(
         expect(summary.includes("1 excluded")).toBe(Boolean(created));
         expect(summary.includes("1 reused")).toBe(Boolean(created));
         expect(summary.includes("1 created")).toBe(Boolean(created));
-        expect(summary).not.toContain("Conflicts with existing knowledge");
+        expect(summary).not.toContain("Knowledge conflict");
       },
       captureAdapter(async () => row),
     );
@@ -1375,7 +1373,7 @@ test.each(["visible", "expired", "disabled", "moved"])(
           b.textContent?.includes("Vault"),
         )!;
         expect(row.textContent).toContain("1 excluded");
-        expect(row.textContent).toContain("Conflicts with existing knowledge");
+        expect(row.textContent).toContain("Knowledge conflict");
         await act(() => row.click());
         if (mode === "moved") {
           expect(requests.filter((r) => r.url === root)).toHaveLength(2);
@@ -1392,14 +1390,14 @@ test.each(["visible", "expired", "disabled", "moved"])(
           return;
         }
         expect(container.textContent).toContain("Updated workspace");
-        expect(
-          container.textContent?.split("Conflicts with existing knowledge"),
-        ).toHaveLength(2);
+        expect(container.textContent?.split("Knowledge conflict")).toHaveLength(
+          2,
+        );
         expect(
           container.querySelector(".capture-round")?.textContent,
-        ).toContain("Conflicts with existing knowledge");
+        ).toContain("Knowledge conflict");
         await act(() => row.click());
-        expect(row.textContent).toContain("Conflicts with existing knowledge");
+        expect(row.textContent).toContain("Knowledge conflict");
       },
       async (config) => {
         if (config.url === root + "/turns") {
@@ -1446,3 +1444,103 @@ test.each(["visible", "expired", "disabled", "moved"])(
     );
   },
 );
+
+test("live candidates load on demand and discard evidence on collapse, navigation and access loss", async () => {
+  const result = {
+    status: "noneAccepted",
+    candidates: [{ index: 0, outcome: "skipped", reason: "conflict" }],
+  };
+  const until = "2026-11-29T09:15:00Z";
+  let revoked = false;
+  let expired = false;
+  const turn = {
+    turnRef: "opaque",
+    receivedAt: timestamp,
+    matched: true,
+    phases: ["user", "assistant"],
+    result,
+    timeline: {
+      source: "codex",
+      until,
+      steps: [{ stage: "user", state: "done", at: timestamp }],
+    },
+  };
+  await withActivity(
+    async ({ container, query, requests, window }) => {
+      const tab = async (index: number) => {
+        await act(() => {
+          container.querySelectorAll('[role="tab"]')[index]!.dispatchEvent(
+            new window.KeyboardEvent("keydown", {
+              bubbles: true,
+              key: "Enter",
+            }) as unknown as Event,
+          );
+        });
+      };
+      const open = () =>
+        act(() => query(".diagnostic-candidates button").click());
+      expect(query(".diagnostic-steps")).toBeTruthy();
+      await tab(1);
+      expect(requests).toHaveLength(1);
+      await open();
+      expect(JSON.parse(requests.at(-1)!.data)).toEqual({
+        turnRef: "opaque",
+        index: 0,
+      });
+      expect(container.textContent).toContain("private quote");
+      expect(container.textContent).not.toContain("changed secret");
+      await open();
+      expect(container.textContent).not.toContain("private quote");
+      await open();
+      await act(() =>
+        query(".activity-sheet-actions button[aria-label='Refresh']").click(),
+      );
+      expect(query(".diagnostic-candidates")).toBeTruthy();
+      expect(container.textContent).not.toContain("private quote");
+      await open();
+      await tab(0);
+      expect(container.textContent).not.toContain("private quote");
+      await tab(1);
+      expired = true;
+      const beforeExpiry = requests.length;
+      await open();
+      expect(container.textContent).not.toContain("private quote");
+      expect(requests.slice(beforeExpiry).map((x) => x.url)).toEqual([
+        "/activity/capture-sessions/turn/candidate",
+        "/activity/capture-sessions/turn",
+      ]);
+      expired = false;
+      revoked = true;
+      await open();
+      expect(container.textContent).not.toContain("private quote");
+      expect(requests.at(-1)?.url).toBe("/activity/capture-sessions/turn");
+    },
+    async (config) => {
+      const candidate = config.url?.endsWith("/candidate");
+      if (candidate && revoked)
+        throw { isAxiosError: true, response: { status: 404, data: {} } };
+      return {
+        config,
+        headers: {},
+        status: 200,
+        statusText: "OK",
+        data: candidate
+          ? {
+              asOf: timestamp,
+              until: expired ? timestamp : until,
+              summary: "summary",
+              quote: "private quote",
+              targets: [
+                {
+                  updated: true,
+                  targetRef: "target",
+                  summary: "changed secret",
+                },
+              ],
+            }
+          : { asOf: timestamp, state: "linked", turn, result },
+      };
+    },
+    <CaptureDetail target="ref" />,
+  );
+});

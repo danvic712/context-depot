@@ -32,6 +32,7 @@ public sealed class SessionCapturePlanRepository(ContextDepotDbContext db, ISess
         }
         user.EncryptedExtractionPlan = contentProtector.Protect(plaintext);
         user.ExtractionPlanHash = CapturePlanCodec.Hash(plaintext);
+        user.ExtractedAt = await SessionCaptureLocks.NowAsync(db, cancellationToken);
         user.ExtractorVersion = plan.Version;
         user.ProcessingStage = "verification";
         user.ExtractionReason = plan.Candidates.Count == 0 && plan.Rejected?.Count == 0 ? "no_durable_knowledge" : null;

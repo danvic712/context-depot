@@ -72,6 +72,7 @@ public sealed class AgentSessionSettingsRepository(
     }
 
     internal const string InlineKey = "AgentSessions:EnableInlineProjectRouting";
+    internal const string ActivityEvidenceKey = "AgentSessions:AllowActivityEvidence";
     internal const string EnabledKey = "AgentSessions:Enabled";
 
     internal static readonly string[] CaptureKeys =
@@ -82,6 +83,7 @@ public sealed class AgentSessionSettingsRepository(
         "AgentSessions:EnableQuoteRecovery",
         "AgentSessions:EnableEvidenceIds",
         "AgentSessions:EnableIndependentAttributes",
+        ActivityEvidenceKey,
         "AgentSessions:EnableVectorGapRecovery",
     ];
 
@@ -112,6 +114,7 @@ public sealed class AgentSessionSettingsRepository(
             EnableQuoteRecovery: ReadSwitch(nameof(AgentSessionSettingsDto.EnableQuoteRecovery)),
             EnableEvidenceIds: ReadSwitch(nameof(AgentSessionSettingsDto.EnableEvidenceIds)),
             EnableIndependentAttributes: ReadSwitch(nameof(AgentSessionSettingsDto.EnableIndependentAttributes)),
+            AllowActivityEvidence: ReadSwitch(nameof(AgentSessionSettingsDto.AllowActivityEvidence)),
             EnableVectorGapRecovery: ReadSwitch(nameof(AgentSessionSettingsDto.EnableVectorGapRecovery)));
     }
 

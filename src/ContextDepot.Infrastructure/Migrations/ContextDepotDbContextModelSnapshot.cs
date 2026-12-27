@@ -263,6 +263,10 @@ namespace ContextDepot.Infrastructure.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
 
+                    b.Property<string>("DiagnosticBasis")
+                        .HasColumnType("text")
+                        .HasColumnName("diagnostic_basis");
+
                     b.Property<string>("EncryptedContent")
                         .HasColumnType("text")
                         .HasColumnName("encrypted_content");
@@ -280,6 +284,10 @@ namespace ContextDepot.Infrastructure.Migrations
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)")
                         .HasColumnName("event_id");
+
+                    b.Property<DateTimeOffset?>("ExtractedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("extracted_at");
 
                     b.Property<string>("ExtractionPlanHash")
                         .HasMaxLength(64)
@@ -380,6 +388,10 @@ namespace ContextDepot.Infrastructure.Migrations
                         .HasColumnType("integer")
                         .HasDefaultValue(0)
                         .HasColumnName("verification_attempt_count");
+
+                    b.Property<DateTimeOffset?>("VerifiedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("verified_at");
 
                     b.Property<Guid>("WorkspaceId")
                         .HasColumnType("uuid")

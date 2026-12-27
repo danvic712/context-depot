@@ -42,4 +42,22 @@ public sealed class CaptureActivityAppService(ICaptureActivityRepository reposit
         ManagementAccess.RequireManagement(access);
         return repository.TurnAsync(query.TurnRef, ct);
     }
+
+    /// <summary>Reads minimal evidence for one committed candidate.</summary>
+    public Task<CaptureEvidenceView> CandidateAsync(CaptureCandidateQuery query, CancellationToken ct)
+    {
+        ManagementAccess.RequireManagement(access);
+        if (string.IsNullOrWhiteSpace(query.TurnRef) || query.TurnRef.Length > 4096 || query.Index is < 0 or > 2)
+            throw ActivityDateRange.Invalid("reference");
+        return repository.CandidateAsync(query, ct);
+    }
+
+    /// <summary>Reads a related knowledge entry after checking current access.</summary>
+    public Task<CaptureEvidenceView> RelatedAsync(CaptureRelatedQuery query, CancellationToken ct)
+    {
+        ManagementAccess.RequireManagement(access);
+        if (string.IsNullOrWhiteSpace(query.TargetRef) || query.TargetRef.Length > 4096)
+            throw ActivityDateRange.Invalid("reference");
+        return repository.RelatedAsync(query, ct);
+    }
 }

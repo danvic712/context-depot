@@ -179,6 +179,62 @@ public sealed class ReviewSchemaTests
         Assert.Null(user.ReviewBasis);
     }
 
+    [Fact]
+    public void Diagnosis_requires_both_permissions_exact_evidence_and_the_committed_decision()
+    {
+        using var db = Model();
+        var provider = new EphemeralDataProtectionProvider();
+        var config = Settings(provider, true);
+        var protector = new SessionContentProtector(provider);
+        var flags = new SessionCaptureOptions();
+        var monitor = new Moq.Mock<Microsoft.Extensions.Options.IOptionsMonitor<SessionCaptureOptions>>();
+        monitor.SetupGet(x => x.CurrentValue).Returns(flags);
+        var capture = new ReviewCapture(db, config, protector, new CaptureEvidenceProtector(provider),
+            new HighConfidenceSecretDetector(), monitor.Object, TimeProvider.System, NullLogger<ReviewCapture>.Instance);
+        const string quote = "The project uses UTC for all server timestamps.";
+        const string raw = quote + " Unrelated conversation.";
+        var plan = CapturePlanCodec.Serialize(new(ValidatedExtractionPlan.CurrentVersion,
+            [new(0, "fact", "project.time", quote, [new(0, quote.Length, quote)])], []));
+        CaptureCandidateOutcome[] outcomes = [new(0, "skipped", Reason: "conflict")];
+        var decision = new CaptureCandidateResult(0, "skipped", "conflict");
+        var user = new SessionCaptureEvent
+        {
+            Id = Guid.NewGuid(), EncryptedContent = protector.Protect(raw), ContentHash = CapturePlanCodec.Hash(raw),
+            EncryptedExtractionPlan = protector.Protect(plan), ExtractionPlanHash = CapturePlanCodec.Hash(plan),
+            CandidateOutcomesJson = JsonSerializer.Serialize(outcomes, CapturePlanCodec.Json)
+        };
+        capture.BindDiagnosis(user, outcomes, []);
+        Assert.Null(user.DiagnosticBasis);
+        flags.AllowActivityEvidence = true;
+        Assert.Null(capture.Diagnose(user, decision));
+        var id = Guid.NewGuid();
+        capture.BindDiagnosis(user, outcomes, new() { [0] = new(0, "conflict", null, new() { [id] = "version" }, false) });
+        Assert.DoesNotContain(quote, protector.Unprotect(user.DiagnosticBasis!));
+        // A JSONB round trip preserves values, not the serializer's formatting.
+        user.CandidateOutcomesJson = """[{"reason": "conflict", "index": 0, "contextId": null, "outcome": "skipped"}]""";
+        var readable = capture.Diagnose(user, decision);
+        Assert.Equal(quote, readable?.Quote);
+        Assert.Equal("version", readable?.Targets[id]);
+        Assert.Empty(readable!.Value.Conflicts);
+        Assert.Null(capture.Diagnose(user, decision with { Index = 1 }));
+        Assert.Null(capture.Diagnose(user, decision with { Reason = "safety_rejected" }));
+        flags.AllowActivityEvidence = false;
+        Assert.Null(capture.Diagnose(user, decision));
+        flags.AllowActivityEvidence = true;
+        user.EncryptedContent = protector.Protect("different");
+        Assert.Null(capture.Diagnose(user, decision));
+        user.EncryptedContent = protector.Protect(raw);
+        user.CandidateOutcomesJson = """[{"reason":"conflict","index":0,"contextId":"11111111-1111-1111-1111-111111111111","outcome":"skipped"}]""";
+        Assert.Null(capture.Diagnose(user, decision));
+        user.CandidateOutcomesJson = "[]";
+        Assert.Null(capture.Diagnose(user, decision));
+        user.CandidateOutcomesJson = JsonSerializer.Serialize(outcomes, CapturePlanCodec.Json);
+        config.Authorize(null);
+        Assert.Null(capture.Diagnose(user, decision));
+        SessionCapturePolicy.Purge(user, DateTimeOffset.UtcNow);
+        Assert.Null(user.DiagnosticBasis);
+    }
+
     private sealed class FailedProtector : ContextDepot.Application.AgentSessions.Contracts.ISessionContentProtector
     {
         public string Protect(string content) => throw new System.Security.Cryptography.CryptographicException();

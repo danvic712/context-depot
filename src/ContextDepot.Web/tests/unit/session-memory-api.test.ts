@@ -13,6 +13,7 @@ const qualityDefaults = {
   enableQuoteRecovery: false,
   enableEvidenceIds: false,
   enableIndependentAttributes: false,
+  allowActivityEvidence: false,
   enableVectorGapRecovery: false,
 };
 let enabled = true;

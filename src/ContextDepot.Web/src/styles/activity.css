@@ -1047,3 +1047,104 @@ button.capture-round:hover {
     }
   }
 }
+
+.capture-diagnostics {
+  min-width: 0;
+  font-size: 0.875rem;
+  overflow-wrap: anywhere;
+}
+.capture-diagnostics > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  font-size: 1rem;
+}
+.capture-diagnostics > p + header {
+  margin-top: 1rem;
+}
+.capture-diagnostics > header + p,
+.diagnostic-steps p,
+.candidate-evidence small {
+  margin-top: 0.375rem;
+  color: var(--muted-foreground);
+  font-size: 0.8125rem;
+}
+.capture-diagnostics > [data-slot="tabs"] {
+  margin-top: 1rem;
+}
+.diagnostic-steps {
+  padding-top: 1.25rem;
+}
+.diagnostic-steps > li {
+  display: grid;
+  position: relative;
+  grid-template-columns: 1.125rem 1fr auto;
+  gap: 0.75rem;
+  padding-bottom: 1.25rem;
+}
+.diagnostic-steps > li:not(:last-child)::before {
+  content: "";
+  position: absolute;
+  inset-block: 1.375rem 0;
+  inset-inline-start: 0.53rem;
+  border-inline-start: 1px solid var(--border);
+}
+.diagnostic-steps svg {
+  width: 1.125rem;
+  height: 1.125rem;
+  margin-top: 2px;
+  color: var(--muted-foreground);
+}
+.diagnostic-steps [data-state="done"] svg {
+  color: var(--primary);
+}
+.diagnostic-steps [data-state="failed"] svg {
+  color: var(--destructive);
+}
+.diagnostic-steps [data-state="waiting"] svg {
+  color: var(--warning);
+}
+.diagnostic-steps h4 {
+  font-weight: 500;
+}
+.diagnostic-steps time,
+.diagnostic-steps small {
+  font-size: 0.75rem;
+  color: var(--muted-foreground);
+  font-variant-numeric: tabular-nums;
+  text-align: end;
+  max-width: 9rem;
+}
+.diagnostic-tech {
+  border-top: 1px solid var(--border);
+  font-size: 0.8125rem;
+}
+.diagnostic-tech [data-slot="collapsible-trigger"] {
+  cursor: pointer;
+  padding-block: 0.875rem;
+  color: var(--muted-foreground);
+}
+.candidate-evidence {
+  padding: 0 0 1rem;
+  line-height: 1.65;
+  white-space: pre-wrap;
+}
+.candidate-evidence h5 {
+  margin-block: 0.75rem 0.25rem;
+  font-weight: 500;
+  font-size: 0.8125rem;
+  color: var(--muted-foreground);
+}
+.candidate-evidence > h5:first-child {
+  margin-top: 0;
+}
+.candidate-evidence blockquote {
+  padding: 0.5rem 0.875rem;
+  border-inline-start: 2px solid var(--primary);
+  background: var(--muted);
+}
+.candidate-evidence small {
+  display: block;
+  margin-top: 0.875rem;
+}

@@ -182,7 +182,7 @@ public sealed class AgentSessionSettingsTests
         records.Single(record => record.Key == "Retrieval:Search:DefaultLimit").ValueJson = "17";
         var snapshot = new DatabaseApplicationSettingsSnapshotBuilder().Build(records);
 
-        Assert.Equal(23, snapshot.Count);
+        Assert.Equal(24, snapshot.Count);
         Assert.Equal("false", snapshot[ActivityCollectionKey]);
         Assert.Equal("dark", snapshot["ContextDepot:Appearance:Theme"]);
         Assert.Equal("17", snapshot["ContextDepot:Retrieval:Search:DefaultLimit"]);
@@ -343,6 +343,21 @@ public sealed class AgentSessionSettingsTests
     private static bool ReadCaptureFlag(SessionCaptureOptions options, string key) =>
         Assert.IsType<bool>(typeof(SessionCaptureOptions).GetProperty(key.Split(':')[1])?.GetValue(options));
 
+    [Fact]
+    public async Task Activity_evidence_stays_closed_after_a_lost_revocation_acknowledgement()
+    {
+        using var config = new ConfigurationManager();
+        using var services = CreateSessionServices(config);
+        var provider = services.GetRequiredService<DatabaseApplicationSettingsConfigurationProvider>();
+        var monitor = services.GetRequiredService<IOptionsMonitor<SessionCaptureOptions>>();
+        var loader = services.GetRequiredService<DatabaseApplicationSettingsSnapshotLoader>();
+        provider.PublishSessionMemory(AgentSessionSettingsRepository.ActivityEvidenceKey, true);
+        Assert.True(monitor.CurrentValue.AllowActivityEvidence);
+        await Assert.ThrowsAsync<TimeoutException>(() => loader.SaveAndPublishSessionAsync(
+            new(AllowActivityEvidence: false), _ => throw new TimeoutException(), default));
+        Assert.False(monitor.CurrentValue.AllowActivityEvidence);
+    }
+
     [Theory]
     [InlineData("EnableInlineProjectRouting")]
     [InlineData("EnableShortSummaries")]
@@ -350,6 +365,7 @@ public sealed class AgentSessionSettingsTests
     [InlineData("EnableQuoteRecovery")]
     [InlineData("EnableEvidenceIds")]
     [InlineData("EnableIndependentAttributes")]
+    [InlineData("AllowActivityEvidence")]
     [InlineData("EnableVectorGapRecovery")]
     public async Task Quality_switch_publishes_only_its_own_boolean_and_survives_refresh(string field)
     {
@@ -437,7 +453,7 @@ public sealed class AgentSessionSettingsTests
         Assert.Contains(sql, upgrade);
         Assert.Contains(rollback, downgrade);
         Assert.Contains("WHERE (id, normalized_key) IN", rollback);
-        foreach (var key in AgentSessionSettingsRepository.CaptureKeys.Except([AgentSessionSettingsRepository.EnabledKey]))
+        foreach (var key in AgentSessionSettingsRepository.CaptureKeys.Except([AgentSessionSettingsRepository.EnabledKey, "AgentSessions:AllowActivityEvidence"]))
         {
             Assert.Contains($"'{key}', 'false'::jsonb", sql);
             Assert.Contains(key.ToLowerInvariant(), rollback);
@@ -466,7 +482,7 @@ public sealed class AgentSessionSettingsTests
 
         var snapshot = new DatabaseApplicationSettingsSnapshotBuilder().Build(records);
 
-        Assert.Equal(23, snapshot.Count);
+        Assert.Equal(24, snapshot.Count);
         Assert.False(snapshot.ContainsKey("ContextDepot:IndexRepair:PollIntervalSeconds"));
     }
 
@@ -484,7 +500,7 @@ public sealed class AgentSessionSettingsTests
 
         var snapshot = new DatabaseApplicationSettingsSnapshotBuilder().Build(records);
 
-        Assert.Equal(23, snapshot.Count);
+        Assert.Equal(24, snapshot.Count);
         Assert.DoesNotContain(snapshot.Keys, item => item.Contains("PollIntervalSeconds", StringComparison.OrdinalIgnoreCase));
     }
 

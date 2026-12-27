@@ -421,6 +421,8 @@
   "settingsEnableEvidenceIdsScope": "让模型选择原文编号，减少转抄引文时的错误。",
   "settingsEnableIndependentAttributes": "分开判断独立属性",
   "settingsEnableIndependentAttributesScope": "分别判断界面语言和索引重建频率，减少无关历史记录的干扰。",
+  "settingsAllowActivityEvidence": "允许在活动追踪查看捕获证据",
+  "settingsAllowActivityEvidenceScope": "需同时开启审核证据。仅在保留期内按需显示新回合的候选摘要与用户引文。",
   "settingsEnableVectorGapRecovery": "补查缺失向量的知识",
   "settingsEnableVectorGapRecoveryScope": "捕获时补查尚未建立向量索引的历史知识，可能增加处理时间。",
   "settingsInlineProjectRoutingEnable": "识别反引号中的项目名",

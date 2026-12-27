@@ -14,6 +14,7 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@/components/ui/collapsible";
+import { CaptureDiagnostics } from "./CaptureDiagnostics";
 import { CaptureBadge } from "./CaptureBadge";
 import {
   CaptureResultSkeleton,
@@ -195,11 +196,13 @@ export function CaptureRounds({
   focus,
   onOpen,
   onSummary,
+  footer = null,
   invalidate,
 }: {
   sessionRef: string;
   focus?: string;
   invalidate: () => void;
+  footer?: HTMLElement | null;
   onSummary?: (summary: SessionRow) => void;
   onOpen?: (ref: string) => void;
 }) {
@@ -282,7 +285,17 @@ export function CaptureRounds({
                   {round.workspaceLabel ?? t("unbound")}
                 </span>
               </span>
-              <Decision result={round.result} expanded={current && !onOpen} />
+              <Decision
+                result={
+                  current &&
+                  !onOpen &&
+                  round.timeline &&
+                  round.result.candidates.length
+                    ? { ...round.result, reason: undefined }
+                    : round.result
+                }
+                expanded={current && !onOpen}
+              />
               <ChevronRight className="ms-auto size-4" aria-hidden="true" />
             </button>
           );
@@ -301,11 +314,21 @@ export function CaptureRounds({
                   className="activity-disclosure"
                   inert={!current}
                 >
-                  <ProcessingDetails
-                    result={round.result}
-                    turn={round}
-                    inline
-                  />
+                  {current &&
+                    (round.timeline ? (
+                      <CaptureDiagnostics
+                        turn={round}
+                        inline
+                        footer={footer}
+                        onLost={invalidate}
+                      />
+                    ) : (
+                      <ProcessingDetails
+                        result={round.result}
+                        turn={round}
+                        inline
+                      />
+                    ))}
                 </CollapsibleContent>
               </li>
             </Collapsible>
@@ -407,6 +430,14 @@ function CaptureView({
     }
   }, [data, error, invalidate, session, sessionUnavailable]);
   const standalone = typeof target === "string";
+  const [diagnosticTab, setDiagnosticTab] = useState<{
+    key: string;
+    tab: string;
+  }>();
+  const [footer, setFooter] = useState<HTMLSpanElement | null>(null);
+  const recheck = useCallback(() => {
+    refresh((a) => a + 1);
+  }, []);
   const historical = data?.state === "final" && !data.turn;
   const showSession =
     !session && !standalone && !!data?.sessionRef && !!data.result;
@@ -435,6 +466,7 @@ function CaptureView({
           {!iconOnly && t("refresh")}
         </Button>
       )}
+      <span className="contents" ref={setFooter} />
       {session && (
         <Button variant="outline" onClick={returnToCall}>
           <ArrowLeft aria-hidden="true" />
@@ -472,18 +504,21 @@ function CaptureView({
     >
       {children}
       <section className="capture-view" aria-busy={pending}>
-        {(!standalone || data || error) && (
-          <header className="capture-view-heading">
-            {standalone && data?.result ? (
-              <Decision result={data.result} />
-            ) : (
-              <h3>
-                {session ? t("sessions") : t("title")}
-                {historical && <Badge variant="outline">{t("history")}</Badge>}
-              </h3>
-            )}
-          </header>
-        )}
+        {(!data?.turn?.timeline || session) &&
+          (!standalone || data || error) && (
+            <header className="capture-view-heading">
+              {standalone && data?.result ? (
+                <Decision result={data.result} />
+              ) : (
+                <h3>
+                  {session ? t("sessions") : t("title")}
+                  {historical && (
+                    <Badge variant="outline">{t("history")}</Badge>
+                  )}
+                </h3>
+              )}
+            </header>
+          )}
         {!session && sessionLost && (
           <p role="status" className="text-xs text-muted-foreground">
             {t("sessionLost")}
@@ -505,8 +540,21 @@ function CaptureView({
         ) : session && data.sessionRef ? (
           <CaptureRounds
             sessionRef={data.sessionRef}
+            footer={footer}
             focus={data.turnRef}
             invalidate={sessionUnavailable}
+          />
+        ) : data.turn?.timeline ? (
+          <CaptureDiagnostics
+            key={data.turn.turnRef}
+            turn={data.turn}
+            standalone={standalone}
+            initialTab={
+              diagnosticTab?.key === key ? diagnosticTab.tab : undefined
+            }
+            onTab={(tab) => setDiagnosticTab({ key, tab })}
+            footer={footer}
+            onLost={recheck}
           />
         ) : data.result ? (
           <>

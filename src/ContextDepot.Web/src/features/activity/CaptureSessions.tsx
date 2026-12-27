@@ -453,7 +453,7 @@ export function CaptureSessions({
           </p>
           {selected && (
             <ActivityDetailSheet
-              heading={t("sessions")}
+              heading={t("turnDetails")}
               onClose={() => select(undefined)}
             >
               <CaptureDetail

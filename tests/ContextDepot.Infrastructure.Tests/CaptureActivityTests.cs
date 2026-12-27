@@ -14,6 +14,59 @@ namespace ContextDepot.Infrastructure.Tests;
 
 public sealed class CaptureActivityTests
 {
+    [Fact]
+    public void Timeline_orders_original_receipts_and_separates_retry_from_observation()
+    {
+        var now = DateTimeOffset.UnixEpoch;
+        var row = new CaptureReadRow
+        {
+            RouteId = Guid.NewGuid(), Status = "retry", Source = "pi", Slots = "", GroupId = "private",
+            HasUser = true, HasAssistant = true, Waiting = true, Stage = "verification", Retry = now.AddMinutes(3)
+        };
+        var timeline = CaptureActivityTimeline.Timeline(row,
+            new(now, now.AddSeconds(5), null, 2, 3, 0, "chat_unavailable", "private", "hash"),
+            new(now.AddSeconds(3), now.AddSeconds(4), 1, null, 0, 0, 0),
+            now.AddSeconds(2), now, now.AddMinutes(15));
+        Assert.Equal(["assistant", "user", "routing", "handoff", "extraction", "verification"], timeline.Steps.Select(x => x.Stage));
+        var retry = timeline.Steps.Last();
+        Assert.Null(retry.At);
+        Assert.Equal(3, retry.Attempts);
+        Assert.Equal(row.Retry, retry.RetryAt);
+        Assert.Equal("chat_unavailable", retry.Reason);
+        Assert.DoesNotContain("private", JsonSerializer.Serialize(timeline));
+        Assert.Null(timeline.Extractor);
+    }
+
+    [Theory]
+    [InlineData("budget_wait", "budget_wait")]
+    [InlineData("private", null)]
+    [InlineData(null, null)]
+    public void Promoted_retries_do_not_replay_route_errors(string? error, string? expected)
+    {
+        var now = DateTimeOffset.UnixEpoch;
+        var row = new CaptureReadRow
+        {
+            RouteId = Guid.NewGuid(), Status = "retry", Source = "pi", Slots = "", GroupId = "one",
+            HasUser = true, HasAssistant = true, Waiting = true, Stage = "verification", Retry = now.AddMinutes(1)
+        };
+        var timeline = CaptureActivityTimeline.Timeline(row, new(now, null, null, 1, 1, 0, error, null, null),
+            new(now, now, 2, "routing_timeout", 0, 0, 0), now, now, now.AddMinutes(15));
+        Assert.Equal(expected, timeline.Steps.Last().Reason);
+        Assert.DoesNotContain(timeline.Steps, x => x.Stage == "extraction");
+    }
+
+    [Theory]
+    [InlineData("waitingAssistant", "waitingAssistant")]
+    [InlineData("unknown", "completion")]
+    [InlineData("failed", "processing")]
+    public void Missing_history_never_invents_successful_intermediate_steps(string status, string last)
+    {
+        var row = new CaptureReadRow { Source = "pi", Status = status, Slots = "", GroupId = "one", HasUser = true, Code = "private" };
+        var steps = CaptureActivityTimeline.Timeline(row, null, null, null, null, DateTimeOffset.UtcNow).Steps;
+        Assert.Equal(["user", last], steps.Select(x => x.Stage));
+        Assert.All(steps, x => { Assert.Null(x.At); Assert.Null(x.Reason); });
+    }
+
     [Theory]
     [InlineData("noCreated")]
     [InlineData("hasExclusions")]
@@ -110,7 +163,14 @@ public sealed class CaptureActivityTests
         var service = new CaptureActivityAppService(repository.Object, access);
         await Assert.ThrowsAsync<ContextDepot.Application.Shared.Exceptions.ContextDepotApplicationException>(
             () => service.SessionsAsync(new(), CancellationToken.None));
+        await Assert.ThrowsAsync<ContextDepot.Application.Shared.Exceptions.ContextDepotApplicationException>(
+            () => service.CandidateAsync(new("ref", 1), CancellationToken.None));
+        await Assert.ThrowsAsync<ContextDepot.Application.Shared.Exceptions.ContextDepotApplicationException>(
+            () => service.RelatedAsync(new("ref"), CancellationToken.None));
         access.AllowInternalAccess();
+        foreach (var index in new[] { -1, 3 })
+            await Assert.ThrowsAsync<ContextDepot.Application.Shared.Exceptions.ContextDepotApplicationException>(
+                () => service.CandidateAsync(new("ref", index), CancellationToken.None));
         await Assert.ThrowsAsync<ContextDepot.Application.Shared.Exceptions.ContextDepotApplicationException>(
             () => service.SessionsAsync(new() { Result = "saved" }, CancellationToken.None));
         await Assert.ThrowsAsync<ContextDepot.Application.Shared.Exceptions.ContextDepotApplicationException>(

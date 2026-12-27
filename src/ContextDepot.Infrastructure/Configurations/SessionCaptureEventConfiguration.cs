@@ -10,6 +10,9 @@ public sealed class SessionCaptureEventConfiguration : IEntityTypeConfiguration<
 {
     public void Configure(EntityTypeBuilder<SessionCaptureEvent> entity)
     {
+        entity.Property(x => x.ExtractedAt).HasColumnName("extracted_at");
+        entity.Property(x => x.VerifiedAt).HasColumnName("verified_at");
+        entity.Property(x => x.DiagnosticBasis).HasColumnName("diagnostic_basis");
         entity.Property(x => x.ReviewBasis).HasColumnName("review_basis");
         entity.Property(x => x.ReviewCheckedAt).HasColumnName("review_checked_at");
         entity.Property(x => x.ReviewRetryAt).HasColumnName("review_retry_at");

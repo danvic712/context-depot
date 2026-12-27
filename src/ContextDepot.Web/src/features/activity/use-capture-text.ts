@@ -12,6 +12,7 @@ export function useCaptureText() {
   return {
     t,
     label,
+    language: i18n.language,
     time: (value: string) => activityTime(value, i18n.language),
   };
 }

@@ -124,6 +124,8 @@ public sealed class CaptureBatch(ContextDepotDbContext db, SessionCapturePlanRep
             {
                 reviews.Attach(user, plan, outcomes, progress.Verdicts, recall.ReviewMatches);
                 var result = Stage(db, evidenceProtector, turn, user, items, outcomes);
+                user.VerifiedAt = progress.VerifiedAt;
+                reviews.BindDiagnosis(user, outcomes, recall.ReviewMatches, progress.Verdicts);
                 if (!await plans.IsCurrentAsync(turn, ct)) return new(SessionCaptureDisposition.Failed, null, "lease_lost");
                 foreach (var row in db.SessionCaptureEvents.Local.Where(x => x.Id == turn.UserEventId || x.Id == turn.AssistantEventId))
                     SessionCapturePolicy.Complete(row, result, SessionCaptureDisposition.Completed, 0, current);

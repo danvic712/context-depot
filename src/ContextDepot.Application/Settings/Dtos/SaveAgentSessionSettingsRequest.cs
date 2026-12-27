@@ -23,7 +23,9 @@ public sealed record SaveAgentSessionSettingsRequest(
     [property: Description("Evaluate interface language and index rebuild schedules independently.")]
     bool? EnableIndependentAttributes = null,
     [property: Description("Check unindexed knowledge during capture. This may increase processing time.")]
-    bool? EnableVectorGapRecovery = null)
+    bool? EnableVectorGapRecovery = null,
+    [property: Description("Allow temporary candidate evidence in Activity. Requires review evidence access.")]
+    bool? AllowActivityEvidence = null)
 {
     /// <summary>Enumerate explicitly supplied switches, including false values.</summary>
     public IEnumerable<(string Field, bool Value)> Changes()
@@ -36,6 +38,7 @@ public sealed record SaveAgentSessionSettingsRequest(
         if (EnableQuoteRecovery is bool enableQuoteRecovery) yield return (nameof(EnableQuoteRecovery), enableQuoteRecovery);
         if (EnableEvidenceIds is bool enableEvidenceIds) yield return (nameof(EnableEvidenceIds), enableEvidenceIds);
         if (EnableIndependentAttributes is bool enableIndependentAttributes) yield return (nameof(EnableIndependentAttributes), enableIndependentAttributes);
+        if (AllowActivityEvidence is bool allow) yield return (nameof(AllowActivityEvidence), allow);
         if (EnableVectorGapRecovery is bool enableVectorGapRecovery) yield return (nameof(EnableVectorGapRecovery), enableVectorGapRecovery);
     }
 }

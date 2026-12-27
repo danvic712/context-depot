@@ -23,4 +23,6 @@ public sealed record AgentSessionSettingsDto(
     [property: Description("Evaluate interface language and index rebuild schedules independently.")]
     bool EnableIndependentAttributes = false,
     [property: Description("Check unindexed knowledge during capture. This may increase processing time.")]
-    bool EnableVectorGapRecovery = false);
+    bool EnableVectorGapRecovery = false,
+    [property: Description("Allow temporary candidate evidence in Activity. Requires review evidence access.")]
+    bool AllowActivityEvidence = false);

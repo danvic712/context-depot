@@ -163,13 +163,14 @@ public sealed class CaptureRecall(ContextDepotDbContext db, ISemanticRetrievalRe
             independentAttributes, metrics);
         if (truncated && vector is null) metrics?.Observe("recall", "degraded");
         metrics?.Observe("recall", truncated ? "incomplete" : vector is null ? "degraded" : "complete", started);
-        if (collectReview && result.Outcome == "skipped")
+        if (collectReview && result.Outcome is "skipped" or "reused")
         {
             try
             {
-                var actual = blockers!.Where(x => Application.Reviews.ReviewPolicy.Current(x, now))
+                var targets = result.Outcome == "reused" ? matches.Where(x => x.Id == result.ContextId) : blockers!;
+                var actual = targets.Where(x => Application.Reviews.ReviewPolicy.Current(x, now))
                     .OrderByDescending(x => x.Key == candidate.Key).ThenBy(x => x.Id).Take(6).ToArray();
-                ReviewMatches[candidate.Index] = new(candidate.Index, result.Reason!, null,
+                ReviewMatches[candidate.Index] = new(candidate.Index, result.Reason ?? result.Outcome, null,
                     actual.Take(5).ToDictionary(x => x.Id, Application.Reviews.ReviewPolicy.Snapshot), truncated || actual.Length > 5);
             }
             catch (Exception ex) when (ex is not OperationCanceledException and not OutOfMemoryException)

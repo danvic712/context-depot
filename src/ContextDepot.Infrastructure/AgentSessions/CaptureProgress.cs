@@ -5,6 +5,8 @@ namespace ContextDepot.Infrastructure.AgentSessions;
 /// <summary>Protected, resumable work. No dialogue or related Context content goes into the receipt.</summary>
 internal sealed class CaptureProgress
 {
+    public DateTimeOffset? ExtractedAt { get; set; }
+    public DateTimeOffset? VerifiedAt { get; set; }
     public string? PlanHash { get; set; }
     public WorkspacePreparation? Project { get; set; }
     public ValidatedExtractionPlan? ProjectPlan { get; set; }

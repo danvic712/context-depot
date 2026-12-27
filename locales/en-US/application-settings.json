@@ -421,6 +421,8 @@
   "settingsEnableEvidenceIdsScope": "Let the model select sentence numbers to avoid transcription errors.",
   "settingsEnableIndependentAttributes": "Separate independent attributes",
   "settingsEnableIndependentAttributesScope": "Evaluate interface language and index rebuild schedules independently.",
+  "settingsAllowActivityEvidence": "Show capture evidence in Activity",
+  "settingsAllowActivityEvidenceScope": "Requires review evidence. Show summaries and quotes on demand for new turns within retention.",
   "settingsEnableVectorGapRecovery": "Check knowledge missing vectors",
   "settingsEnableVectorGapRecoveryScope": "Check unindexed knowledge during capture. This may increase processing time.",
   "settingsInlineProjectRoutingEnable": "Recognize project names in backticks",

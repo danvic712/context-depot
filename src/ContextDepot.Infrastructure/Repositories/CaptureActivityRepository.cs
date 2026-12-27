@@ -1,8 +1,9 @@
-using ContextDepot.Application.ActivityRecords;
 using System.Data;
+using ContextDepot.Application.ActivityRecords;
 using ContextDepot.Application.ActivityRecords.Contracts;
 using ContextDepot.Application.ActivityRecords.Dtos;
 using ContextDepot.Application.AgentSessions;
+using ContextDepot.Application.Reviews;
 using ContextDepot.Application.Shared.Exceptions;
 using ContextDepot.Domain.Telemetry;
 using ContextDepot.Infrastructure.ActivityRecords;
@@ -13,9 +14,11 @@ using Microsoft.Extensions.Options;
 namespace ContextDepot.Infrastructure.Repositories;
 
 /// <summary>Projects live turns and archived results through the same current-key and workspace grants.</summary>
-internal sealed class CaptureActivityRepository(ContextDepotDbContext db, CaptureLinks links,
+internal sealed class CaptureActivityRepository(ContextDepotDbContext db, CaptureLinks links, ReviewCapture reviews,
     IOptionsMonitor<SessionCaptureOptions> options) : ICaptureActivityRepository
 {
+    private readonly CaptureActivityTimeline timeline = new(db, links);
+
     private static ContextDepotApplicationException Missing() => new(ApplicationErrorCodes.AgentCallNotFound);
 
     private async Task<T> Snapshot<T>(Func<DateTimeOffset, SessionCaptureOptions, Task<T>> query, CancellationToken ct)
@@ -68,7 +71,7 @@ internal sealed class CaptureActivityRepository(ContextDepotDbContext db, Captur
             var row = await CaptureRows.Query(db, now, settings.RetentionHours, anchor).SingleOrDefaultAsync(ct);
             if (row == null) return fallback;
             var locator = Locator(row, now);
-            var turn = View(row, locator);
+            var turn = (await timeline.ViewsAsync([row], now, null, ct)).Single();
             return new(now, result == null ? "linked" : "final", result ?? turn.Result,
                 links.Seal(CaptureLinks.Session, locator), turn.TurnRef, turn);
         }, ct);
@@ -140,7 +143,7 @@ internal sealed class CaptureActivityRepository(ContextDepotDbContext db, Captur
             }
             var items = await rows.OrderByDescending(x => x.Received).ThenByDescending(x => x.Id)
                 .Skip((page - 1) * query.PageSize).Take(query.PageSize).ToArrayAsync(ct);
-            return new(now, true, today, hours, new(items.Select(r => View(r, Locator(r, now, a))).ToArray(),
+            return new(now, true, today, hours, new(await timeline.ViewsAsync(items, now, a, ct),
                 group.Total, page, query.PageSize), summary, index);
         }, ct);
 
@@ -149,19 +152,25 @@ internal sealed class CaptureActivityRepository(ContextDepotDbContext db, Captur
         {
             if (!settings.Enabled) return new(now, "disabled");
             var a = links.Read(CaptureLinks.Turn, reference, now) ?? throw Missing();
-            var row = await CaptureRows.Query(db, now, settings.RetentionHours, a).SingleOrDefaultAsync(ct) ?? throw Missing();
-            // Recheck the whole session, not just this turn. Another turn may be the match.
-            if (row.Received < a.From || row.Received >= a.To) throw Missing();
-            if (a.Filter is not null)
-            {
-                // Old filtered references without bounds cannot safely reconstruct the original query.
-                if (a.From is null || a.To is null) throw Missing();
-                var rows = CaptureSessionGroup.InScope(CaptureRows.Query(db, now, settings.RetentionHours), row.GroupId, a);
-                if (!await CaptureSessionGroup.Query(rows, a.Filter).AnyAsync(ct)) throw Missing();
-            }
-            var turn = View(row, a);
+            var row = await Authorized(a, now, settings, ct);
+            var turn = (await timeline.ViewsAsync([row], now, a, ct)).Single();
             return new(now, "linked", turn.Result, TurnRef: turn.TurnRef, Turn: turn);
         }, ct);
+
+    private async Task<CaptureReadRow> Authorized(CaptureLocator a, DateTimeOffset now, SessionCaptureOptions settings, CancellationToken ct)
+    {
+        var row = await CaptureRows.Query(db, now, settings.RetentionHours, a).SingleOrDefaultAsync(ct) ?? throw Missing();
+        // Recheck the whole session, not just this turn. Another turn may be the match.
+        if (row.Received < a.From || row.Received >= a.To) throw Missing();
+        if (a.Filter is not null)
+        {
+            // Old filtered references without bounds cannot safely reconstruct the original query.
+            if (a.From is null || a.To is null) throw Missing();
+            var rows = CaptureSessionGroup.InScope(CaptureRows.Query(db, now, settings.RetentionHours), row.GroupId, a);
+            if (!await CaptureSessionGroup.Query(rows, a.Filter).AnyAsync(ct)) throw Missing();
+        }
+        return row;
+    }
 
     private static DateTimeOffset Deadline(DateTimeOffset expires, DateTimeOffset now) =>
         expires < now.AddMinutes(15) ? expires : now.AddMinutes(15);
@@ -170,19 +179,54 @@ internal sealed class CaptureActivityRepository(ContextDepotDbContext db, Captur
         new(row.KeyId, row.Id, row.RouteId.HasValue, Deadline(row.Expires, now),
             scope?.From, scope?.To, scope?.Filter, scope?.Zone);
 
-    private CaptureTurnView View(CaptureReadRow row, CaptureLocator locator) =>
-        new(links.Seal(CaptureLinks.Turn, locator), row.Received, row.Label, row.Conclusion(),
-            [.. row.HasUser ? new[] { "user" } : Array.Empty<string>(), .. row.HasAssistant ? new[] { "assistant" } : Array.Empty<string>()],
-            row.Routing, row.Stage is "verification" or "extraction" or "persistence" ? row.Stage : null,
-            row.Status == "retry" ? row.Retry : null, locator.Filter switch
+    private const string Related = "candidate-target";
+
+    /// <inheritdoc />
+    public Task<CaptureEvidenceView> CandidateAsync(CaptureCandidateQuery query, CancellationToken ct) =>
+        Evidence(query.TurnRef, query.Index, ct);
+
+    /// <inheritdoc />
+    public Task<CaptureEvidenceView> RelatedAsync(CaptureRelatedQuery query, CancellationToken ct) =>
+        Evidence(query.TargetRef, null, ct);
+
+    private Task<CaptureEvidenceView> Evidence(string reference, int? index, CancellationToken ct) =>
+        Snapshot<CaptureEvidenceView>(async (now, settings) =>
+        {
+            if (!settings.Enabled) throw Missing();
+            var a = links.Read(index.HasValue ? CaptureLinks.Turn : Related, reference, now) ?? throw Missing();
+            var row = await Authorized(a, now, settings, ct);
+            var slot = index ?? a.Candidate ?? throw Missing();
+            var decision = row.Conclusion().Candidates?.SingleOrDefault(x => x.Index == slot) ?? throw Missing();
+            var until = row.Expires < a.Until ? row.Expires : a.Until;
+            var empty = new CaptureEvidenceView(now, until, null, null, []);
+            if (!settings.AllowActivityEvidence || !reviews.Enabled || row.UserId == null || row.WorkspaceId == null)
+                return empty;
+            if (!await reviews.HasEvidenceAccessAsync(ct)) return empty;
+
+            var user = await db.SessionCaptureEvents.AsNoTracking().Where(reviews.WithinRetention(now))
+                .SingleOrDefaultAsync(x => x.Id == row.UserId && x.WorkspaceId == row.WorkspaceId &&
+                    x.AccessKeyId == row.KeyId && x.Phase == "user" && x.Status == "completed", ct) ?? throw Missing();
+            if (a.Revision != CaptureActivityTimeline.Revision(row, user.ExtractionPlanHash)) throw Missing();
+            if (reviews.Diagnose(user, decision) is not { } evidence) return empty;
+
+            var ids = evidence.Targets.Keys.Where(id => index.HasValue || id == a.Target).ToArray();
+            var items = await db.ContextItems.AsNoTracking()
+                .Where(x => x.WorkspaceId == row.WorkspaceId && ids.Contains(x.Id)).ToArrayAsync(ct);
+            var observed = await SessionCaptureLocks.NowAsync(db, ct);
+            if (observed >= until || !options.CurrentValue.Enabled) throw Missing();
+            if (!options.CurrentValue.AllowActivityEvidence || !reviews.Enabled) return empty;
+            var targets = new List<CaptureTarget>();
+            foreach (var item in items.OrderBy(x => x.Id))
             {
-                CaptureResultFilter.HasCreated => row.Created > 0,
-                CaptureResultFilter.HasExclusions => row.Excluded > 0,
-                CaptureResultFilter.Waiting => row.Waiting,
-                CaptureResultFilter.Failed => row.Status is "failed" or "incomplete",
-                CaptureResultFilter.Unmatched => row.Status is "noMatch" or "ambiguous",
-                CaptureResultFilter.Unknown => row.Status == "unknown",
-                CaptureResultFilter.NoCreated => row.Created == 0 && !row.Waiting && row.Status is not ("failed" or "incomplete" or "unknown"),
-                _ => false
-            });
+                if (!ReviewPolicy.Current(item, observed) || !reviews.SafeContent(item.Content)) continue;
+                if (item.ExpiresAt < until) until = item.ExpiresAt.Value;
+                if (item.ValidUntil < until) until = item.ValidUntil.Value;
+                if (!index.HasValue) return new(observed, until, item.Content, null, []);
+                var changed = ReviewPolicy.Snapshot(item) != evidence.Targets[item.Id];
+                var token = links.Seal(Related, a with { Target = item.Id, Candidate = slot, Until = until });
+                var preview = item.Content.Length <= 180 ? item.Content : item.Content[..180] + "…";
+                targets.Add(new(token, changed ? null : preview, changed));
+            }
+            return index.HasValue ? new(observed, until, evidence.Summary, evidence.Quote, targets.ToArray(), evidence.Conflicts) : empty;
+        }, ct);
 }
