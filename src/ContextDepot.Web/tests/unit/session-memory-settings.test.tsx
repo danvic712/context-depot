@@ -872,11 +872,24 @@ describe("Recent capture outcomes", () => {
     await until(
       () => !!container.textContent?.includes("两个快照范围内均无可见回合"),
     );
-    outcomeResponse = () => new Response(null, { status: 503 });
-    await click(outcomeRefresh()!);
+    // The empty hint disappears as soon as refresh starts, before the server receives it.
+    const { promise, resolve } = Promise.withResolvers<Response>();
+    outcomeResponse = () => promise;
+    try {
+      await click(outcomeRefresh()!);
+      await until(() => outcomeRequests.length === 2);
+      expect(
+        container.querySelector(".capture-outcomes")?.getAttribute("aria-busy"),
+      ).toBe("true");
+      expect(container.textContent).not.toContain("两个快照范围内均无可见回合");
+    } finally {
+      resolve(new Response(null, { status: 503 }));
+    }
     await until(
-      () => !container.textContent?.includes("两个快照范围内均无可见回合"),
+      () => !!container.querySelector(".capture-outcomes [role=alert]"),
     );
+    expect(container.textContent).not.toContain("两个快照范围内均无可见回合");
+    expect(outcomeRequests).toHaveLength(2);
   });
 
   test("keeps expanded statistics mounted while switching capture quality on and off", async () => {
