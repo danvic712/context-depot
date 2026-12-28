@@ -18,10 +18,8 @@ import {
 import { ActivityResultsSkeleton } from "./activity-skeletons";
 import { getAgentCalls, type AgentCallSummary } from "./activity-api";
 import { type ActivityDates, type CallFilters } from "./activity-query";
-import {
-  ActivityListPagination,
-  ActivityRecordPagination,
-} from "./ActivityListPagination";
+import { ActivityListPagination } from "./ActivityListPagination";
+import { ActivityRecordPagination } from "./ActivityPaginationLayout";
 import { useActivityPager } from "./use-activity-pager";
 import { ActivitySessionContext } from "./activity-session";
 import { activityLocalDay } from "./activity-time";

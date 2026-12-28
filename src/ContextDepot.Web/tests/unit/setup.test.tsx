@@ -7,13 +7,15 @@ import { appRoutes } from "../../src/routes";
 import { initializeI18n, type Messages } from "../../src/lib/i18n";
 import { AppLoading } from "../../src/components/feedback/RouteFeedback";
 import {
-  completeSetup,
   currentSetupStep,
   getSetup,
   parseSetup,
-  parseSetupCompletion,
   type SetupStatus,
 } from "../../src/features/setup/setup-api";
+import {
+  completeSetup,
+  parseSetupCompletion,
+} from "../../src/features/setup/setup-completion-api";
 import { setupLoader } from "../../src/features/setup/setup-loader";
 import { mcpClientConfiguration } from "../../src/features/setup/mcp-configuration";
 import { setupErrorMessage } from "../../src/features/setup/setup-error";

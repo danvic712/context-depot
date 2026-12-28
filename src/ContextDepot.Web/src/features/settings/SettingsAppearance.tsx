@@ -1,45 +1,42 @@
 import { CheckIcon, MonitorIcon } from "lucide-react";
-import { useTranslation } from "react-i18next";
+import { useLoadingLabels } from "@/hooks/use-loading-labels";
 import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Spinner } from "@/components/ui/spinner";
 import { SettingsSection } from "@/pages/settings/SettingsSection";
-import type { Lang } from "@/lib/i18n";
-import type { Theme } from "./browser-preferences";
-import { ThemeOptions } from "./ThemeOptions";
-import { LanguageOptions } from "./LanguageOptions";
+import type { ReactNode } from "react";
+import { ThemePreview } from "./ThemePreview";
+import { themeOptions } from "./theme-options";
 
-/** Reserves the same appearance control slots before preferences are available. */
+/** Omit controls during startup. Only the loaded settings route imports the interactive choosers. */
 export function SettingsAppearance({
-  preferences,
+  controls,
 }: {
-  preferences?: {
-    theme: Theme;
-    language: Lang;
+  controls?: {
+    theme: ReactNode;
+    language: ReactNode;
     pending: boolean;
-    onTheme: (theme: Theme) => void;
-    onLanguage: (language: Lang) => void;
   };
 }) {
-  const { t } = useTranslation(undefined, { useSuspense: false });
+  const { t } = useLoadingLabels();
   return (
     <SettingsSection
       id="appearance"
       title={t("appearance")}
       detail={t("appearanceWhy")}
-      placeholder={!preferences}
+      placeholder={!controls}
       icon={MonitorIcon}
       action={
         <span
           className="settings-save-status"
-          role={preferences ? "status" : undefined}
+          role={controls ? "status" : undefined}
         >
-          {preferences?.pending ? (
+          {controls?.pending ? (
             <Spinner aria-hidden="true" />
           ) : (
             <CheckIcon aria-hidden="true" />
           )}
-          {preferences ? (
-            t(preferences.pending ? "settingsSaving" : "settingsAutoSave")
+          {controls ? (
+            t(controls.pending ? "settingsSaving" : "settingsAutoSave")
           ) : (
             <span className="settings-placeholder-text">
               {t("settingsAutoSave")}
@@ -51,31 +48,47 @@ export function SettingsAppearance({
       <FieldGroup className="settings-appearance-grid">
         <Field>
           <FieldLabel>
-            {preferences ? (
+            {controls ? (
               t("theme")
             ) : (
               <span className="settings-placeholder-text">{t("theme")}</span>
             )}
           </FieldLabel>
-          <ThemeOptions
-            value={preferences?.theme}
-            pending={preferences?.pending ?? false}
-            onChange={preferences?.onTheme}
-          />
+          {controls ? (
+            controls.theme
+          ) : (
+            <span className="settings-theme-options" data-slot="toggle-group">
+              {themeOptions.map((option) => (
+                <span
+                  key={option.value}
+                  data-slot="toggle-group-item"
+                  className="items-center justify-center opacity-50"
+                >
+                  <ThemePreview option={option} label={t(option.value)} />
+                </span>
+              ))}
+            </span>
+          )}
         </Field>
         <Field className="settings-language-field">
           <FieldLabel>
-            {preferences ? (
+            {controls ? (
               t("language")
             ) : (
               <span className="settings-placeholder-text">{t("language")}</span>
             )}
           </FieldLabel>
-          <LanguageOptions
-            value={preferences?.language}
-            onChange={preferences?.onLanguage}
-            pending={preferences?.pending ?? false}
-          />
+          {controls ? (
+            controls.language
+          ) : (
+            <span
+              className="settings-language-options flex"
+              data-slot="toggle-group"
+            >
+              <span data-slot="toggle-group-item" />
+              <span data-slot="toggle-group-item" />
+            </span>
+          )}
         </Field>
       </FieldGroup>
     </SettingsSection>

@@ -1,33 +1,26 @@
+import { LayoutGroup } from "@/components/layout/LayoutGroup";
 import { PlusIcon } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { useDisplayPreference } from "@/lib/display-preferences";
 import { PageHeaderSkeleton } from "@/components/content/PageHeader";
-import { PaginationBar } from "@/components/content/PaginationBar";
-import { SpaceKnowledgeSkeleton } from "./SpaceKnowledgeList";
-import {
-  SpaceDirectoryFooter,
-  WorkspaceListPanel,
-} from "./SpaceDirectoryLayout";
-import { SpaceListSkeleton } from "./SpaceDirectory";
-import { SpaceDirectoryFiltersSkeleton } from "./SpaceDirectoryFilters";
+import { PaginationSkeleton } from "@/components/content/PaginationSkeleton";
+import { SpaceKnowledgeSkeleton } from "./SpaceKnowledgeSkeleton";
+import { WorkspaceListPanel } from "./WorkspaceListPanel";
+import { SpaceListSkeleton } from "./SpaceListSkeleton";
+import { SpaceDirectoryFiltersSkeleton } from "./SpaceDirectoryFiltersSkeleton";
 import { SpaceDetailHeadingSkeleton } from "./SpaceDetailHeading";
 import {
   SpaceArchiveNote,
   ArchivedDocumentsSkeleton,
 } from "./ArchivedDocumentsSkeleton";
-import { SpaceBreadcrumbsSkeleton } from "./SpaceBreadcrumbs";
+import { SpaceBreadcrumbsSkeleton } from "./SpaceBreadcrumbsSkeleton";
 import { SpaceChildrenSkeleton } from "./SpaceChildrenSkeleton";
 import {
   SpaceContentsSkeletonToolbar,
   type SpaceDetailView,
 } from "./SpaceContentsSkeleton";
 import { SpaceActionSkeleton } from "./SpaceActionSkeleton";
-import {
-  directoryPage,
-  hasDirectoryFilters,
-  readDirectoryFilters,
-} from "./directory-query";
-import { readSpacePanelPage } from "./space-route-loader";
+import { hasDirectoryFilters, readDirectoryFilters } from "./directory-query";
 import "@/styles/spaces.css";
 
 export interface SpacesSkeletonProps {
@@ -45,7 +38,7 @@ export function SpacesSkeleton({
   return view === "directory" ? (
     <SpaceDirectorySkeleton params={params} />
   ) : (
-    <SpaceDetailSkeleton view={view} params={params} />
+    <SpaceDetailSkeleton view={view} />
   );
 }
 
@@ -54,7 +47,7 @@ function SpaceDirectorySkeleton({ params }: { params: URLSearchParams }) {
   const [pageSize] = useDisplayPreference("directoryPageSize");
   const filters = readDirectoryFilters(params);
   return (
-    <div
+    <LayoutGroup
       className="spaces-workbench spaces-directory-page spaces-page-skeleton"
       aria-hidden="true"
       inert
@@ -79,52 +72,40 @@ function SpaceDirectorySkeleton({ params }: { params: URLSearchParams }) {
             />
           </ul>
         </WorkspaceListPanel>
-        <SpaceDirectoryFooter
-          loading
-          page={directoryPage(params)}
-          pageSize={pageSize}
-        />
+        <PaginationSkeleton className="space-directory-footer" />
       </section>
-    </div>
+    </LayoutGroup>
   );
 }
 
-function SpaceDetailSkeleton({
-  view,
-  params,
-}: {
-  view: SpaceDetailView;
-  params: URLSearchParams;
-}) {
+function SpaceDetailSkeleton({ view }: { view: SpaceDetailView }) {
   const archived = view === "archived";
   const [layout] = useDisplayPreference("knowledgeLayout");
   const [pageSize] = useDisplayPreference(
     archived ? "archivePageSize" : "knowledgePageSize",
   );
   return (
-    <div
+    <LayoutGroup
       className="spaces-workbench spaces-page-skeleton"
       aria-hidden="true"
       inert
     >
-      <div className="space-browser">
-        <div className="space-browser-main">
-          <div className="space-detail-header">
+      <LayoutGroup className="space-browser">
+        <LayoutGroup className="space-browser-main">
+          <LayoutGroup className="space-detail-header">
             <SpaceBreadcrumbsSkeleton />
             <SpaceDetailHeadingSkeleton />
-          </div>
+          </LayoutGroup>
           <SpaceContentsSkeletonToolbar view={view} />
-          <div className="space-content-region">
+          <LayoutGroup className="space-content-region">
             {view === "children" ? (
-              <SpaceChildrenSkeleton
-                page={readSpacePanelPage(params, "childrenPage")}
-              />
+              <SpaceChildrenSkeleton />
             ) : (
               <section
                 className={`space-knowledge-content${archived ? " archived-documents" : ""}`}
               >
-                <div className="space-knowledge-workbench">
-                  <div className="space-knowledge-list-pane">
+                <LayoutGroup className="space-knowledge-workbench">
+                  <LayoutGroup className="space-knowledge-list-pane">
                     {archived ? (
                       <>
                         <SpaceArchiveNote />
@@ -136,21 +117,14 @@ function SpaceDetailSkeleton({
                         count={pageSize}
                       />
                     )}
-                    <PaginationBar
-                      loading
-                      page={readSpacePanelPage(
-                        params,
-                        archived ? "archivePage" : "knowledgePage",
-                      )}
-                      pageSize={pageSize}
-                    />
-                  </div>
-                </div>
+                    <PaginationSkeleton />
+                  </LayoutGroup>
+                </LayoutGroup>
               </section>
             )}
-          </div>
-        </div>
-      </div>
-    </div>
+          </LayoutGroup>
+        </LayoutGroup>
+      </LayoutGroup>
+    </LayoutGroup>
   );
 }

@@ -1,8 +1,12 @@
-import { describe, expect, test } from "bun:test";
+import { beforeAll, describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { MarkdownContent } from "../../src/components/content/MarkdownContent";
 
+import { initializeI18n } from "../../src/lib/i18n";
+import { readMessages } from "../fixtures/read-messages";
+
 describe("Markdown reader", () => {
+  beforeAll(() => initializeI18n("en", readMessages));
   test("renders headings, lists, tables and fenced code", () => {
     const html = renderToStaticMarkup(
       <MarkdownContent
@@ -16,6 +20,7 @@ describe("Markdown reader", () => {
     expect(html).toContain("<li>Second</li>");
     expect(html).toContain("<table>");
     expect(html).toContain("<td>Local</td>");
+    expect(html).toContain('aria-label="Copy code"');
     expect(html).toContain('<pre><code class="language-ts">');
   });
 

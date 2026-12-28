@@ -1,4 +1,5 @@
-import { useId, useState, type CSSProperties, type ReactNode } from "react";
+import { LayoutGroup } from "@/components/layout/LayoutGroup";
+import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { RequestFeedback } from "@/components/feedback/RequestFeedback";
@@ -7,53 +8,15 @@ import { paginationDefaults } from "@/lib/pagination";
 import type { Space } from "./spaces-api";
 import { useWorkspaceChildren } from "./use-space-directory";
 import type { useWorkspaceTree } from "./use-workspace-tree";
-import { WorkspaceRow, WorkspaceRowSkeleton } from "./WorkspaceRow";
+import { WorkspaceRow } from "./WorkspaceRow";
+import { WorkspaceTreeEntrySkeleton } from "./SpaceListSkeleton";
+import {
+  WorkspaceTreeItem,
+  maximumVisualDepth,
+  WorkspaceTreeLine,
+} from "./WorkspaceTreeLine";
 
 type Tree = ReturnType<typeof useWorkspaceTree>;
-const maximumVisualDepth = 3;
-
-function indentStyle(depth: number): CSSProperties {
-  return {
-    "--workspace-depth": Math.min(depth, maximumVisualDepth),
-  } as CSSProperties;
-}
-
-function WorkspaceTreeLine({
-  depth,
-  children,
-}: {
-  depth: number;
-  children: ReactNode;
-}) {
-  return (
-    <div
-      className="workspace-tree-line"
-      data-nested={depth > 0 || undefined}
-      data-connected={(depth > 0 && depth <= maximumVisualDepth) || undefined}
-    >
-      {children}
-    </div>
-  );
-}
-
-export function WorkspaceTreeEntrySkeleton({ depth = 0 }: { depth?: number }) {
-  return (
-    <li
-      className="workspace-list-entry workspace-tree-entry"
-      style={indentStyle(depth)}
-      aria-hidden="true"
-      inert
-    >
-      <WorkspaceTreeLine depth={depth}>
-        <span className="workspace-tree-leaf">
-          <span className="workspace-tree-glyph" />
-        </span>
-        <WorkspaceRowSkeleton />
-      </WorkspaceTreeLine>
-    </li>
-  );
-}
-
 export function WorkspaceTreeEntry({
   space,
   tree,
@@ -71,10 +34,7 @@ export function WorkspaceTreeEntry({
   const branchRef = useDisclosureMotion(expanded, () => setVisiblePages(0));
   if (expanded && visiblePages !== pages) setVisiblePages(pages);
   return (
-    <li
-      className="workspace-list-entry workspace-tree-entry"
-      style={indentStyle(depth)}
-    >
+    <WorkspaceTreeItem depth={depth}>
       <WorkspaceTreeLine depth={depth}>
         {space.subspaceCount > 0 ? (
           <Button
@@ -106,7 +66,7 @@ export function WorkspaceTreeEntry({
         />
       </WorkspaceTreeLine>
       {space.subspaceCount > 0 && (
-        <div
+        <LayoutGroup
           id={branchId}
           ref={branchRef}
           className="workspace-tree-disclosure"
@@ -127,9 +87,9 @@ export function WorkspaceTreeEntry({
               />
             )}
           </ul>
-        </div>
+        </LayoutGroup>
       )}
-    </li>
+    </WorkspaceTreeItem>
   );
 }
 

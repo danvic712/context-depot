@@ -474,6 +474,12 @@
   min-width: 0;
 }
 .settings-connection-help {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  column-gap: var(--space-2);
   min-width: 0;
   font-size: 0.8125rem;
 }
@@ -497,20 +503,8 @@
   color: var(--primary);
   text-decoration: none;
 }
-.settings-connection-help ol {
-  padding-left: 22px;
-  margin: 10px 0;
-  color: var(--muted);
-  font-size: 13px;
-  line-height: 1.8;
-}
-.settings-connection-help a {
-  display: inline-flex;
-  gap: var(--space-2);
-  align-items: center;
-  text-decoration: none;
-  font-size: 13px;
-  color: var(--primary);
+.settings-connection-help p {
+  overflow-wrap: anywhere;
 }
 .settings-connection-example {
   font-size: 12px;
@@ -1697,19 +1691,24 @@
 [data-settings-placeholder] .theme-preview > span {
   visibility: hidden;
 }
-[data-settings-placeholder] .theme-option-label > span,
-[data-settings-placeholder] .settings-language-options button {
-  color: transparent;
-}
 [data-settings-placeholder] .theme-option-label > span {
+  color: transparent;
   border-radius: var(--radius-compact);
   background: color-mix(in oklab, var(--border) 64%, var(--surface));
 }
 [data-settings-placeholder] .theme-option-label > svg {
   visibility: hidden;
 }
-[data-settings-placeholder] .settings-language-options button {
+[data-settings-placeholder] .settings-language-options {
   background: var(--subtle);
+  border-radius: var(--radius-control);
+  opacity: 0.5;
+}
+[data-settings-placeholder]
+  .settings-language-options
+  [data-slot="toggle-group-item"]
+  + [data-slot="toggle-group-item"] {
+  border-inline-start: 1px solid var(--border);
 }
 .settings-overview-status {
   display: inline-flex;

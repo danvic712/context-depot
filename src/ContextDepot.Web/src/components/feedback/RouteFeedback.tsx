@@ -3,7 +3,8 @@ import { isRouteErrorResponse, useRouteError } from "react-router";
 import { PageState } from "./PageState";
 import { SpacesSkeleton } from "@/features/spaces/SpacesSkeleton";
 import { SettingsSkeleton } from "@/features/settings/SettingsSkeleton";
-import { useTranslation } from "react-i18next";
+import { I18nextProvider, useTranslation } from "react-i18next";
+import i18n from "@/lib/i18n";
 import { SidebarSkeleton } from "@/components/layout/Sidebar";
 import { HeaderSkeleton } from "@/components/layout/Header";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -124,22 +125,27 @@ export function AppLoading({
   pathname?: string;
   search?: string;
 }) {
-  if (pathname === "/setup") return <SetupSkeleton />;
   const layout = routeLoadingLayout(pathname);
   return (
-    <div className="shell startup-loading" aria-busy="true">
-      <SidebarSkeleton />
-      <div className={`frame${layout === "home" ? " frame-home" : ""}`}>
-        <HeaderSkeleton />
-        <main
-          className={`page ${layout}`}
-          role="status"
-          aria-label="Loading / 加载中"
-        >
-          <RouteSkeleton pathname={pathname} search={search} />
-        </main>
-      </div>
-    </div>
+    <I18nextProvider i18n={i18n}>
+      {pathname === "/setup" ? (
+        <SetupSkeleton />
+      ) : (
+        <div className="shell startup-loading" aria-busy="true">
+          <SidebarSkeleton />
+          <div className={`frame${layout === "home" ? " frame-home" : ""}`}>
+            <HeaderSkeleton />
+            <main
+              className={`page ${layout}`}
+              role="status"
+              aria-label="Loading / 加载中"
+            >
+              <RouteSkeleton pathname={pathname} search={search} />
+            </main>
+          </div>
+        </div>
+      )}
+    </I18nextProvider>
   );
 }
 

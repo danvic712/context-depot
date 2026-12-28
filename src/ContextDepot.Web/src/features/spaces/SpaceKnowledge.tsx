@@ -1,3 +1,4 @@
+import { LayoutGroup } from "@/components/layout/LayoutGroup";
 import { useDisplayPreference } from "@/lib/display-preferences";
 import { stripDisplayParams } from "@/lib/display-query";
 import { useCallback, useEffect, useRef } from "react";
@@ -10,11 +11,11 @@ import {
 } from "./spaces-api";
 import { useSpacePageResource } from "./use-space-page-resource";
 import { readSpacePanelPage, type SpacePageSeed } from "./space-route-loader";
+import { SpaceKnowledgeList } from "./SpaceKnowledgeList";
 import {
-  SpaceKnowledgeList,
   SpaceKnowledgeSkeleton,
   SpaceKnowledgeColumns,
-} from "./SpaceKnowledgeList";
+} from "./SpaceKnowledgeSkeleton";
 import { knowledgePath } from "@/features/knowledge/knowledge-routes";
 import { knowledgeKey } from "@/features/knowledge/knowledge-models";
 import { usePaginationSnapshot } from "./use-pagination-snapshot";
@@ -120,8 +121,8 @@ export function SpaceKnowledge({
           }
         />
       )}
-      <div className="space-knowledge-workbench">
-        <div ref={list} className="space-knowledge-list-pane">
+      <LayoutGroup className="space-knowledge-workbench">
+        <LayoutGroup ref={list} className="space-knowledge-list-pane">
           <h2 className="sr-only">{t("spacesKnowledgeTitle")}</h2>
           {!data && resource.pending && !resource.error && (
             <>
@@ -135,7 +136,7 @@ export function SpaceKnowledge({
             </>
           )}
           {!!data?.items.length && (
-            <div className="space-knowledge-panel" data-layout={layout}>
+            <LayoutGroup className="space-knowledge-panel" data-layout={layout}>
               <SpaceKnowledgeColumns />
               <SpaceKnowledgeList
                 layout={layout}
@@ -149,7 +150,7 @@ export function SpaceKnowledge({
                   navigation: "spaces",
                 })}
               />
-            </div>
+            </LayoutGroup>
           )}
           {data && !data.items.length && !resource.error && (
             <Empty className="spaces-empty">
@@ -191,8 +192,8 @@ export function SpaceKnowledge({
               onPageSizeChange={changePageSize}
             />
           )}
-        </div>
-      </div>
+        </LayoutGroup>
+      </LayoutGroup>
     </section>
   );
 }

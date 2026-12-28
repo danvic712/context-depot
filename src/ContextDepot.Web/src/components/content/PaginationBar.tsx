@@ -16,7 +16,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { paginationDefaults, paginationPages } from "@/lib/pagination";
 import { cn } from "@/lib/utils";
 import configuredI18n from "@/lib/i18n";
-import "@/styles/pagination.css";
+import { PaginationSkeleton } from "./PaginationSkeleton";
 
 export interface PaginationBarProps {
   page?: number;
@@ -68,22 +68,8 @@ export function PaginationBar({
         value <= paginationDefaults.maximumPageSize,
     )
     .sort((a, b) => a - b);
-  if (!ready)
-    return (
-      <div
-        className={cn(
-          "pagination-bar",
-          compact && "pagination-bar-compact",
-          className,
-        )}
-        aria-hidden="true"
-      >
-        {!compact && <Skeleton className="pagination-summary-skeleton" />}
-        <div className="pagination-controls">
-          <Skeleton className="pagination-navigation-skeleton" />
-        </div>
-      </div>
-    );
+  if (!ready || (loading && totalCount === undefined && !onPageSizeChange))
+    return <PaginationSkeleton compact={compact} className={className} />;
   function changePage(next: number) {
     if (!disabled && next >= 1 && next <= pages && next !== page)
       onPageChange?.(next);
@@ -135,8 +121,6 @@ export function PaginationBar({
                 onChange={(value) => onPageSizeChange(Number(value))}
               />
             </Field>
-          ) : loading && totalCount === undefined ? (
-            <Skeleton className="pagination-size-skeleton" />
           ) : null)}
         {pages > 1 && onPageChange ? (
           <Pagination aria-label={ariaLabel ?? t("paginationLabel")}>

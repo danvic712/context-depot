@@ -5,7 +5,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import {
   ActivityPaginationSkeleton,
   ActivityRecordPagination,
-} from "./ActivityListPagination";
+} from "./ActivityPaginationLayout";
 import "@/styles/activity.css";
 import "@/styles/activity-skeleton.css";
 

@@ -1,9 +1,10 @@
+import { LayoutGroup } from "@/components/layout/LayoutGroup";
 import { useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import type { IssuedKey } from "@/features/settings/settings-api";
-import { CopySetting } from "@/features/settings/SettingsStatus";
+import { CopySetting } from "@/features/settings/CopySetting";
 import { mcpClientConfiguration } from "./mcp-configuration";
 
 export function SetupKeyReceipt({
@@ -34,7 +35,7 @@ export function SetupKeyReceipt({
         <h2 id="setup-key-issued-title">{t("setupKeyCreated")}</h2>
         <p>{t("setupKeyOnce")}</p>
       </header>
-      <div className="setup-issued-secret">
+      <LayoutGroup className="setup-issued-secret">
         <label htmlFor="setup-issued-key">{t("setupReviewKeys")}</label>
         <Textarea
           id="setup-issued-key"
@@ -54,12 +55,12 @@ export function SetupKeyReceipt({
           showLabel
           onCopyError={() => selectField(secretField.current)}
         />
-      </div>
+      </LayoutGroup>
       <section
         className="setup-client-example"
         aria-labelledby="setup-client-saved-title"
       >
-        <div>
+        <LayoutGroup>
           <h3 id="setup-client-saved-title">{t("setupMcpExample")}</h3>
           <CopySetting
             value={configuration}
@@ -67,7 +68,7 @@ export function SetupKeyReceipt({
             showLabel
             onCopyError={() => selectField(configurationField.current)}
           />
-        </div>
+        </LayoutGroup>
         <Textarea
           ref={configurationField}
           readOnly

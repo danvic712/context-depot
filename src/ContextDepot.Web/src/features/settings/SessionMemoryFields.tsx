@@ -1,7 +1,6 @@
-import { CaptureOverview } from "./CaptureOverview";
+import type { ReactNode } from "react";
 import { ChevronRightIcon } from "lucide-react";
-import { useTranslation } from "react-i18next";
-import { Switch } from "@/components/ui/switch";
+import { useLoadingLabels } from "@/hooks/use-loading-labels";
 import { SettingsSwitchSkeleton } from "./SettingsBodySkeleton";
 import type {
   AgentSessionSettings,
@@ -79,17 +78,22 @@ type Props =
   | {
       placeholder?: false;
       data: AgentSessionSettings | undefined;
-      pending: boolean;
-      saving: SessionSettingSwitch | undefined;
-      onSnapshotCheck: (consistent: boolean) => void;
-      onChange: (field: SessionSettingSwitch, enabled: boolean) => void;
+      busy: boolean;
+      /** Render a loaded switch. Unavailable evidence may still be switched off, independently of a pending save. */
+      control: (options: {
+        field: SessionSettingSwitch;
+        id: string;
+        checked: boolean;
+        unavailable: boolean;
+      }) => ReactNode;
+      children: ReactNode;
     };
 
 /** Keep all switches and the translated guidance in the same layout while the route loads. */
 export function SessionMemoryFields(props: Props) {
-  const { t } = useTranslation(undefined, { useSuspense: false });
+  const { t, ready } = useLoadingLabels();
   const data = props.placeholder ? undefined : props.data;
-  const busy = props.placeholder || props.pending || props.saving !== undefined;
+  const busy = props.placeholder || props.busy;
   const text = (value: string) =>
     props.placeholder ? (
       <span className="settings-placeholder-text">{value}</span>
@@ -107,12 +111,6 @@ export function SessionMemoryFields(props: Props) {
       field === "allowCaptureEvidence" &&
       data?.captureEvidenceAvailable === false;
     const checked = data?.[field];
-    // Native disabled would drop keyboard focus on the switch that initiated the save.
-    const savingHere =
-      !props.placeholder &&
-      props.saving === field &&
-      field !== "enabled" &&
-      field !== "allowCaptureEvidence";
     const state = unavailable
       ? "settingsReviewEvidenceUnavailable"
       : checked === undefined
@@ -138,7 +136,8 @@ export function SessionMemoryFields(props: Props) {
               data-unavailable={unavailable || undefined}
               role="status"
             >
-              {text(t(state))}
+              {/* Reserve the 15.5em status slot beside the label before translations load. */}
+              {text(ready ? t(state) : "\u2002".repeat(31))}
             </span>
           </span>
           <p id={id + "-scope"} className="settings-session-memory-scope">
@@ -146,17 +145,7 @@ export function SessionMemoryFields(props: Props) {
           </p>
         </header>
         {!props.placeholder && checked !== undefined ? (
-          <Switch
-            id={id + "-enabled"}
-            checked={checked}
-            pending={busy && !savingHere}
-            aria-disabled={savingHere || undefined}
-            onClick={savingHere ? (event) => event.preventDefault() : undefined}
-            className={savingHere ? "cursor-wait" : undefined}
-            disabled={unavailable && !checked}
-            aria-describedby={id + "-state " + id + "-scope"}
-            onCheckedChange={(value) => props.onChange(field, value)}
-          />
+          props.control({ field, id, checked, unavailable })
         ) : busy ? (
           <SettingsSwitchSkeleton />
         ) : null}
@@ -175,15 +164,7 @@ export function SessionMemoryFields(props: Props) {
           {qualitySwitches.map(renderSwitch)}
         </section>
       </section>
-      {data &&
-        !props.placeholder &&
-        props.saving !== "enabled" &&
-        props.saving !== "allowCaptureEvidence" &&
-        (data.enabled ? (
-          <CaptureOverview onSnapshotCheck={props.onSnapshotCheck} />
-        ) : (
-          <p>{t("memoryOff")}</p>
-        ))}
+      {!props.placeholder && props.children}
       <section className="settings-session-memory-guidance">
         <section aria-labelledby="session-memory-disabled-title">
           <h3 id="session-memory-disabled-title">

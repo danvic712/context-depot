@@ -12,10 +12,8 @@ import {
 } from "@/components/ui/empty";
 import { WorkspaceRow } from "./WorkspaceRow";
 import { SpaceChildrenSkeleton } from "./SpaceChildrenSkeleton";
-import {
-  SpaceDirectoryFooter,
-  WorkspaceListPanel,
-} from "./SpaceDirectoryLayout";
+import { SpaceDirectoryFooter } from "./SpaceDirectoryLayout";
+import { WorkspaceListPanel } from "./WorkspaceListPanel";
 import { useWorkspaceChildren } from "./use-space-directory";
 import { readSpacePanelPage, type SpacePageSeed } from "./space-route-loader";
 import type { SpaceDirectory } from "./spaces-api";
@@ -68,6 +66,16 @@ export function SpaceChildren({
           <SpaceChildrenSkeleton
             page={page}
             totalCount={error ? undefined : totalCount}
+            footer={
+              !error && totalCount !== undefined ? (
+                <SpaceDirectoryFooter
+                  page={page}
+                  totalCount={totalCount}
+                  loading
+                  onPageChange={() => {}}
+                />
+              ) : undefined
+            }
           />
         </>
       )}

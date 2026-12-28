@@ -42,10 +42,8 @@ import { useCalendarDayChange } from "@/hooks/use-calendar-day-change";
 import { useActivityKeyFilter } from "./use-activity-key-filter";
 import { ActivityDateFilter } from "./ActivityDateFilter";
 import { ActivityDayGroup } from "./ActivityDayGroup";
-import {
-  ActivityListPagination,
-  ActivityRecordPagination,
-} from "./ActivityListPagination";
+import { ActivityListPagination } from "./ActivityListPagination";
+import { ActivityRecordPagination } from "./ActivityPaginationLayout";
 import { activityClock, activityLocalDay } from "./activity-time";
 import {
   activityLinkState,
