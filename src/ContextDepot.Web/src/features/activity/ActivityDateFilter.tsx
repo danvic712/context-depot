@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { CalendarDaysIcon, ChevronDownIcon } from "lucide-react";
+import { CalendarDaysIcon } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { Calendar } from "@/components/ui/calendar";
@@ -13,9 +13,13 @@ import {
   calendarDayValue,
   calendarLocale,
 } from "@/lib/calendar-day";
-import type { ActivityDates } from "./activity-query";
+import {
+  editActivityDate,
+  shiftCalendarDay,
+  type ActivityDates,
+} from "./activity-query";
 
-/** Choose inclusive local calendar days in a single range picker. */
+/** Both filters edit the API interval. Only the displayed end date is inclusive. */
 export function ActivityDateFilter({
   dates,
   today,
@@ -28,84 +32,70 @@ export function ActivityDateFilter({
   onChange(dates: ActivityDates): void;
 }) {
   const { t, i18n } = useTranslation("activity", { keyPrefix: "dates" });
+  const [open, setOpen] = useState<keyof ActivityDates>();
   const language = i18n.resolvedLanguage ?? i18n.language;
-  const [open, setOpen] = useState(false);
-  const [pendingStart, setPendingStart] = useState<Date>();
-  // UTC is only the picker's representation of date-only values; these are not instants.
-  const from = calendarDay(dates.fromDay);
-  const to = calendarDay(dates.toDay);
-  const todayDate = new Date(today);
-  const thisYear = todayDate.getUTCFullYear();
-  const formatter = new Intl.DateTimeFormat(language, {
+  const locale = calendarLocale(language);
+  const format = new Intl.DateTimeFormat(language, {
+    dateStyle: "medium",
     timeZone: "UTC",
-    month: "short",
-    day: "numeric",
-    ...(from.getUTCFullYear() !== thisYear || to.getUTCFullYear() !== thisYear
-      ? { year: "numeric" }
-      : {}),
   });
-  const displayRange = formatter.formatRange(from, to);
+  const todayDate = calendarDay(today);
 
-  function changeOpen(next: boolean) {
-    setOpen(next);
-    if (!next) setPendingStart(undefined);
-  }
-
-  return (
-    <Popover open={open} onOpenChange={changeOpen}>
-      <PopoverTrigger asChild>
-        <Button
-          type="button"
-          variant="outline"
-          className="activity-date-trigger"
-          aria-label={`${t("label")}: ${displayRange}`}
-          aria-invalid={Boolean(errorId) || undefined}
-          aria-describedby={errorId}
-        >
-          <CalendarDaysIcon aria-hidden="true" />
-          {displayRange}
-          <ChevronDownIcon
-            aria-hidden="true"
-            className="text-muted-foreground"
-          />
-        </Button>
-      </PopoverTrigger>
-      <PopoverContent
-        align="start"
-        collisionPadding={8}
-        className="w-auto max-w-[calc(100vw-1rem)] p-0"
-        aria-label={t("label")}
-        onOpenAutoFocus={(event) => event.preventDefault()}
+  return (["fromDay", "toDay"] as const).map((field) => {
+    const start = field === "fromDay";
+    const label = t(start ? "start" : "end");
+    const value = start ? dates.fromDay : shiftCalendarDay(dates.toDay, -1);
+    const selected = calendarDay(value);
+    const display = format.format(selected);
+    return (
+      <Popover
+        key={field}
+        open={open === field}
+        onOpenChange={(next) => setOpen(next ? field : undefined)}
       >
-        <Calendar
-          mode="range"
-          required
-          resetOnSelect
-          autoFocus
-          timeZone="UTC"
-          locale={calendarLocale(language)}
-          today={todayDate}
-          selected={
-            pendingStart ? { from: pendingStart, to: undefined } : { from, to }
-          }
-          defaultMonth={from}
-          endMonth={todayDate}
-          disabled={{ after: todayDate }}
-          footer={t(pendingStart ? "chooseEnd" : "chooseRange")}
-          classNames={{ footer: "border-t pt-2 text-xs text-muted-foreground" }}
-          onSelect={(range) => {
-            if (!range.from || !range.to) {
-              setPendingStart(range.from);
-              return;
-            }
-            onChange({
-              fromDay: calendarDayValue(range.from),
-              toDay: calendarDayValue(range.to),
-            });
-            changeOpen(false);
-          }}
-        />
-      </PopoverContent>
-    </Popover>
-  );
+        <PopoverTrigger asChild>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="activity-date-trigger"
+            aria-label={`${label}: ${display}`}
+            aria-invalid={Boolean(errorId) || undefined}
+            aria-describedby={errorId}
+          >
+            <CalendarDaysIcon data-icon="inline-start" aria-hidden="true" />
+            <span className="text-muted-foreground">
+              {t(start ? "from" : "to")}
+            </span>
+            <time dateTime={value}>{display}</time>
+          </Button>
+        </PopoverTrigger>
+        <PopoverContent
+          align="start"
+          collisionPadding={8}
+          className="w-auto max-w-[calc(100vw-1rem)] max-h-(--radix-popover-content-available-height) overflow-y-auto p-0"
+          aria-label={label}
+          onOpenAutoFocus={(event) => event.preventDefault()}
+        >
+          <Calendar
+            className="activity-calendar"
+            mode="single"
+            required
+            autoFocus
+            timeZone="UTC"
+            locale={locale}
+            today={todayDate}
+            selected={selected}
+            defaultMonth={selected}
+            endMonth={todayDate}
+            disabled={{ after: todayDate }}
+            onSelect={(day) => {
+              onChange(editActivityDate(dates, field, calendarDayValue(day)));
+              setOpen(undefined);
+            }}
+          />
+        </PopoverContent>
+      </Popover>
+    );
+  });
 }

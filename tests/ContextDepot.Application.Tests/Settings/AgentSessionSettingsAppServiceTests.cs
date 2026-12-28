@@ -63,7 +63,8 @@ public sealed class AgentSessionSettingsAppServiceTests
         var result = await service.SaveAsync(new(AllowCaptureEvidence: allow), default);
         Assert.Equal(allow, result.AllowCaptureEvidence);
         Assert.Equal(!allow, result.Enabled);
-        Assert.Equal(10, JsonSerializer.SerializeToElement(result).EnumerateObject().Count());
+        Assert.False(result.AllowActivityEvidence);
+        Assert.Equal(11, JsonSerializer.SerializeToElement(result).EnumerateObject().Count());
         repository.VerifyAll();
     }
 

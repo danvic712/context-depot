@@ -81,7 +81,7 @@ public sealed partial class SessionWorkspacePreparation(ContextDepotDbContext db
             verification.BindPlan(progress, plan);
             progress.ProjectPlan = plan;
             progress.PlanHash = CapturePlanCodec.Hash(CapturePlanCodec.Serialize(plan));
-            await verification.SaveAsync(owner, progress, ct);
+            await verification.SaveAsync(owner, progress, ct, extracted: true);
             metrics?.Plan(plan);
         }
         if (plan.Candidates.Any(x => !validator.Safe(x))) return new("sensitive");
@@ -177,12 +177,15 @@ public sealed partial class SessionWorkspacePreparation(ContextDepotDbContext db
             };
             if (message.Phase == "user")
             {
+                row.ExtractedAt = progress.ExtractedAt;
+                row.VerifiedAt = progress.VerifiedAt;
                 row.ExtractorVersion = plan.Version;
                 row.ProcessingStage = "persistence";
                 SessionCapturePolicy.TransferAttempts(route, row);
                 var reviews = scope.ServiceProvider.GetRequiredService<ReviewCapture>();
                 reviews.Attach(row, plan, outcomes, progress.Verdicts, [], storePlan: true);
                 CaptureBatch.Stage(store, evidenceProtector, turn, row, items, outcomes);
+                reviews.BindDiagnosis(row, outcomes, [], progress.Verdicts);
             }
             SessionCapturePolicy.Complete(row, "saved", SessionCaptureDisposition.Completed, 0, now);
             store.SessionCaptureEvents.Add(row);

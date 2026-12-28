@@ -1,3 +1,4 @@
+import { LayoutGroup } from "@/components/layout/LayoutGroup";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import type { Messages } from "@/lib/i18n";
 import { isAxiosError } from "axios";
@@ -33,7 +34,7 @@ import {
 } from "@/components/ui/field";
 import { FormDialog } from "@/components/content/FormDialog";
 import { SubmitButton } from "@/components/content/SubmitButton";
-import { CopySetting } from "./SettingsStatus";
+import { CopySetting } from "./CopySetting";
 import { AccessKeyWorkspacePicker } from "./AccessKeyWorkspacePicker";
 import {
   getAccessKeys,
@@ -333,11 +334,11 @@ export function AccessKeyDialog({
           />
         )}
         {issued ? (
-          <div className="settings-issued">
+          <LayoutGroup className="settings-issued">
             <p>
               <strong>{issued.key.name}</strong>
             </p>
-            <div className="settings-secret">
+            <LayoutGroup className="settings-secret">
               <span className="settings-secret-label">
                 {t("settingsFullKey")}
               </span>
@@ -347,9 +348,9 @@ export function AccessKeyDialog({
                 label={t("settingsCopyKey")}
                 showLabel
               />
-            </div>
+            </LayoutGroup>
             <p className="settings-inline-note">{t("settingsKeyUse")}</p>
-          </div>
+          </LayoutGroup>
         ) : (
           <>
             {action === "create" && (

@@ -34,16 +34,23 @@ public sealed class CaptureVerification(ContextDepotDbContext db, ISessionConten
 
     internal static void BindProfile(CaptureProgress progress, string profile)
     {
-        if (string.IsNullOrEmpty(progress.PlanHash) || progress.VerificationProfile != profile) progress.Verdicts.Clear();
+        if (string.IsNullOrEmpty(progress.PlanHash) || progress.VerificationProfile != profile)
+        {
+            progress.Verdicts.Clear();
+            progress.VerifiedAt = null;
+        }
         progress.VerificationProfile = profile;
     }
 
-    internal async Task SaveAsync(CaptureWorkLease lease, CaptureProgress progress, CancellationToken ct)
+    internal async Task SaveAsync(CaptureWorkLease lease, CaptureProgress progress, CancellationToken ct,
+        bool? verificationComplete = null, bool extracted = false)
     {
+        var now = await SessionCaptureLocks.NowAsync(db, ct);
+        if (extracted) progress.ExtractedAt = now;
+        if (verificationComplete.HasValue) progress.VerifiedAt = verificationComplete.Value ? now : null;
         var text = JsonSerializer.Serialize(progress, CapturePlanCodec.Json);
         if (text.Length > 1024 * 1024) throw new InvalidOperationException(InfrastructureErrorCodes.SessionMemoryResponseInvalid);
         var encrypted = protector.Protect(text);
-        var now = await SessionCaptureLocks.NowAsync(db, ct);
         var stage = progress.PlanHash is null ? "extraction" : "verification";
         var count = lease.OwnerKind == "route"
             ? await db.SessionCaptureTurnRoutes.IgnoreQueryFilters().Where(r => r.Id == lease.OwnerId && r.AccessKeyId == lease.KeyId &&
@@ -52,7 +59,9 @@ public sealed class CaptureVerification(ContextDepotDbContext db, ISessionConten
             : await db.SessionCaptureEvents.IgnoreQueryFilters().Where(e => e.Id == lease.OwnerId && e.AccessKeyId == lease.KeyId &&
                 e.Status == "processing" && e.LeaseToken == lease.LeaseToken && e.LeaseUntil > now && e.ExtractionPlanHash == progress.PlanHash &&
                 (e.CaptureExpiresAt == null || e.CaptureExpiresAt > now))
-                .ExecuteUpdateAsync(u => u.SetProperty(x => x.EncryptedProgress, encrypted).SetProperty(x => x.ProcessingStage, stage), ct);
+                .ExecuteUpdateAsync(u => u.SetProperty(x => x.EncryptedProgress, encrypted)
+                    .SetProperty(x => x.VerifiedAt, progress.VerifiedAt)
+                    .SetProperty(x => x.ProcessingStage, stage), ct);
         if (count != 1) throw new ContextDepotApplicationException(ApplicationErrorCodes.SessionCaptureLeaseLost);
     }
 
@@ -71,7 +80,7 @@ public sealed class CaptureVerification(ContextDepotDbContext db, ISessionConten
         var indices = pending.Select(x => x.Index).ToArray();
         var results = Parse(response.Text, indices);
         var complete = Checkpoint(progress, results, indices.Length);
-        await SaveAsync(lease, progress, cancellationToken);
+        await SaveAsync(lease, progress, cancellationToken, verificationComplete: complete);
         metrics?.Observe("verification", complete ? "complete" : "incomplete", started);
         foreach (var index in indices)
             if (progress.Verdicts.TryGetValue(index, out var verdict)) metrics?.Observe("verification", verdict);

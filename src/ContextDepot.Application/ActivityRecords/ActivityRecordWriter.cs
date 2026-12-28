@@ -70,7 +70,9 @@ public sealed class ActivityRecordWriter(IActivityRecordRepository repository) :
             Status = call.Outcome == ActivityOutcome.Failed ? "{\"code\":\"STATUS_CODE_ERROR\"}" : null,
             Attributes = JsonSerializer.Serialize(attributes), Events = events
         };
-        var inserted = await repository.WriteAsync(span, cancellationToken);
+        var inserted = call is { ToolName: "session_capture", Receipt: { } receipt }
+            ? await repository.WriteCaptureAsync(span, call.AccessKeyId, receipt, cancellationToken)
+            : await repository.WriteAsync(span, cancellationToken);
         if (inserted) onCommitted?.Invoke(span);
         return inserted;
     }

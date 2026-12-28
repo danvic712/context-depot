@@ -48,6 +48,7 @@ public sealed class DatabaseApplicationSettingsConfigurationProvider : Configura
         options.EnableQuoteRecovery = Read(nameof(options.EnableQuoteRecovery));
         options.EnableEvidenceIds = Read(nameof(options.EnableEvidenceIds));
         options.EnableIndependentAttributes = Read(nameof(options.EnableIndependentAttributes));
+        options.AllowActivityEvidence = Read(nameof(options.AllowActivityEvidence));
         options.EnableVectorGapRecovery = Read(nameof(options.EnableVectorGapRecovery));
     }
 

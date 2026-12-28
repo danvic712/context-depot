@@ -1,4 +1,5 @@
-import { useTranslation } from "react-i18next";
+import { LayoutGroup } from "@/components/layout/LayoutGroup";
+import { useLoadingLabels } from "@/hooks/use-loading-labels";
 import { SessionMemoryFields } from "./SessionMemoryFields";
 import { PageHeaderSkeleton } from "@/components/content/PageHeader";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -21,7 +22,7 @@ const details = {
 
 /** Uses the same card, navigation and responsive layout as the settings route. */
 export function SettingsSkeleton() {
-  const { t, ready } = useTranslation(undefined, { useSuspense: false });
+  const { t, ready } = useLoadingLabels();
   return (
     <SettingsLayout
       heading={
@@ -73,21 +74,21 @@ export function SettingsSkeleton() {
                 {id === "session-memory" ? (
                   <SessionMemoryFields placeholder />
                 ) : id === "connections" ? (
-                  <section className="settings-connections-grid">
-                    <section>
+                  <LayoutGroup className="settings-connections-grid">
+                    <LayoutGroup>
                       <Skeleton className="h-4 w-24" />
                       <Skeleton className="mt-2 h-10 w-full" />
                       <Skeleton className="mt-2 h-4 w-4/5" />
-                    </section>
+                    </LayoutGroup>
                     <Skeleton className="h-9 w-20" />
                     <Skeleton className="h-5 w-44" />
-                  </section>
+                  </LayoutGroup>
                 ) : id === "about" ? (
                   <>
-                    <section className="settings-about-details">
+                    <LayoutGroup className="settings-about-details">
                       <Skeleton className="h-4 w-24" />
                       <Skeleton className="h-4 w-20" />
-                    </section>
+                    </LayoutGroup>
                     <Skeleton className="mt-3 h-5 w-40" />
                   </>
                 ) : (

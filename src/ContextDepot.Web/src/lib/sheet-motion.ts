@@ -1,10 +1,11 @@
 import { advanceSpring } from "@/lib/spring-motion";
-export { advanceSpring as advanceReaderSpring } from "@/lib/spring-motion";
 
-export function createReaderSheetMotion(
+/** Animate a right-hand sheet and its backdrop with the same reversible spring. */
+export function createSheetMotion(
   surface: HTMLElement,
   overlay: HTMLElement | null,
   onClosed: () => void,
+  response = 0.3,
 ) {
   const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
   let width = surface.getBoundingClientRect().width;
@@ -27,6 +28,7 @@ export function createReaderSheetMotion(
       velocity,
       closing ? width : 0,
       Math.max(0, time - previousTime) / 1000,
+      response,
     );
     position = state.position;
     velocity = state.velocity;

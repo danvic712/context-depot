@@ -1,9 +1,10 @@
+import { LayoutGroup } from "@/components/layout/LayoutGroup";
 import { ExternalLinkIcon } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Brand } from "@/components/Brand";
 import { ApplicationVersion } from "@/components/meta/ApplicationVersion";
 import { SettingsSection } from "@/pages/settings/SettingsSection";
-import { CopySetting } from "./SettingsStatus";
+import { CopySetting } from "./CopySetting";
 
 export function AboutSettings({
   version,
@@ -23,7 +24,7 @@ export function AboutSettings({
       visual={<Brand />}
     >
       <dl className="settings-about-details">
-        <div>
+        <LayoutGroup>
           <dt>{t("settingsCurrentVersion")}</dt>
           <dd>
             <ApplicationVersion
@@ -36,7 +37,7 @@ export function AboutSettings({
               <CopySetting value={version} label={t("settingsCopyVersion")} />
             )}
           </dd>
-        </div>
+        </LayoutGroup>
       </dl>
       <a
         className="settings-text-link settings-about-link"

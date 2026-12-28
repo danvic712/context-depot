@@ -52,6 +52,17 @@ export function recentActivityDates(today: string, length = 7): ActivityDates {
   };
 }
 
+/** Edit just one inclusive calendar field while keeping the API end exclusive. */
+export function editActivityDate(
+  dates: ActivityDates,
+  field: keyof ActivityDates,
+  day: string,
+): ActivityDates {
+  return field === "fromDay"
+    ? { ...dates, fromDay: day }
+    : { ...dates, toDay: shiftCalendarDay(day, 1) };
+}
+
 /** Validate the API window without rejecting old but otherwise valid history. */
 export function validActivityDates(
   dates: ActivityDates,

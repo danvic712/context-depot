@@ -97,7 +97,7 @@ public sealed class SessionCaptureRepository(ContextDepotDbContext db, ISessionC
                     e.TurnId != message.TurnId || e.Phase != message.Phase || e.SessionId != message.SessionId))
                 throw new ContextDepotApplicationException(ApplicationErrorCodes.SessionCaptureConflict);
             await SessionAccessGuard.EnsureAsync(db, message.AccessKeyId, message.WorkspaceId, cancellationToken);
-            return new("accepted", existing[0].Id);
+            return new("accepted", existing[0].Id) { LinkUntil = existing[0].CaptureExpiresAt ?? existing[0].CreatedAt.AddHours(options.CurrentValue.RetentionHours) };
         }
         if (message.SessionId is null && await db.AgentSessions.IgnoreQueryFilters().AnyAsync(s =>
                 s.AccessKeyId == message.AccessKeyId && s.Agent == message.Agent &&
@@ -157,6 +157,7 @@ public sealed class SessionCaptureRepository(ContextDepotDbContext db, ISessionC
         await db.SaveChangesAsync(cancellationToken);
         return new("accepted", message.Id)
         {
+            LinkUntil = message.CaptureExpiresAt ?? message.CreatedAt.AddHours(options.CurrentValue.RetentionHours),
             BecameReady = message.Status == "pending" && partners.Any(p => p.Status == "pending" && p.Phase != message.Phase)
         };
     }

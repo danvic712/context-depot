@@ -1,12 +1,7 @@
+import { LayoutGroup } from "@/components/layout/LayoutGroup";
 import { useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import {
-  ArrowDownWideNarrowIcon,
-  ChevronDownIcon,
-  SearchIcon,
-  SlidersHorizontalIcon,
-  XIcon,
-} from "lucide-react";
+import { SearchIcon, XIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Field,
@@ -23,7 +18,6 @@ import {
 } from "@/components/ui/input-group";
 import { Badge } from "@/components/ui/badge";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
-import { Skeleton } from "@/components/ui/skeleton";
 import { FilterPopover } from "@/components/content/FilterPopover";
 import { Spinner } from "@/components/ui/spinner";
 import { SegmentIndicator } from "./SegmentIndicator";
@@ -45,29 +39,7 @@ import {
   WorkspaceUpdateWindow,
 } from "./directory-enums";
 
-function useDirectoryFilterLabels(filters: DirectoryFilters) {
-  const { t } = useTranslation(undefined, { useSuspense: false });
-  return {
-    keyword: filters.query
-      ? t("spacesFilterKeyword", { query: filters.query })
-      : undefined,
-    content: {
-      [WorkspaceContentType.All]: undefined,
-      [WorkspaceContentType.Contexts]: t("spacesFilterContexts"),
-      [WorkspaceContentType.Documents]: t("spacesFilterDocuments"),
-      [WorkspaceContentType.Both]: t("spacesFilterBoth"),
-    }[filters.content],
-    updated:
-      filters.updated === WorkspaceUpdateWindow.All
-        ? undefined
-        : filters.updated === WorkspaceUpdateWindow.Custom
-          ? t("spacesFilterRange", {
-              from: filters.from || t("spacesFilterAnyTime"),
-              to: filters.to || t("spacesFilterAnyTime"),
-            })
-          : t("spacesFilterDays", { days: filters.updated }),
-  };
-}
+import { useDirectoryFilterLabels } from "./use-directory-filter-labels";
 
 export function SpaceDirectoryFilters({
   action,
@@ -179,8 +151,8 @@ export function SpaceDirectoryFilters({
     onReset();
   }
   return (
-    <div className="space-directory-filters">
-      <div
+    <LayoutGroup className="space-directory-filters">
+      <LayoutGroup
         className="space-directory-toolbar"
         data-has-action={!!action || undefined}
       >
@@ -442,10 +414,14 @@ export function SpaceDirectoryFilters({
             </FieldGroup>
           )}
         </FilterPopover>
-        {action && <div className="space-directory-actions">{action}</div>}
-      </div>
+        {action && (
+          <LayoutGroup className="space-directory-actions">
+            {action}
+          </LayoutGroup>
+        )}
+      </LayoutGroup>
       {chips.length > 0 && (
-        <div
+        <LayoutGroup
           className="space-filter-chips"
           aria-label={t("spacesAppliedFilters")}
         >
@@ -470,112 +446,8 @@ export function SpaceDirectoryFilters({
           >
             {t("spacesResetFilters")}
           </Button>
-        </div>
+        </LayoutGroup>
       )}
-    </div>
-  );
-}
-
-export function SpaceDirectoryFiltersSkeleton({
-  filters = defaultDirectoryFilters,
-}: {
-  filters?: DirectoryFilters;
-}) {
-  const { t } = useTranslation(undefined, { useSuspense: false });
-  const { keyword, content, updated } = useDirectoryFilterLabels(filters);
-  const chips = [keyword, content, updated].filter(Boolean);
-  const count = Number(!!content) + Number(!!updated);
-  const sortLabel = {
-    [WorkspaceSortOrder.Activity]: "spacesSortUpdated",
-    [WorkspaceSortOrder.Name]: "spacesSortName",
-    [WorkspaceSortOrder.Knowledge]: "spacesSortKnowledge",
-  } as const;
-  return (
-    <div className="space-directory-filters" aria-hidden="true">
-      <div className="space-directory-toolbar">
-        <div className="space-directory-query-form">
-          <Skeleton className="space-directory-input" />
-        </div>
-        <Field orientation="horizontal" className="space-directory-status-row">
-          <div className="space-status-switch flex">
-            {(
-              [
-                "spacesViewAll",
-                "spacesViewPopulated",
-                "spacesViewEmpty",
-              ] as const
-            ).map((label) => (
-              <span
-                data-slot="toggle-group-item"
-                key={label}
-                className="space-status-item-skeleton"
-              >
-                <Skeleton
-                  as="span"
-                  className="space-status-label text-transparent"
-                >
-                  {t(label)}
-                </Skeleton>
-              </span>
-            ))}
-          </div>
-          <Button
-            asChild
-            variant="outline"
-            className="space-sort-trigger space-directory-menu-trigger"
-          >
-            <span>
-              <ArrowDownWideNarrowIcon data-icon="inline-start" />
-              <Skeleton as="span" className="text-transparent">
-                {t(sortLabel[filters.sort])}
-              </Skeleton>
-              <ChevronDownIcon
-                className="space-filter-chevron"
-                data-icon="inline-end"
-              />
-            </span>
-          </Button>
-        </Field>
-        <Button
-          asChild
-          variant="outline"
-          className="space-directory-menu-trigger space-filter-trigger"
-        >
-          <span>
-            <SlidersHorizontalIcon data-icon="inline-start" />
-            <Skeleton
-              as="span"
-              className="space-filter-label min-w-0 truncate text-transparent"
-            >
-              {t("spacesFilterConditions")}
-            </Skeleton>
-            {count > 0 && <Badge variant="secondary">{count}</Badge>}
-            <ChevronDownIcon
-              className="space-filter-chevron"
-              data-icon="inline-end"
-            />
-          </span>
-        </Button>
-      </div>
-      {chips.length > 0 && (
-        <div className="space-filter-chips">
-          {chips.map((label, index) => (
-            <Badge key={index} variant="secondary">
-              <Skeleton as="span" className="text-transparent">
-                {label}
-              </Skeleton>
-              <XIcon aria-hidden="true" />
-            </Badge>
-          ))}
-          <Button asChild variant="ghost">
-            <span>
-              <Skeleton as="span" className="text-transparent">
-                {t("spacesResetFilters")}
-              </Skeleton>
-            </span>
-          </Button>
-        </div>
-      )}
-    </div>
+    </LayoutGroup>
   );
 }

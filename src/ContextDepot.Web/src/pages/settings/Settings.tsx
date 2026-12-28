@@ -1,3 +1,4 @@
+import { LayoutGroup } from "@/components/layout/LayoutGroup";
 import { useEffect, useRef, useState } from "react";
 import { LinkIcon, ExternalLinkIcon, ChevronDownIcon } from "lucide-react";
 import { useLocation } from "react-router";
@@ -18,7 +19,9 @@ import { TelemetrySettings } from "@/features/settings/TelemetrySettings";
 import { ActivityRecordsSettings } from "@/features/settings/ActivityRecordsSettings";
 import { SessionMemorySettings } from "@/features/settings/SessionMemorySettings";
 import { SettingsResourceState } from "@/features/settings/SettingsResourceState";
-import { CopySetting } from "@/features/settings/SettingsStatus";
+import { CopySetting } from "@/features/settings/CopySetting";
+import { LanguageOptions } from "@/features/settings/LanguageOptions";
+import { ThemeOptions } from "@/features/settings/ThemeOptions";
 import { SettingsAppearance } from "@/features/settings/SettingsAppearance";
 import {
   SettingsStorage,
@@ -136,12 +139,22 @@ export function Settings() {
       navigation={{ ref: navRef, active, onSelect: setActive }}
     >
       <SettingsAppearance
-        preferences={{
-          theme,
-          language,
+        controls={{
+          theme: (
+            <ThemeOptions
+              value={theme}
+              pending={appearancePending}
+              onChange={onTheme}
+            />
+          ),
+          language: (
+            <LanguageOptions
+              value={language}
+              pending={appearancePending}
+              onChange={onLanguage}
+            />
+          ),
           pending: appearancePending,
-          onTheme,
-          onLanguage,
         }}
       />
       <SettingsStorage
@@ -167,21 +180,21 @@ export function Settings() {
         detail={t("connectionsWhy")}
         icon={LinkIcon}
       >
-        <div className="settings-connections-grid">
-          <div>
+        <LayoutGroup className="settings-connections-grid">
+          <LayoutGroup>
             <h3>{t("endpoint")}</h3>
             {endpoint ? (
-              <div className="settings-endpoint">
+              <LayoutGroup className="settings-endpoint">
                 <code>{endpoint}</code>
                 <CopySetting
                   value={endpoint}
                   label={t("settingsCopyEndpoint")}
                 />
-              </div>
+              </LayoutGroup>
             ) : (
               <p>{t("addressMissing")}</p>
             )}
-            <p>{t("settingsConnectStep2")}</p>
+            <p>{t("settingsConnectAddress")}</p>
             <p className="settings-inline-note">
               {t("settingsHeaderName")} <code>X-ContextDepot-Key</code>
             </p>
@@ -220,7 +233,7 @@ export function Settings() {
                 </CollapsibleContent>
               </Collapsible>
             )}
-          </div>
+          </LayoutGroup>
           <Collapsible className="settings-connection-help">
             <CollapsibleTrigger asChild>
               <Button
@@ -233,24 +246,20 @@ export function Settings() {
                 <ChevronDownIcon data-icon="inline-end" aria-hidden="true" />
               </Button>
             </CollapsibleTrigger>
-            <CollapsibleContent>
-              <ol>
-                <li>{t("settingsConnectStep1")}</li>
-                <li>{t("settingsConnectStep2")}</li>
-                <li>{t("settingsConnectStep3")}</li>
-              </ol>
+            <a
+              className="settings-integration-guide"
+              href="https://github.com/danvic712/context-depot#3-connect-your-agent"
+              target="_blank"
+              rel="noreferrer"
+            >
+              {t("settingsIntegrationGuide")}{" "}
+              <ExternalLinkIcon size={13} aria-hidden="true" />
+            </a>
+            <CollapsibleContent className="basis-full">
+              <p>{t("settingsConnectHelp")}</p>
             </CollapsibleContent>
           </Collapsible>
-          <a
-            className="settings-integration-guide"
-            href="https://github.com/danvic712/context-depot#3-connect-your-agent"
-            target="_blank"
-            rel="noreferrer"
-          >
-            {t("settingsIntegrationGuide")}{" "}
-            <ExternalLinkIcon size={13} aria-hidden="true" />
-          </a>
-        </div>
+        </LayoutGroup>
       </SettingsSection>
       <AboutSettings
         version={meta.data?.version}

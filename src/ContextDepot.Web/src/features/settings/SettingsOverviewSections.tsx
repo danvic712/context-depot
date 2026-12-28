@@ -1,3 +1,4 @@
+import { LayoutGroup } from "@/components/layout/LayoutGroup";
 import type { ReactNode } from "react";
 import {
   ChevronRightIcon,
@@ -8,7 +9,7 @@ import {
   NetworkIcon,
   SearchIcon,
 } from "lucide-react";
-import { useTranslation } from "react-i18next";
+import { useLoadingLabels } from "@/hooks/use-loading-labels";
 import { Skeleton } from "@/components/ui/skeleton";
 import { SettingsSection } from "@/pages/settings/SettingsSection";
 import type { SettingsOverview } from "./settings-api";
@@ -51,7 +52,7 @@ export function SettingsStorage({
   placeholder,
   feedback,
 }: OverviewSectionProps & { feedback?: ReactNode }) {
-  const { t } = useTranslation(undefined, { useSuspense: false });
+  const { t } = useLoadingLabels();
   return (
     <SettingsSection
       id="storage"
@@ -61,7 +62,7 @@ export function SettingsStorage({
       placeholder={placeholder}
     >
       {feedback}
-      <div className="settings-storage-grid">
+      <LayoutGroup className="settings-storage-grid">
         {(
           [
             {
@@ -82,11 +83,11 @@ export function SettingsStorage({
         ).map((item) => (
           <article className="settings-storage-tile" key={item.title}>
             <item.icon aria-hidden="true" />
-            <div>
+            <LayoutGroup>
               <h3>{overviewCopy(t(item.title), placeholder)}</h3>
               <p>{overviewCopy(t(item.why), placeholder)}</p>
               <dl className="settings-definition-list">
-                <div>
+                <LayoutGroup>
                   <dt>{overviewCopy(t("settingsStorageType"), placeholder)}</dt>
                   <dd>
                     <span>{overviewCopy(item.storage, placeholder)}</span>
@@ -95,12 +96,12 @@ export function SettingsStorage({
                       loading={loading || placeholder}
                     />
                   </dd>
-                </div>
+                </LayoutGroup>
               </dl>
-            </div>
+            </LayoutGroup>
           </article>
         ))}
-      </div>
+      </LayoutGroup>
       <p className="settings-storage-note">
         <InfoIcon aria-hidden="true" />
         {overviewCopy(t("settingsStorageManaged"), placeholder)}
@@ -115,7 +116,7 @@ export function SettingsRetrieval({
   loading,
   placeholder,
 }: OverviewSectionProps) {
-  const { t } = useTranslation(undefined, { useSuspense: false });
+  const { t } = useLoadingLabels();
   return (
     <SettingsSection
       id="retrieval"
@@ -124,24 +125,24 @@ export function SettingsRetrieval({
       icon={SearchIcon}
       placeholder={placeholder}
     >
-      <div className="settings-retrieval-grid">
-        <div className="settings-detail-row">
+      <LayoutGroup className="settings-retrieval-grid">
+        <LayoutGroup className="settings-detail-row">
           <SearchIcon className="settings-row-icon" aria-hidden="true" />
-          <div>
+          <LayoutGroup>
             <h3>{overviewCopy(t("keyword"), placeholder)}</h3>
             <p>{overviewCopy(t("settingsKeywordWhy"), placeholder)}</p>
-          </div>
+          </LayoutGroup>
           <OverviewStatus
             state={overview?.databaseState ?? "unknown"}
             loading={loading || placeholder}
           />
-        </div>
-        <div className="settings-detail-row">
+        </LayoutGroup>
+        <LayoutGroup className="settings-detail-row">
           <NetworkIcon className="settings-row-icon" aria-hidden="true" />
-          <div>
+          <LayoutGroup>
             <h3>{overviewCopy(t("semantic"), placeholder)}</h3>
             <p>{overviewCopy(t("settingsSemanticWhy"), placeholder)}</p>
-          </div>
+          </LayoutGroup>
           <OverviewStatus
             state={overview?.semanticState ?? "unknown"}
             loading={loading || placeholder}
@@ -153,10 +154,10 @@ export function SettingsRetrieval({
             {overviewCopy(t("settingsConfigureSearchModel"), placeholder)}{" "}
             <ChevronRightIcon aria-hidden="true" />
           </a>
-        </div>
-        <div className="settings-detail-row">
+        </LayoutGroup>
+        <LayoutGroup className="settings-detail-row">
           <FileTextIcon className="settings-row-icon" aria-hidden="true" />
-          <div>
+          <LayoutGroup>
             <h3>{overviewCopy(t("index"), placeholder)}</h3>
             <p>
               {overview?.totalCount !== null &&
@@ -167,13 +168,13 @@ export function SettingsRetrieval({
                   })
                 : overviewCopy(t("settingsIndexWhy"), placeholder)}
             </p>
-          </div>
+          </LayoutGroup>
           <OverviewStatus
             state={overview?.indexState ?? "unknown"}
             loading={loading || placeholder}
           />
-        </div>
-      </div>
+        </LayoutGroup>
+      </LayoutGroup>
     </SettingsSection>
   );
 }

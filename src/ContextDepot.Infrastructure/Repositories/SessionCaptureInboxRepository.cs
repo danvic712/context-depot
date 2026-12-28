@@ -11,11 +11,13 @@ using ContextDepot.Application.Workspaces;
 using ContextDepot.Infrastructure.RuntimeConfiguration;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
+using Microsoft.Extensions.Logging;
 
 namespace ContextDepot.Infrastructure.Repositories;
 
 public sealed class SessionCaptureInboxRepository(ContextDepotDbContext db, ISessionContentProtector protector,
-    IOptionsMonitor<SessionCaptureOptions> options, ScopedInferenceRuntimeSnapshot runtime) : ISessionCaptureInboxRepository
+    IOptionsMonitor<SessionCaptureOptions> options, ScopedInferenceRuntimeSnapshot runtime,
+    ILogger<SessionCaptureInboxRepository> logger) : ISessionCaptureInboxRepository
 {
     public async Task<SessionCaptureReceipt> AcceptAsync(AuthorizedCaptureEnvelope envelope, CancellationToken cancellationToken)
     {
@@ -89,6 +91,7 @@ public sealed class SessionCaptureInboxRepository(ContextDepotDbContext db, ISes
         var receipt = all.Single(e => e.Phase == first.Phase);
         return new(route.State is "skipped" or "failed" ? "skipped" : "accepted", receipt.Id, route.Id, route.ResultCode)
         {
+            LinkUntil = route.ExpiresAt,
             BecameReady = additions.Length > 0 && all.Length == 2 && route.State == "pending"
         };
     }
@@ -351,6 +354,7 @@ public sealed class SessionCaptureInboxRepository(ContextDepotDbContext db, ISes
             if (!options.CurrentValue.Enabled || route.ExpiresAt <= now) return false;
             if (await db.SessionCaptureEvents.IgnoreQueryFilters().AnyAsync(e => e.AccessKeyId == route.AccessKeyId &&
                 e.Agent == route.Agent && e.ClientSessionId == route.ClientSessionId && (e.TurnId == route.TurnId || messages.Select(m => m.EventId).Contains(e.EventId)), cancellationToken)) throw Conflict();
+            var progress = ReadStageTimes(route);
             foreach (var message in messages)
             {
                 var hasPlan = message.Phase == "user" && route.EncryptedExtractionPlan is not null;
@@ -370,6 +374,8 @@ public sealed class SessionCaptureInboxRepository(ContextDepotDbContext db, ISes
                     CaptureExpiresAt = route.ExpiresAt,
                     NextAttemptAt = now,
                     EncryptedExtractionPlan = hasPlan ? route.EncryptedExtractionPlan : null,
+                    ExtractedAt = hasPlan ? progress?.ExtractedAt : null,
+                    VerifiedAt = hasPlan ? progress?.VerifiedAt : null,
                     ExtractionPlanHash = hasPlan ? route.ExtractionPlanHash : null,
                     ExtractorVersion = hasPlan ? version : null,
                     EncryptedProgress = hasPlan ? route.EncryptedProgress : null,
@@ -432,6 +438,23 @@ public sealed class SessionCaptureInboxRepository(ContextDepotDbContext db, ISes
     }
     internal static bool ValidLease(SessionCaptureTurnRoute? route, RouteLease lease, DateTimeOffset now) => route is not null &&
         route.State == "resolving" && route.LeaseToken == lease.LeaseToken && route.LeaseUntil > now && route.ExpiresAt > now;
+    /// <summary>Carry only observed times from the plan that is being promoted.</summary>
+    private CaptureProgress? ReadStageTimes(SessionCaptureTurnRoute route)
+    {
+        if (route.EncryptedProgress == null || route.ExtractionPlanHash == null) return null;
+        try
+        {
+            var progress = System.Text.Json.JsonSerializer.Deserialize<CaptureProgress>(
+                protector.Unprotect(route.EncryptedProgress), CapturePlanCodec.Json);
+            return progress?.PlanHash == route.ExtractionPlanHash ? progress : null;
+        }
+        catch (Exception ex) when (ex is CryptographicException or System.Text.Json.JsonException or FormatException)
+        {
+            logger.LogWarning("Could not restore optional capture timestamps after {FailureType}", ex.GetType().Name);
+            return null;
+        }
+    }
+
     private bool Exhausted(SessionCaptureTurnRoute route) => route.ProcessingStage switch
     {
         "extraction" => route.ExtractionAttemptCount >= options.CurrentValue.MaxAttempts,

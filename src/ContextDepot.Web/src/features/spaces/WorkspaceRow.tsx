@@ -1,3 +1,4 @@
+import { LayoutGroup } from "@/components/layout/LayoutGroup";
 import { useId } from "react";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -10,7 +11,6 @@ import { useTranslation } from "react-i18next";
 import { useReviewSummary } from "@/features/reviews/summary-context";
 import { useReviewText } from "@/features/reviews/api";
 import { Link, useLocation } from "react-router";
-import { Skeleton } from "@/components/ui/skeleton";
 import type { Space } from "./spaces-api";
 import {
   DirectoryParameter,
@@ -75,8 +75,8 @@ export function WorkspaceRow({
       <span className="workspace-row-icon" aria-hidden="true">
         <WorkspaceIcon />
       </span>
-      <div className="workspace-row-identity">
-        <div className="workspace-row-title">
+      <LayoutGroup className="workspace-row-identity">
+        <LayoutGroup className="workspace-row-title">
           <h3 title={space.name}>
             <Link
               className="workspace-row-link"
@@ -111,7 +111,7 @@ export function WorkspaceRow({
             </Link>
           </h3>
           {reviewBadge}
-        </div>
+        </LayoutGroup>
         <p
           id={descriptionId}
           title={subtitle}
@@ -119,7 +119,7 @@ export function WorkspaceRow({
         >
           {subtitle}
         </p>
-      </div>
+      </LayoutGroup>
       <span
         className="workspace-row-summary"
         data-empty={
@@ -146,21 +146,5 @@ export function WorkspaceRow({
       </span>
       <ChevronRightIcon className="workspace-row-arrow" aria-hidden="true" />
     </section>
-  );
-}
-
-export function WorkspaceRowSkeleton() {
-  return (
-    <div className="workspace-row workspace-row-skeleton" aria-hidden="true">
-      <Skeleton className="workspace-row-icon" />
-      <div className="workspace-row-identity">
-        <div className="workspace-row-title">
-          <Skeleton className="workspace-title-skeleton" />
-        </div>
-        <Skeleton className="workspace-description-skeleton" />
-      </div>
-      <Skeleton className="workspace-row-summary workspace-summary-skeleton" />
-      <Skeleton className="workspace-row-arrow" />
-    </div>
   );
 }

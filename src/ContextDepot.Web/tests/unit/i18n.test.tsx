@@ -1,27 +1,14 @@
 import { describe, expect, test } from "bun:test";
-import { Glob } from "bun";
+import { readMessages } from "../fixtures/read-messages";
 import { renderToStaticMarkup } from "react-dom/server";
 import { useTranslation } from "react-i18next";
 import i18n, {
   initializeI18n,
   changeLanguage,
   type Lang,
+  type Messages,
   type TranslationLoader,
 } from "../../src/lib/i18n";
-
-async function readMessages(language: Lang): ReturnType<TranslationLoader> {
-  const locale = language === "zh" ? "zh-CN" : "en-US";
-  const directory = new URL(`../../../../locales/${locale}/`, import.meta.url);
-  const glob = new Glob(
-    "{navigation-and-actions,home-overview,knowledge-search,workspace-browser,application-settings,ui-states,activity-log}.json",
-  );
-  const messages = [];
-  for await (const file of glob.scan({ cwd: directory.pathname })) {
-    messages.push(await Bun.file(new URL(file, directory)).json());
-  }
-  expect(messages).toHaveLength(7);
-  return Object.assign({}, ...messages);
-}
 
 function leafKeys(value: object, prefix = ""): string[] {
   return Object.entries(value).flatMap(([key, child]) =>

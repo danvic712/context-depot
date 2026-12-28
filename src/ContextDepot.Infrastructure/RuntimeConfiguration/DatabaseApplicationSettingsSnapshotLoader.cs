@@ -38,6 +38,13 @@ public sealed class DatabaseApplicationSettingsSnapshotLoader(
     {
         using var lease = await LockAsync(cancellationToken);
         var (keyName, enabled) = Repositories.AgentSessionSettingsRepository.Setting(request);
+        if (keyName == Repositories.AgentSessionSettingsRepository.ActivityEvidenceKey && !enabled)
+        {
+            // A lost write acknowledgement must not leave disclosure enabled locally.
+            configurationProvider.PublishSessionMemory(keyName, false);
+            await persist(cancellationToken);
+            return;
+        }
         if (keyName != ReviewEvidenceSettings.EnabledKey)
         {
             await persist(cancellationToken);

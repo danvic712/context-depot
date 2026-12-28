@@ -1,8 +1,9 @@
+import { LayoutGroup } from "@/components/layout/LayoutGroup";
 import { useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { Input } from "@/components/ui/input";
 import { Field, FieldLabel } from "@/components/ui/field";
-import { CopySetting } from "@/features/settings/SettingsStatus";
+import { CopySetting } from "@/features/settings/CopySetting";
 import type { SetupWorkspace } from "./setup-api";
 import { mcpClientConfiguration } from "./mcp-configuration";
 
@@ -34,23 +35,23 @@ export function SetupAccessKey({
       : new URL(mcpPath, window.location.origin).href;
   const configuration = mcpClientConfiguration(url);
   return (
-    <div className="setup-mcp">
-      <div className="setup-mcp-controls">
+    <LayoutGroup className="setup-mcp">
+      <LayoutGroup className="setup-mcp-controls">
         <dl className="setup-connection-details">
-          <div>
+          <LayoutGroup>
             <dt>{t("setupMcpAddress")}</dt>
             <dd>
               <code>{url}</code>
               <CopySetting value={url} label={t("setupMcpAddress")} />
             </dd>
-          </div>
-          <div>
+          </LayoutGroup>
+          <LayoutGroup>
             <dt>{t("setupMcpGrant")}</dt>
             <dd>
               <strong>{workspace.name}</strong>
               <code>{workspace.path}</code>
             </dd>
-          </div>
+          </LayoutGroup>
         </dl>
         <label className="settings-model-toggle" htmlFor="setup-mcp-enabled">
           <input
@@ -89,23 +90,23 @@ export function SetupAccessKey({
           </Field>
         )}
         <p className="setup-note">{t("setupKeyDraftWhy")}</p>
-      </div>
+      </LayoutGroup>
       <section
         className="setup-client-example"
         aria-labelledby="setup-client-example-title"
       >
-        <div>
+        <LayoutGroup>
           <h2 id="setup-client-example-title">{t("setupMcpExample")}</h2>
           <CopySetting
             value={configuration}
             label={t("setupCopyConfiguration")}
           />
-        </div>
+        </LayoutGroup>
         <p>{t("setupMcpExampleWhy")}</p>
         <pre>
           <code>{configuration}</code>
         </pre>
       </section>
-    </div>
+    </LayoutGroup>
   );
 }

@@ -5,6 +5,8 @@ namespace ContextDepot.Application.AgentSessions;
 public sealed class SessionCaptureOptions
 {
     public bool Enabled { get; set; }
+    /// <summary>Permit on-demand candidate evidence when review access is also enabled.</summary>
+    public bool AllowActivityEvidence { get; set; }
     /// <summary>Opt in to bounded recovery of missing context vectors during capture.</summary>
     public bool EnableVectorGapRecovery { get; set; }
     /// <summary>Allow meaningful short statements to reach mandatory verification.</summary>

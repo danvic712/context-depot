@@ -67,7 +67,9 @@ try
     }).AddOperationTransformer((operation, context, _) =>
     {
         if (context.Description.ActionDescriptor is Microsoft.AspNetCore.Mvc.Controllers.ControllerActionDescriptor action &&
-            action.ControllerTypeInfo.AsType() == typeof(ContextDepot.Controllers.KnowledgeMoveController))
+            (action.ControllerTypeInfo.AsType() == typeof(ContextDepot.Controllers.KnowledgeMoveController) ||
+             (action.ControllerTypeInfo.AsType() == typeof(ContextDepot.Controllers.CaptureActivityController) &&
+              context.Description.HttpMethod == HttpMethods.Post)))
         {
             operation.Parameters ??= [];
             operation.Parameters.Add(new OpenApiParameter

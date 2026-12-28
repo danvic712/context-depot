@@ -9,18 +9,17 @@ import { ActivityCallRow } from "./ActivityCallRow";
 import { ActivityCoverageNotice } from "./ActivityCoverageNotice";
 import { ActivityFilters } from "./ActivityFilters";
 import { ActivityDayGroup } from "./ActivityDayGroup";
+import { ActivityRefresh } from "./ActivityRefresh";
 import { ActivityEmpty } from "./ActivityEmpty";
 import {
   activitySpanKey,
   type ActivitySpanIdentity,
 } from "./activity-identity";
-import { ActivityCallsSkeleton } from "./activity-skeletons";
+import { ActivityResultsSkeleton } from "./activity-skeletons";
 import { getAgentCalls, type AgentCallSummary } from "./activity-api";
 import { type ActivityDates, type CallFilters } from "./activity-query";
-import {
-  ActivityListPagination,
-  ActivityRecordPagination,
-} from "./ActivityListPagination";
+import { ActivityListPagination } from "./ActivityListPagination";
+import { ActivityRecordPagination } from "./ActivityPaginationLayout";
 import { useActivityPager } from "./use-activity-pager";
 import { ActivitySessionContext } from "./activity-session";
 import { activityLocalDay } from "./activity-time";
@@ -28,13 +27,18 @@ import { activityLocalDay } from "./activity-time";
 interface CallsActivityProps {
   dates: ActivityDates;
   filters: CallFilters;
+  refreshTarget: HTMLElement | null;
   coverageTarget: HTMLElement | null;
   tools: string[];
   currentDay: string;
   /** Background query key, excluding the opened call ID. */
   selectionKey: string;
   onSearch(dates: ActivityDates, filters: CallFilters): void;
-  onOpenCall(call: ActivitySpanIdentity, anchor: string): void;
+  onOpenCall(
+    call: ActivitySpanIdentity,
+    anchor: string,
+    toolName: string,
+  ): void;
 }
 
 /** Group the page's calls by local date, keeping the API's instant ordering. */
@@ -54,6 +58,7 @@ export function CallsActivity({
   dates,
   filters,
   tools,
+  refreshTarget,
   coverageTarget,
   currentDay,
   selectionKey,
@@ -82,6 +87,7 @@ export function CallsActivity({
         key={selectionKey}
         dates={dates}
         filters={filters}
+        refreshTarget={refreshTarget}
         coverageTarget={coverageTarget}
         selectionKey={selectionKey}
         onSearch={onSearch}
@@ -94,6 +100,7 @@ export function CallsActivity({
 function CallsResults({
   dates,
   filters,
+  refreshTarget,
   coverageTarget,
   selectionKey,
   onSearch,
@@ -133,75 +140,85 @@ function CallsResults({
     />
   );
 
-  return !shown ? (
-    error ? (
-      <RequestFeedback
-        title={t("calls.loadError")}
-        failure={error}
+  return (
+    <>
+      <ActivityRefresh
+        target={refreshTarget}
+        asOf={shown?.asOf}
         pending={loading}
-        onRetry={retry}
+        reload={retry}
       />
-    ) : (
-      <ActivityCallsSkeleton label={t("calls.loading")} />
-    )
-  ) : (
-    <section
-      aria-labelledby="activity-calls-title"
-      aria-busy={loading}
-      className="activity-call-results"
-    >
-      {coverageTarget &&
-        createPortal(
-          <ActivityCoverageNotice coverage={shown.coverage} />,
-          coverageTarget,
-        )}
-      {shown.items.length > 0 ? (
-        <Card className="activity-record-surface gap-0 p-0">
-          <ol role="list" className="activity-folios">
-            {groupCallsByDay(shown.items).map((group) => (
-              <ActivityDayGroup key={group.day} day={group.day}>
-                {group.items.map((call) => (
-                  <ActivityCallRow
-                    key={activitySpanKey(call)}
-                    call={call}
-                    onOpenCall={onOpenCall}
-                  />
-                ))}
-              </ActivityDayGroup>
-            ))}
-          </ol>
-          <ActivityRecordPagination>{pagination}</ActivityRecordPagination>
-        </Card>
+      {!shown ? (
+        error ? (
+          <RequestFeedback
+            title={t("calls.loadError")}
+            failure={error}
+            pending={loading}
+            onRetry={retry}
+          />
+        ) : (
+          <ActivityResultsSkeleton label={t("calls.loading")} />
+        )
       ) : (
-        <ActivityEmpty
-          icon={hasFilters ? SlidersHorizontalIcon : HistoryIcon}
-          title={
-            hasFilters
-              ? t("calls.noMatches")
-              : shown.coverage.status === "complete"
-                ? t("calls.empty")
-                : t("calls.noRecordedCalls")
-          }
-          description={
-            hasFilters
-              ? t("calls.noMatchesDescription")
-              : shown.coverage.status === "complete"
-                ? t("calls.emptyDescription")
-                : undefined
-          }
+        <section
+          aria-labelledby="activity-calls-title"
+          aria-busy={loading}
+          className="activity-call-results"
         >
-          {hasFilters && (
-            <Button
-              type="button"
-              variant="outline"
-              className="min-h-11"
-              onClick={() => onSearch(dates, {})}
+          {coverageTarget &&
+            createPortal(
+              <ActivityCoverageNotice coverage={shown.coverage} />,
+              coverageTarget,
+            )}
+          {shown.items.length > 0 ? (
+            <Card className="activity-record-surface gap-0 p-0">
+              <ol role="list" className="activity-folios">
+                {groupCallsByDay(shown.items).map((group) => (
+                  <ActivityDayGroup key={group.day} day={group.day}>
+                    {group.items.map((call) => (
+                      <ActivityCallRow
+                        key={activitySpanKey(call)}
+                        call={call}
+                        onOpenCall={onOpenCall}
+                      />
+                    ))}
+                  </ActivityDayGroup>
+                ))}
+              </ol>
+              <ActivityRecordPagination>{pagination}</ActivityRecordPagination>
+            </Card>
+          ) : (
+            <ActivityEmpty
+              icon={hasFilters ? SlidersHorizontalIcon : HistoryIcon}
+              title={
+                hasFilters
+                  ? t("calls.noMatches")
+                  : shown.coverage.status === "complete"
+                    ? t("calls.empty")
+                    : t("calls.noRecordedCalls")
+              }
+              description={
+                hasFilters
+                  ? t("calls.noMatchesDescription")
+                  : shown.coverage.status === "complete"
+                    ? t("calls.emptyDescription")
+                    : undefined
+              }
             >
-              {t("calls.clearFilters")}
-            </Button>
+              {hasFilters && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="min-h-11"
+                  onClick={() => onSearch(dates, {})}
+                >
+                  {t("calls.clearFilters")}
+                </Button>
+              )}
+            </ActivityEmpty>
           )}
-        </ActivityEmpty>
+        </section>
       )}
-    </section>
+    </>
   );
 }

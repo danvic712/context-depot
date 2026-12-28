@@ -127,6 +127,26 @@ public sealed class ActivityRecordWriterTests
         Assert.Null(SpanIdentity.Parse(SpanIdentity.Format(root.TraceId), "ABCDEF1234567890"));
     }
 
+    [Theory]
+    [InlineData(ActivityOutcome.Succeeded)]
+    [InlineData(ActivityOutcome.Canceled)]
+    public async Task Local_capture_receipt_never_enters_exported_span(ActivityOutcome outcome)
+    {
+        var receipt = new ContextDepot.Application.AgentSessions.Dtos.SessionCaptureReceipt("accepted", Guid.NewGuid(), Guid.NewGuid());
+        var call = CreateCall(outcome, "session_capture") with { Receipt = receipt };
+        var repository = new Mock<IActivityRecordRepository>(MockBehavior.Strict);
+        repository.Setup(r => r.WriteCaptureAsync(It.IsAny<OtlpSpan>(), call.AccessKeyId, receipt, CancellationToken.None))
+            .ReturnsAsync(true);
+        OtlpSpan? exported = null;
+        Assert.True(await new ActivityRecordWriter(repository.Object).WriteAsync(call, [], call.StartedAt, CancellationToken.None,
+            span => exported = span));
+        Assert.NotNull(exported);
+        Assert.Empty(exported.Events);
+        Assert.DoesNotContain(receipt.TurnReceiptId.ToString()!, exported.Attributes);
+        Assert.DoesNotContain("context-depot.capture", exported.Attributes);
+        repository.VerifyAll();
+    }
+
     private static ActivityCall CreateCall(ActivityOutcome outcome, string toolName) => new(SpanIdentity.Create(default),
         Convert.FromHexString("00f067aa0ba902b7"), Guid.CreateVersion7(), "codex", toolName,
         new DateTimeOffset(2026, 11, 29, 23, 59, 59, TimeSpan.Zero), TimeSpan.FromTicks(20_001), outcome, null);

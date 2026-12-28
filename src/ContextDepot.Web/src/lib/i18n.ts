@@ -48,45 +48,55 @@ async function ensureLanguage(language: Lang, loader: TranslationLoader) {
   await request;
 }
 
-async function resolveLanguage(language: Lang, loader: TranslationLoader) {
+async function resolveLanguage<T>(
+  language: Lang,
+  loadLanguage: (lang: Lang) => Promise<T>,
+) {
   try {
-    await ensureLanguage(language, loader);
-    return language;
+    return { language, result: await loadLanguage(language) };
   } catch (error) {
     if (language === "en") throw error;
-    await ensureLanguage("en", loader);
-    return "en" as const;
+    return { language: "en" as const, result: await loadLanguage("en") };
   }
 }
 
+/** Load resources for a preference update without switching the active UI. */
 export async function prepareLanguage(language: Lang) {
   await ensureLanguage(language, defaultLoader);
 }
 
+/** Publish the initial language and its namespaces together so ready never precedes the messages. */
 export async function initializeI18n(
   language: Lang = load("contextdepot.language", ["en", "zh"]) ??
     browserLanguage(),
   loader: TranslationLoader = defaultLoader,
 ) {
+  const {
+    language: resolved,
+    result: { activity, ...translation },
+  } = await resolveLanguage(language, loader);
   await i18n.use(initReactI18next).init({
-    resources: {},
-    lng: language,
+    resources: {
+      [resolved]: activity ? { translation, activity } : { translation },
+    },
+    lng: resolved,
     fallbackLng: "en",
     supportedLngs: ["en", "zh"],
     interpolation: { escapeValue: false },
   });
-  const resolved = await resolveLanguage(language, loader);
-  await i18n.changeLanguage(resolved);
 }
 
 let languageRequest = 0;
 
+/** Apply only the latest request, falling back to English if necessary. */
 export async function changeLanguage(
   language: Lang,
   loader: TranslationLoader = defaultLoader,
 ): Promise<Lang | null> {
   const request = ++languageRequest;
-  const resolved = await resolveLanguage(language, loader);
+  const { language: resolved } = await resolveLanguage(language, (lang) =>
+    ensureLanguage(lang, loader),
+  );
   // A slower earlier request must not overwrite a later language selection.
   if (request !== languageRequest) return null;
   await i18n.changeLanguage(resolved);

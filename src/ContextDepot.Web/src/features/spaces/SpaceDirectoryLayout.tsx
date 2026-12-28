@@ -1,4 +1,3 @@
-import type { ComponentProps } from "react";
 import { useTranslation } from "react-i18next";
 import {
   PaginationBar,
@@ -59,10 +58,4 @@ export function SpaceDirectoryFooter({
       ariaLabel={ready ? t("spacesPagination") : undefined}
     />
   );
-}
-
-export function WorkspaceListPanel(
-  props: Omit<ComponentProps<"div">, "className">,
-) {
-  return <div className="workspace-list-panel" {...props} />;
 }

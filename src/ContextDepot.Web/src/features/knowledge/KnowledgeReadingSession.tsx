@@ -13,7 +13,7 @@ import { useRequestResource } from "@/hooks/use-request-resource";
 import { getKnowledgePreview } from "./search-api";
 import { resolveDocumentLink } from "./document-link-api";
 import { KnowledgeReaderView } from "./KnowledgeReaderView";
-import { createReaderSheetMotion } from "./reader-sheet-motion";
+import { createSheetMotion } from "@/lib/sheet-motion";
 import {
   KnowledgeReadingContext,
   useKnowledgeReading,
@@ -46,13 +46,11 @@ export function KnowledgeReadingSession({
   const [attempt, setAttempt] = useState(0);
   const [open, setOpen] = useState(true);
   const overlay = useRef<HTMLDivElement>(null);
-  const motion = useRef<ReturnType<typeof createReaderSheetMotion> | null>(
-    null,
-  );
+  const motion = useRef<ReturnType<typeof createSheetMotion> | null>(null);
   const attachSheet = useCallback((node: HTMLDivElement | null) => {
     motion.current?.dispose();
     motion.current = node
-      ? createReaderSheetMotion(node, overlay.current, () => setOpen(false))
+      ? createSheetMotion(node, overlay.current, () => setOpen(false))
       : null;
   }, []);
   const deleted = useRef(false);

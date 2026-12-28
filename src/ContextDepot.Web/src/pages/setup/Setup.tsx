@@ -1,3 +1,4 @@
+import { LayoutGroup } from "@/components/layout/LayoutGroup";
 import { useEffect, useRef, useState } from "react";
 import { isAxiosError } from "axios";
 import {
@@ -29,16 +30,18 @@ import { SetupStepFooter } from "@/features/setup/SetupStepFooter";
 import { useSetupInferenceDraft } from "@/features/setup/use-setup-inference-draft";
 import { setupProviderRequests } from "@/features/setup/setup-inference-draft";
 import {
-  completeSetup,
   currentSetupStep,
   getSetup,
-  getSetupInference,
   setupSteps,
   type SetupStatus,
   type SetupStep,
   type SetupWorkspace,
-  type SetupCompletion,
 } from "@/features/setup/setup-api";
+import {
+  completeSetup,
+  getSetupInference,
+  type SetupCompletion,
+} from "@/features/setup/setup-completion-api";
 import { setupErrorMessage } from "@/features/setup/setup-error";
 import type { AppContext } from "@/hooks/use-app-context";
 import type { Messages } from "@/lib/i18n";
@@ -237,7 +240,7 @@ export function Setup() {
     }
   }
   return (
-    <div className="setup-layout" data-step={step}>
+    <LayoutGroup className="setup-layout" data-step={step}>
       <SetupNavigation
         status={localStatus}
         step={step}
@@ -253,8 +256,8 @@ export function Setup() {
           <span className="setup-heading-icon">
             <StepIcon aria-hidden="true" />
           </span>
-          <div className="setup-heading-copy">
-            <div className="setup-heading-meta">
+          <LayoutGroup className="setup-heading-copy">
+            <LayoutGroup className="setup-heading-meta">
               <p className="setup-eyebrow">
                 {t("setupStepCount", {
                   current: index + 1,
@@ -264,12 +267,12 @@ export function Setup() {
               {(step === "inference" || step === "accessKey") && (
                 <span className="setup-optional">{t("settingsOptional")}</span>
               )}
-            </div>
+            </LayoutGroup>
             <h1 id="setup-heading" ref={heading} tabIndex={-1}>
               {t(completion ? "setupSavedTitle" : headings[step])}
             </h1>
             <p>{t(completion ? "setupSavedWhy" : details[step])}</p>
-          </div>
+          </LayoutGroup>
         </header>
         {blocker.state === "blocked" && (
           <RequestFeedback
@@ -287,7 +290,7 @@ export function Setup() {
           />
         )}
         {uncertain && !completion && (
-          <div>
+          <LayoutGroup>
             <RequestFeedback
               title={t("setupCompletionUncertain")}
               description={t(
@@ -304,7 +307,7 @@ export function Setup() {
             >
               {t("setupCheckSaved")}
             </Button>
-          </div>
+          </LayoutGroup>
         )}
         {completion?.accessKey ? (
           <SetupKeyReceipt
@@ -313,7 +316,7 @@ export function Setup() {
             onAcknowledge={() => enter(completion.status)}
           />
         ) : completion ? (
-          <div className="setup-review">
+          <LayoutGroup className="setup-review">
             <p>{t(lostKey ? "setupCompletionKeyLost" : "setupSavedWhy")}</p>
             <Button
               onClick={() =>
@@ -325,7 +328,7 @@ export function Setup() {
             >
               {t(lostKey ? "setupRecoverInSettings" : "setupOpen")}
             </Button>
-          </div>
+          </LayoutGroup>
         ) : (
           <>
             {step === "workspace" && (
@@ -418,6 +421,6 @@ export function Setup() {
           </>
         )}
       </section>
-    </div>
+    </LayoutGroup>
   );
 }

@@ -12,6 +12,8 @@ import {
   type AgentSessionSettings,
   type SessionSettingSwitch,
 } from "./settings-api";
+import { Switch } from "@/components/ui/switch";
+import { CaptureOverview } from "./CaptureOverview";
 import { SessionMemoryFields } from "./SessionMemoryFields";
 import { SettingsResourceState } from "./SettingsResourceState";
 import { useSettingsResource } from "./use-settings-resource";
@@ -120,11 +122,39 @@ export function SessionMemorySettings() {
       )}
       <SessionMemoryFields
         data={data}
-        pending={resource.pending}
-        saving={saving}
-        onChange={toggle}
-        onSnapshotCheck={reconcileSnapshots}
-      />
+        busy={busy}
+        control={({ field, id, checked, unavailable }) => {
+          // Native disabled would drop keyboard focus on the switch that initiated the save.
+          const savingHere =
+            saving === field &&
+            field !== "enabled" &&
+            field !== "allowCaptureEvidence";
+          return (
+            <Switch
+              id={id + "-enabled"}
+              checked={checked}
+              pending={busy && !savingHere}
+              aria-disabled={savingHere || undefined}
+              onClick={
+                savingHere ? (event) => event.preventDefault() : undefined
+              }
+              className={savingHere ? "cursor-wait" : undefined}
+              disabled={unavailable && !checked}
+              aria-describedby={id + "-state " + id + "-scope"}
+              onCheckedChange={(value) => toggle(field, value)}
+            />
+          );
+        }}
+      >
+        {data &&
+          saving !== "enabled" &&
+          saving !== "allowCaptureEvidence" &&
+          (data.enabled ? (
+            <CaptureOverview onSnapshotCheck={reconcileSnapshots} />
+          ) : (
+            <p>{t("memoryOff")}</p>
+          ))}
+      </SessionMemoryFields>
     </SettingsSection>
   );
 }

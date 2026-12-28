@@ -1,6 +1,6 @@
 import type { ReactNode, Ref } from "react";
 import { ChevronRightIcon } from "lucide-react";
-import { useTranslation } from "react-i18next";
+import { useLoadingLabels } from "@/hooks/use-loading-labels";
 import { settingsSections } from "./settings-sections";
 import "@/styles/settings.css";
 
@@ -18,7 +18,7 @@ export function SettingsLayout({
   };
   children: ReactNode;
 }) {
-  const { t } = useTranslation(undefined, { useSuspense: false });
+  const { t } = useLoadingLabels();
   return (
     <section
       className="settings settings-layout"

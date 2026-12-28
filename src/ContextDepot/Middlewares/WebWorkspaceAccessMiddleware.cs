@@ -12,6 +12,16 @@ public sealed class WebWorkspaceAccessMiddleware(RequestDelegate next)
     /// <returns>A task representing middleware completion.</returns>
     public async Task InvokeAsync(HttpContext context, WorkspaceAccessContext access)
     {
+        if (context.Request.Path.StartsWithSegments("/api/activity") ||
+            context.Request.Path.StartsWithSegments("/api/agent-calls") &&
+            context.Request.Path.Value!.TrimEnd('/').EndsWith("/capture", StringComparison.OrdinalIgnoreCase))
+        {
+            WebManagementRequestGuard.RequireManagementRequest(context);
+            access.AllowInternalAccess();
+            await next(context);
+            return;
+        }
+
         if (!context.Request.Path.StartsWithSegments("/api/workspaces") &&
             !context.Request.Path.StartsWithSegments("/api/knowledge") &&
             !context.Request.Path.StartsWithSegments("/api/agent-calls") &&

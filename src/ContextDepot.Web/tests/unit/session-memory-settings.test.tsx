@@ -1,3 +1,4 @@
+import { MemoryRouter } from "react-router";
 import {
   afterAll,
   afterEach,
@@ -33,6 +34,7 @@ const qualityDefaults = {
 let quality = { ...qualityDefaults };
 let enabled = true;
 let enableInlineProjectRouting = false;
+let allowActivityEvidence = false;
 let allowCaptureEvidence = false;
 let captureEvidenceAvailable = true;
 let refreshCount = 0;
@@ -91,6 +93,8 @@ const server = Bun.serve({
         if (field === "enabled") enabled = value;
         else if (field === "enableInlineProjectRouting")
           enableInlineProjectRouting = value;
+        else if (field === "allowActivityEvidence")
+          allowActivityEvidence = value;
         else if (field === "allowCaptureEvidence") allowCaptureEvidence = value;
         else if (Object.hasOwn(quality, field))
           quality[field as keyof typeof quality] = value;
@@ -104,6 +108,7 @@ const server = Bun.serve({
     }
     return Response.json({
       enabled,
+      allowActivityEvidence,
       allowCaptureEvidence,
       enableInlineProjectRouting,
       ...quality,
@@ -163,6 +168,7 @@ afterEach(async () => {
   enabled = true;
   quality = { ...qualityDefaults };
   enableInlineProjectRouting = false;
+  allowActivityEvidence = false;
   allowCaptureEvidence = false;
   getFails = false;
   captureEvidenceAvailable = true;
@@ -205,7 +211,9 @@ async function mount(lang: "en" | "zh" = "en") {
           },
         }}
       >
-        <SessionMemorySettings />
+        <MemoryRouter>
+          <SessionMemorySettings />
+        </MemoryRouter>
       </Summary.Provider>,
     ),
   );
@@ -238,7 +246,7 @@ describe("Session memory settings", () => {
     );
     expect(
       placeholder.querySelectorAll(".settings-session-memory-toggle"),
-    ).toHaveLength(9);
+    ).toHaveLength(10);
     expect(
       placeholder.querySelector("#review-evidence-label")?.textContent,
     ).toContain("允许在知识审核中查看捕获证据");
@@ -293,6 +301,17 @@ describe("Session memory settings", () => {
     expect(link?.querySelector('svg[aria-hidden="true"]')).not.toBeNull();
     expect(disabled?.querySelector("a")).toBeNull();
     expect(container.querySelector(".settings-inline-note")).toBeNull();
+  });
+
+  test("activity evidence needs its own permission and never enables review access", async () => {
+    await mount("zh");
+    const control = () =>
+      container.querySelector<HTMLButtonElement>("#activity-evidence-enabled");
+    await until(() => !!control());
+    expect(control()?.getAttribute("aria-checked")).toBe("false");
+    await click(control()!);
+    await until(() => allowActivityEvidence);
+    expect(allowCaptureEvidence).toBe(false);
   });
 
   test("quality controls persist independently across languages and leave permissions unchanged", async () => {
@@ -853,11 +872,24 @@ describe("Recent capture outcomes", () => {
     await until(
       () => !!container.textContent?.includes("两个快照范围内均无可见回合"),
     );
-    outcomeResponse = () => new Response(null, { status: 503 });
-    await click(outcomeRefresh()!);
+    // The empty hint disappears as soon as refresh starts, before the server receives it.
+    const { promise, resolve } = Promise.withResolvers<Response>();
+    outcomeResponse = () => promise;
+    try {
+      await click(outcomeRefresh()!);
+      await until(() => outcomeRequests.length === 2);
+      expect(
+        container.querySelector(".capture-outcomes")?.getAttribute("aria-busy"),
+      ).toBe("true");
+      expect(container.textContent).not.toContain("两个快照范围内均无可见回合");
+    } finally {
+      resolve(new Response(null, { status: 503 }));
+    }
     await until(
-      () => !container.textContent?.includes("两个快照范围内均无可见回合"),
+      () => !!container.querySelector(".capture-outcomes [role=alert]"),
     );
+    expect(container.textContent).not.toContain("两个快照范围内均无可见回合");
+    expect(outcomeRequests).toHaveLength(2);
   });
 
   test("keeps expanded statistics mounted while switching capture quality on and off", async () => {

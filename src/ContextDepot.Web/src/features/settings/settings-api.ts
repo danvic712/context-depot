@@ -10,6 +10,7 @@ export interface AgentSessionSettings {
   enableQuoteRecovery: boolean;
   enableEvidenceIds: boolean;
   enableIndependentAttributes: boolean;
+  allowActivityEvidence: boolean;
   enableVectorGapRecovery: boolean;
   captureEvidenceAvailable: boolean;
 }
@@ -31,6 +32,7 @@ export function parseAgentSessionSettings(data: unknown): AgentSessionSettings {
     enableQuoteRecovery: boolean(settings.enableQuoteRecovery),
     enableEvidenceIds: boolean(settings.enableEvidenceIds),
     enableIndependentAttributes: boolean(settings.enableIndependentAttributes),
+    allowActivityEvidence: boolean(settings.allowActivityEvidence),
     enableVectorGapRecovery: boolean(settings.enableVectorGapRecovery),
     captureEvidenceAvailable: boolean(settings.captureEvidenceAvailable),
   };

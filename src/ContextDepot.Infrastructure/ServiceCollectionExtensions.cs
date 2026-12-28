@@ -161,6 +161,9 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<VectorCoverageComputationGate>();
         services.AddScoped<IAgentSessionSettingsRepository, AgentSessionSettingsRepository>();
         services.AddScoped<IActivityCollectionSettingsRepository, ActivityCollectionSettingsRepository>();
+        services.AddSingleton<ContextDepot.Infrastructure.ActivityRecords.CaptureLinks>();
+        services.AddScoped<ICaptureActivityRepository, CaptureActivityRepository>();
+        services.AddHostedService<CaptureActivityWorker>();
         services.AddScoped<IActivityRecordRepository, ActivityRecordRepository>();
         services.AddScoped<IActivityQueryRepository, ActivityQueryRepository>();
         services.AddScoped<IAppearanceSettingsRepository, AppearanceSettingsRepository>();

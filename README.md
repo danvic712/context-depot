@@ -91,6 +91,8 @@ The guide saves all settings at the last step. Keep the page open without refres
 
 For automatic Session Memory, [choose the setup for your host](#optional-enable-session-memory). To set up the connection with a local assistant, use the [Codex prompt](#copy-the-codex-setup-prompt) or the [Pi and ThinkRail prompt](#copy-the-pi-or-thinkrail-setup-prompt).
 
+Open a `session_capture` entry in **Activity → Tool calls** for processing progress, created or reused counts and reasons for exclusions. With activity collection enabled, new calls retain a redacted result locally with the activity record after temporary messages expire. Earlier calls are not backfilled. **Activity → Session capture** groups visible rounds within retention. It cannot show undelivered messages. Revoking the key or its original workspace grant hides the corresponding results.
+
 The **Activity** page shows the MCP sender declared by `X-ContextDepot-Agent`: `codex`, `pi`, or `thinkrail` in the examples below. It does not identify a model or grant access. Missing or invalid values appear as Unknown. Turn off **Collect activity records** in **Settings** to stop local recording; existing records remain available. The Pi and ThinkRail extension sends background capture separately from ordinary MCP calls.
 
 In your client's MCP settings, select **Streamable HTTP** and enter:

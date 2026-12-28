@@ -12,43 +12,18 @@ import {
   EmptyContent,
 } from "@/components/ui/empty";
 import { Button } from "@/components/ui/button";
-import { WorkspaceRow, WorkspaceRowSkeleton } from "./WorkspaceRow";
+import { WorkspaceRow } from "./WorkspaceRow";
 import type { useDirectoryPage } from "./use-space-directory";
 import { directoryParams, hasDirectoryFilters } from "./directory-query";
 import { directoryScrollStorageKey } from "./directory-enums";
-import { paginationDefaults } from "@/lib/pagination";
-import {
-  WorkspaceTreeEntry,
-  WorkspaceTreeEntrySkeleton,
-} from "./WorkspaceTreeEntry";
+import { SpaceListSkeleton } from "./SpaceListSkeleton";
+import { WorkspaceTreeEntry } from "./WorkspaceTreeEntry";
 import { useWorkspaceTree } from "./use-workspace-tree";
 import {
   SpaceDirectoryHeading,
   SpaceDirectoryFooter,
-  WorkspaceListPanel,
 } from "./SpaceDirectoryLayout";
-
-export function SpaceListSkeleton({
-  count = paginationDefaults.pageSize,
-  tree = false,
-}: {
-  count?: number;
-  tree?: boolean;
-}) {
-  return (
-    <>
-      {Array.from({ length: count }, (_, index) =>
-        tree ? (
-          <WorkspaceTreeEntrySkeleton key={index} />
-        ) : (
-          <li key={index} className="workspace-list-entry" aria-hidden="true">
-            <WorkspaceRowSkeleton />
-          </li>
-        ),
-      )}
-    </>
-  );
-}
+import { WorkspaceListPanel } from "./WorkspaceListPanel";
 
 export function SpaceDirectory({
   directory,
@@ -57,7 +32,7 @@ export function SpaceDirectory({
 }) {
   const { t } = useTranslation();
   const location = useLocation();
-  const [viewport, setViewport] = useState<HTMLDivElement | null>(null);
+  const [viewport, setViewport] = useState<HTMLElement | null>(null);
   const scopeKey = directoryParams(directory.filters).toString();
   const { resource } = directory;
   const { items, totalCount, page, pageSize, loading, error } = resource;

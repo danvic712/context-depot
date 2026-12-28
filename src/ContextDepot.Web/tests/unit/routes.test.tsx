@@ -331,7 +331,9 @@ describe("Sidebar navigation", () => {
         expect(selected(destination, path)).toBe(true);
         if (path === "/activity") {
           expect(destination).toContain('href="/settings#activity-records"');
-          expect(destination).not.toContain('role="tablist"');
+          expect(destination).toContain('role="tablist"');
+          expect(destination).toContain("Tool calls");
+          expect(destination).toContain("Session capture");
           expect(destination).toContain("Activity trace");
           expect(destination).not.toContain('data-active="false"');
         }

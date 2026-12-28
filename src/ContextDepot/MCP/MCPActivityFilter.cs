@@ -96,7 +96,7 @@ internal sealed class MCPActivityFilter(
                 await using var scope = scopeFactory.CreateAsyncScope();
                 var writer = scope.ServiceProvider.GetRequiredService<IActivityRecordWriter>();
                 await writer.WriteAsync(new ActivityCall(identity, parentSpanId, keyId, source, tool.ProtocolTool.Name, startedAt, elapsed,
-                        outcome, outcome == ActivityOutcome.Failed ? capture.ErrorCategory ?? ActivityFailureCategory.ToolError : null),
+                        outcome, outcome == ActivityOutcome.Failed ? capture.ErrorCategory ?? ActivityFailureCategory.ToolError : null) { Receipt = capture.Receipt },
                     outcome == ActivityOutcome.Succeeded ? capture.References : [], servedAt, timeout.Token,
                     native is not null ? span => output.RecordProduct(native, span, entered) : null);
             }

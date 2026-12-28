@@ -1,3 +1,4 @@
+import { bundleBudget } from "./scripts/bundle-budget.ts";
 import react, { reactCompilerPreset } from "@vitejs/plugin-react";
 import babel from "@rolldown/plugin-babel";
 import { defineConfig, loadEnv } from "vite";
@@ -33,6 +34,7 @@ export default defineConfig(({ mode }) => {
           });
         },
       },
+      bundleBudget(),
       react(),
       tailwindcss(),
       babel({ presets: [reactCompilerPreset()] }),
@@ -40,6 +42,22 @@ export default defineConfig(({ mode }) => {
     build: {
       outDir: "../ContextDepot/wwwroot",
       emptyOutDir: true,
+      rolldownOptions: {
+        output: {
+          codeSplitting: {
+            groups: [
+              {
+                name: "react-runtime",
+                test: /[\\/]node_modules[\\/](react|react-dom|scheduler)[\\/]/,
+              },
+              {
+                name: "floating-ui",
+                test: /[\\/]node_modules[\\/]@floating-ui[\\/]/,
+              },
+            ],
+          },
+        },
+      },
     },
     server: {
       host: "0.0.0.0",
