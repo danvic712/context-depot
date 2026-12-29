@@ -1,6 +1,7 @@
+import { projectIdentity } from "./continuity.ts";
 import { isIP } from "node:net";
-import { join } from "node:path";
-import { open } from "node:fs/promises";
+import { isAbsolute, join, relative, resolve, sep } from "node:path";
+import { open, realpath, writeFile } from "node:fs/promises";
 import { CONFIG_DIR_NAME, getAgentDir } from "@earendil-works/pi-coding-agent";
 import type { CaptureAgent } from "./CaptureAgent.ts";
 import type { CaptureConnection } from "./CaptureConnection.ts";
@@ -48,7 +49,27 @@ export async function loadCaptureConnection(
     if (!headers?.get(accessKeyHeader)) {
       return reportConfigurationProblem(agent, "the selected MCP server needs resolvable headers including X-ContextDepot-Key");
     }
-    return { mcpServer: alias, endpoint, headers };
+    const projects = await readJson(join(getAgentDir(), "context-depot-projects.json"));
+    const registration = await readJson(join(getAgentDir(), "context-depot-host.json"));
+    const base = { mcpServer: alias, endpoint, headers };
+    if (projects === undefined && registration === undefined) return base;
+    const directory = await realpath(cwd);
+    const project = selectProject(projects ?? [], directory, alias, endpoint);
+    if (project) return projectTrusted ? { ...base, project } : undefined;
+    if (!projectTrusted || registration === undefined || (agent !== "pi" && agent !== "thinkrail")) return base;
+    if (!isRecord(registration) || registration.endpoint !== endpoint || registration.server !== alias ||
+        typeof registration.id !== "string" || !/^[a-f0-9]{32}$/.test(registration.id) ||
+        typeof registration.secret !== "string" || !/^[a-f0-9]{64}$/i.test(registration.secret))
+      throw new Error("Invalid host registration");
+    const identity = projectIdentity(registration.secret, directory, endpoint, headers.get(accessKeyHeader)!,
+      { id: registration.id, agent, server: alias });
+    const approvalFile = join(getAgentDir(), "context-depot-approved-" + identity + ".json");
+    const approval = await readJson(approvalFile);
+    if (approval !== undefined) {
+      if (!isRecord(approval) || approval.directory !== directory) throw new Error("Stale approval");
+      return { ...base, project:selectProject([approval], directory, alias, endpoint) };
+    }
+    return { ...base, host: { id:registration.id, secret:registration.secret, project:identity, directory, approvalFile } };
   } catch {
     return reportConfigurationProblem(agent, "could not read or parse the host MCP configuration");
   }
@@ -125,4 +146,36 @@ function isEndpoint(value: unknown): value is string {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/** Only explicit bindings in the user configuration apply. More specific directories take precedence. */
+export function selectProject(value: unknown, cwd: string, server: string, endpoint: string): CaptureConnection["project"] {
+  if (!Array.isArray(value) || value.length > 256) throw new Error("Invalid project list");
+  const matches = value.flatMap(entry => {
+    if (!isRecord(entry) || typeof entry.directory !== "string" || !isAbsolute(entry.directory) ||
+        typeof entry.server !== "string" || typeof entry.endpoint !== "string" ||
+        typeof entry.workspace !== "string" || !entry.workspace.trim() || entry.workspace.length > 500 ||
+        typeof entry.id !== "string" || !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(entry.id))
+      throw new Error("Invalid project binding");
+    const root = resolve(entry.directory);
+    const suffix = relative(root, cwd);
+    if (suffix === ".." || suffix.startsWith(".." + sep) || isAbsolute(suffix)) return [];
+    return [{root, server:entry.server, endpoint:entry.endpoint, workspace:entry.workspace, expectedWorkspaceId:entry.id}];
+  }).sort((a,b)=>b.root.length-a.root.length);
+  const [best, other] = matches;
+  if (!best) return undefined;
+  if (best.root === other?.root || best.server !== server || best.endpoint !== endpoint)
+    throw new Error("Conflicting or stale project binding");
+  return { workspace: best.workspace, expectedWorkspaceId: best.expectedWorkspaceId };
+}
+
+/** Save a confirmed exact directory pin once, without copying credentials or overwriting user changes. */
+export async function saveApproval(connection: CaptureConnection, hint: { id: string; path: string }) {
+  const local = connection.host;
+  if (!local || connection.project) throw new Error("No registered automatic connection");
+  const binding = { directory: local.directory, endpoint: connection.endpoint, server: connection.mcpServer,
+    workspace: hint.path, id: hint.id };
+  if (!selectProject([binding], local.directory, connection.mcpServer, connection.endpoint))
+    throw new Error("Invalid project binding");
+  await writeFile(local.approvalFile, JSON.stringify(binding), { flag: "wx", mode: 0o600 });
 }

@@ -1,10 +1,12 @@
+import { approvalMessages } from "./approval-messages.ts";
+import { observedPair } from "./continuity.ts";
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { setImmediate as nextEventLoopTurn } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import type { ExtensionAPI, ExtensionContext, ExtensionFactory } from "@earendil-works/pi-coding-agent";
-import { loadCaptureConnection } from "./config.ts";
+import { loadCaptureConnection, saveApproval } from "./config.ts";
 import { projectTurn } from "./turn.ts";
 import { deliverTurn } from "./transport.ts";
 import type { CaptureAgent } from "./CaptureAgent.ts";
@@ -25,6 +27,8 @@ export function createSessionCapture(host: Readonly<PiCaptureHost>): ExtensionFa
     let configuration: CaptureConnection | undefined;
     let pending: PendingTurn | undefined;
     let inFlight = false;
+    let previous: Parameters<typeof observedPair>[5];
+    const proposed = new Set<string>();
     let activeController: AbortController | undefined;
 
     const readConnection = (context: ExtensionContext) =>
@@ -32,6 +36,8 @@ export function createSessionCapture(host: Readonly<PiCaptureHost>): ExtensionFa
     const matchesHostConfiguration = async (connection: CaptureConnection, context: ExtensionContext) => {
       const current = await readConnection(context);
       return current?.mcpServer === connection.mcpServer && current.endpoint === connection.endpoint &&
+        JSON.stringify(current.host) === JSON.stringify(connection.host) &&
+        JSON.stringify(current.project) === JSON.stringify(connection.project) &&
         JSON.stringify([...current.headers]) === JSON.stringify([...connection.headers]);
     };
 
@@ -97,7 +103,8 @@ export function createSessionCapture(host: Readonly<PiCaptureHost>): ExtensionFa
           !connection || context.mode !== host.mode || context.sessionManager.getSessionId() !== candidate.sessionId ||
           context.cwd !== candidate.cwd || host.signal?.aborted) return;
 
-      const turn = projectTurn(context.sessionManager.getBranch(), {
+      const entries = context.sessionManager.getBranch();
+      const turn = projectTurn(entries, {
         clientSessionId: candidate.sessionId,
         leafId: candidate.leafId,
         text: candidate.text,
@@ -107,6 +114,8 @@ export function createSessionCapture(host: Readonly<PiCaptureHost>): ExtensionFa
         logDelivery(host.agent, { outcome: "busy" });
         return;
       }
+      const observed = connection.host && observedPair(connection.host, host.agent, turn, entries, candidate.leafId, previous);
+      previous = undefined;
       inFlight = true;
       const controller = new AbortController();
       activeController = controller;
@@ -117,14 +126,34 @@ export function createSessionCapture(host: Readonly<PiCaptureHost>): ExtensionFa
       const canSend = async () => !controller.signal.aborted && hasBoundCaptureTool(pi, connection.mcpServer) &&
         await matchesHostConfiguration(connection, context) &&
         !controller.signal.aborted && configuration === connection &&
+        (!observed || observed.current(context.sessionManager.getBranch())) &&
         context.sessionManager.getSessionId() === candidate.sessionId && hasBoundCaptureTool(pi, connection.mcpServer);
       const send = async () => {
         // ThinkRail applies pending resource reloads after Pi's settlement handlers return.
         if (host.agent === "thinkrail") await nextEventLoopTurn();
-        return deliverTurn(connection, host.agent, turn, controller.signal, canSend);
+        return deliverTurn(connection, host.agent, turn, controller.signal, canSend, observed?.header);
       };
       void send()
-        .then((delivery) => logDelivery(host.agent, delivery))
+        .then(async (delivery) => {
+          logDelivery(host.agent, delivery);
+          if (!observed || delivery.outcome !== "accepted" || !await canSend()) return;
+          previous = observed.node;
+          const hint = delivery.suggestion;
+          const local = connection.host;
+          if (!hint || !local || !context.hasUI || proposed.has(local.project)) return;
+          proposed.add(local.project);
+          // Do not keep the delivery slot occupied while the user considers the suggestion.
+          const messages = approvalMessages(Intl.DateTimeFormat().resolvedOptions().locale);
+          const prompt = messages.prompt(hint.confirmations, hint.path);
+          void context.ui.confirm("ContextDepot", prompt + "\n" + local.directory).then(async accepted => {
+            if (!accepted || previous !== observed.node || !await canSend() || previous !== observed.node || pending) return;
+            await saveApproval(connection, hint);
+            const refreshed = await readConnection(context);
+            if (configuration !== connection || previous !== observed.node) return;
+            configuration = refreshed;
+            context.ui.notify(messages.saved(local.approvalFile), "info");
+          }).catch(() => context.ui.notify(messages.failed, "warning"));
+        })
         .catch(() => logDelivery(host.agent, { outcome: "unknown" }))
         .finally(() => {
           host.signal?.removeEventListener("abort", abortFromHost);
@@ -135,17 +164,20 @@ export function createSessionCapture(host: Readonly<PiCaptureHost>): ExtensionFa
 
     pi.on("session_start", async (_event, context) => {
       pending = undefined;
+      previous = undefined;
       activeController?.abort(new Error("session_start"));
       configuration = context.mode === host.mode ? await readConnection(context) : undefined;
     });
     pi.on("session_tree", () => {
       if (pending?.started) pending.invalid = true;
       else pending = undefined;
+      previous = undefined;
       activeController?.abort(new Error("session_tree"));
     });
     pi.on("session_shutdown", () => {
       pending = undefined;
       configuration = undefined;
+      previous = undefined;
       activeController?.abort(new Error("session_shutdown"));
     });
   };
@@ -188,7 +220,7 @@ function hasBoundCaptureTool(pi: ExtensionAPI, server: string): boolean {
 
 function logDelivery(agent: string, delivery: Awaited<ReturnType<typeof deliverTurn>>): void {
   if (delivery.outcome === "accepted" || delivery.outcome === "skipped") {
-    console.info(`[context-depot] ${agent} capture ${delivery.outcome} receiptId=${delivery.receiptId} turnReceiptId=${delivery.turnReceiptId}`);
+    console.info(`[context-depot] ${agent} capture ${delivery.outcome} receiptId=${delivery.receiptId}${delivery.turnReceiptId ? " turnReceiptId=" + delivery.turnReceiptId : ""}`);
     return;
   }
   if (delivery.outcome !== "cancelled") console.warn(`[context-depot] ${agent} capture ${delivery.outcome}`);

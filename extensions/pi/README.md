@@ -101,3 +101,48 @@ To stop automatic capture, remove the package in Pi or disable **ContextDepot Se
 - Retries are bounded and use the same deterministic idempotency identity. An uncertain timeout does not block the next chat turn.
 - The extension adds a short system-prompt note so the AI does not duplicate the automatic capture. It can use the existing host MCP tools and connection name for user-requested reads or status checks.
 - If you have a `turnReceiptId`, call `session_capture_status` on the original connection. `accepted` only confirms that the server queued the turn. `workspace_no_match` means no Workspace matched, not that the connection failed.
+
+### Local project bindings
+
+For dedicated checkouts only, create `context-depot-projects.json` beside the user-level `mcp.json`. Use canonical absolute directories and the exact configured server name, URL, authorized workspace path and ID. The longest matching directory wins. The extension sends only the workspace path and expected ID in explicit mode. It refuses conflicts, untrusted mapped projects, changed endpoints and servers without pin support. Restart after changes. Remove a mapping to return to automatic capture. Do not map the root of a shared repository.
+
+### 本地项目关联
+
+在用户级 `mcp.json` 同目录创建 `context-depot-projects.json`。仅为专属项目填写配置，多个目录可关联同一空间。使用解析符号链接后的绝对路径。按目录层级匹配最具体的一项，服务名和端点必须与当前连接一致。示例中的 ID 和地址需替换为实际配置。修改后重启宿主。
+
+```json
+[
+  {
+    "directory": "/example/repositories/context-depot",
+    "server": "context-depot",
+    "endpoint": "https://example.invalid/mcp",
+    "workspace": "projects/context-depot",
+    "id": "11111111-1111-4111-8111-111111111111"
+  }
+]
+```
+
+仅在受信任的工作目录使用显式绑定。宿主只传空间路径和预期 ID，不上传本地目录。重复映射、端点变更或服务端缺少 ID 校验能力时停止投递。删除对应配置后恢复自动模式。不要为跨项目根目录设置专属绑定。
+
+### 注册宿主与连续对话
+
+默认关闭。先升级服务端、应用 `WorkspaceRecovery` 和 `CaptureHostContinuity` 迁移并更新扩展。为每个可信宿主生成独立的随机 ID（32 位小写十六进制）和密钥（32 个随机字节编码为 64 位十六进制）。服务端通过安全配置注入 `CaptureHosts__<id>__KeyId`（现有 MCP 访问密钥的 UUID）与 `CaptureHosts__<id>__Secret`（独立宿主密钥）。在用户级 `mcp.json` 旁创建仅本人可读写的 `context-depot-host.json`，替换以下占位值后重启两端。不要把宿主密钥放入仓库、工具参数或公共请求头。
+
+```json
+{
+  "id": "<32-lowercase-hex>",
+  "secret": "<64-hex>",
+  "server": "context-depot",
+  "endpoint": "https://example.invalid/mcp"
+}
+```
+
+- 仅受信任目录、连接名和端点一致的完整自动回合参与。显式绑定优先。上一轮已移交且仍获授权时，「这个项目默认使用中文。」可以沿用其空间。「继续」或切换项目不沿用。切换分支、编辑已签名链上的任意祖先或重启会中断连续性。超过 512 个原生节点后停止继承。Pi 与 ThinkRail 分别确认目录关联。
+- 先在服务端开启待确认暂存。假设上一轮「session_capture 默认超时 60 秒。」仍因未匹配而等待，且只有 ContextDepot 的简介包含独立标识 `session_capture`。下一轮「上一轮的 session_capture 属于 ContextDepot。」可以触发原轮重新处理。两轮各自提取，已清理记录无法恢复。
+- 同一目录跨至少两个会话手动指定同一空间至少三次并移交后，下一次符合条件的投递可在宿主界面提示关联。共享目录请取消。确认仅对后续新回合生效。停止宿主，删除提示中指定的用户级 `context-depot-approved-<摘要>.json` 后重启即可解除。要停用连续对话，移除本地注册和服务端对应配置后重启两端。
+
+### Registered hosts and continuity
+
+Opt in only after upgrading both ends and applying the `WorkspaceRecovery` and `CaptureHostContinuity` migrations. Generate a random 32-character lowercase hex host ID and a separate random 32-byte secret encoded as hex per trusted host. Set server secrets `CaptureHosts__<id>__KeyId` (MCP key UUID) and `CaptureHosts__<id>__Secret`. Use the example above in a private `context-depot-host.json` next to the user-level `mcp.json`. Match the connection alias and endpoint exactly. Restart both ends. Keep secrets out of repositories and tool arguments.
+
+Only complete automatic turns in trusted directories qualify. “This project must use English.” can inherit the authorized workspace of the unchanged, promoted direct parent. With recovery enabled, “The previous turn about session_capture belongs to ContextDepot.” can resolve a still-waiting unmatched statement starting with that identifier when it uniquely occurs in the target description. Each turn retains its own evidence. Editing any signed ancestor or exceeding 512 native nodes breaks continuity. Three manual assignments to one workspace across two sessions can prompt for a future directory pin. Pi and ThinkRail require separate confirmation. Decline for shared directories. To unpin, stop the host, remove the indicated approval file and restart. Remove both registrations and restart both ends to disable continuity.

@@ -56,3 +56,8 @@ export const deliverTurn: typeof deliver = async (...args) => {
 export function loadCaptureConnection() {
   return { mcpServer: "fixture", endpoint: "https://fixture.invalid/mcp", headers: new Headers() };
 }
+
+/** Unregistered replay fixtures must never write local bindings. */
+export async function saveApproval(): Promise<never> {
+  throw new Error("Unexpected approval in unregistered fixture");
+}
