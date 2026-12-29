@@ -170,7 +170,17 @@ public sealed class CaptureActivityTests
             () => service.RelatedAsync(new("ref"), CancellationToken.None));
         await Assert.ThrowsAsync<ContextDepot.Application.Shared.Exceptions.ContextDepotApplicationException>(
             () => service.ReviewAsync(new(ReviewRef: "ref"), true, CancellationToken.None));
+        await Assert.ThrowsAsync<ContextDepot.Application.Shared.Exceptions.ContextDepotApplicationException>(
+            () => service.RecoverAsync(new("ref", "inspect"), CancellationToken.None));
         access.AllowInternalAccess();
+        foreach (var operation in new ContextDepot.Application.ActivityRecords.Dtos.WorkspaceRecoveryRequest[]
+        {
+            new("ref", "assign"), new("ref", "retry", "ticket", Guid.NewGuid(), Guid.NewGuid()),
+            new("ref", "ignore", "ticket", Guid.Empty), new("ref", "inspect", "ticket"),
+            new("ref", "create", "ticket", Guid.NewGuid())
+        })
+            await Assert.ThrowsAsync<ContextDepot.Application.Shared.Exceptions.ContextDepotApplicationException>(
+                () => service.RecoverAsync(operation, CancellationToken.None));
         foreach (var query in new ContextDepot.Application.ActivityRecords.Dtos.CaptureSessionQuery[]
         {
             new() { Reason = ["rejected.conflict"] }, new() { Reason = ["turn.retry"] },

@@ -24,6 +24,7 @@ function presentation(status: string) {
     case "failed":
     case "incomplete":
       return { Icon: CircleAlert, tone: "error" };
+    case "awaitingWorkspace":
     case "ambiguous":
     case "noMatch":
       return { Icon: FolderSearch, tone: "attention" };

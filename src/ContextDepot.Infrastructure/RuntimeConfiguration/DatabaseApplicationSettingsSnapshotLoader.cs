@@ -37,6 +37,12 @@ public sealed class DatabaseApplicationSettingsSnapshotLoader(
         Func<CancellationToken, Task> persist, CancellationToken cancellationToken)
     {
         using var lease = await LockAsync(cancellationToken);
+        if (request.WorkspaceRecoveryHours is int hours)
+        {
+            await persist(cancellationToken);
+            configurationProvider.PublishSessionMemory(Repositories.AgentSessionSettingsRepository.HoursKey, hours);
+            return;
+        }
         var (keyName, enabled) = Repositories.AgentSessionSettingsRepository.Setting(request);
         if (keyName == Repositories.AgentSessionSettingsRepository.ActivityEvidenceKey && !enabled)
         {

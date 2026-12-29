@@ -33,6 +33,12 @@ public sealed class Workspace
 
     public string Slug { get; private set; } = string.Empty;
 
+    /// <summary>Explicit project spellings for capture routing only.</summary>
+    public string[] ProjectAliases { get; private set; } = [];
+
+    /// <summary>Replace confirmed spellings without changing the workspace identity.</summary>
+    public void SetProjectAliases(string[] aliases) => ProjectAliases = aliases;
+
     public string? Description { get; private set; }
 
     public string MetadataJson { get; private set; } = "{}";
@@ -53,6 +59,7 @@ public sealed class Workspace
 
     public void Update(string name, string? description, string metadataJson, DateTimeOffset now)
     {
+        if (Name != name) ProjectAliases = [];
         Name = name;
         Description = description;
         MetadataJson = metadataJson;
@@ -61,6 +68,7 @@ public sealed class Workspace
 
     public void UpdateDetails(string name, string slug, string? description, DateTimeOffset now)
     {
+        if (Slug != slug) ProjectAliases = [];
         Slug = slug;
         Update(name, description, MetadataJson, now);
     }

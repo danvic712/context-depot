@@ -162,6 +162,18 @@ npx skills add danvic712/context-depot --skill context-depot --global
 | Pi | [ContextDepot Pi Package](#pi-与-thinkrail-扩展) |
 | ThinkRail | [ContextDepot 扩展](#pi-与-thinkrail-扩展) |
 
+### 空间匹配与补录
+
+已注册的 Pi 和 ThinkRail 可在同一分支沿用直接父回合的空间、用明确澄清补录上一轮，并在多次人工指定后建议固定目录。默认关闭，见[注册与撤销](extensions/pi/README.md#注册宿主与连续对话)。Codex 两阶段 Hook 继续使用单轮匹配或专属绑定。
+
+升级前先备份数据库。迁移 `20261228145647_WorkspaceRecovery` 新增空间别名与路由恢复字段，再应用 `20261228231514_CaptureHostContinuity` 添加宿主关联字段。暂存默认关闭。所有消费者升级后再开启。降级前关闭暂存并确认没有待确认或正在恢复的回合。
+
+1. 在空间详情打开「项目关联」，每行填写一个明确别名，最多 12 个。简介中的业务关键词帮助召回，不能单独决定写入。
+2. 在「设置 → 会话记忆」启用捕获和「暂存未匹配回合」，选择 1 至 24 小时。时限从首次接纳开始，受原保留期限制。缩短时限或关闭会清理超出范围的等待正文。
+3. 在「活动追踪 → 会话捕获」筛选「待确认空间」，展开会话并点击「指定空间」。选择同一项目的回合，核对可用空间后确认并提取。项目元数据发生变化且仍有尝试次数时可重新匹配。刷新查看新增、复用、未识别长期知识或失败。已经清理正文的旧记录不能恢复。
+
+Codex 专属项目可从「项目关联」复制绑定字段，在已有 Hook 模板的两个 `input` 中同时替换 `workspaceMode` 并添加 `workspace`、`expectedWorkspaceId`。仅用于支持该参数的服务端。不要并行启用全局自动和项目显式两套 Hook。从 Vault 等多项目目录工作时保留自动模式。Pi 与 ThinkRail 见[本地项目关联](extensions/pi/README.md#本地项目关联)。
+
 ### Codex 原生 MCP Hook
 
 Codex 会在提交提问和结束回合时分别发送可见的提问、回复和会话标识。ContextDepot 处理完整回合，复用匹配的已授权空间。当用户原话支持长期记忆且权限允许时，也可以创建项目空间。

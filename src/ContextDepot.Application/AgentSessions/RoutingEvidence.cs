@@ -7,11 +7,39 @@ namespace ContextDepot.Application.AgentSessions;
 /// <summary>Exclude quoted material, instructions to the router and comparison-only mentions.</summary>
 public static partial class RoutingEvidence
 {
+    private const RegexOptions Rules = RegexOptions.NonBacktracking | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant;
+    private const string PriorSubject = @"^(?:(?:上一轮|上轮|之前|刚才)(?:讨论|说|提到)了?|不是|并非)";
+    private const string Clause = @"[^，,。！？；;\r\n]*";
+
+    [GeneratedRegex(PriorSubject + Clause + @"[，,；;]\s*(?:(?:现在|这次|本轮)?(?:改为|换成|切换到|改成)|而是|请给|请为)", Rules)]
+    private static partial Regex SubjectChange();
+
+    [GeneratedRegex(PriorSubject, Rules)]
+    private static partial Regex ExcludedSubject();
+
+    private const string Negation = @"(?:不要|请勿|别再|禁止|无需|不用|不应|不允许|暂不|不能|^别)";
+    private const string Assignment = @"(?:分配|归入|归到|指派|关联到|绑定到|推荐|补录)";
+    private const string Record = @"(?:记录|空间|对话|这轮|本轮|回合)";
+
+    [GeneratedRegex(Negation + Clause +
+        "(?:" + Assignment + Clause + Record + "|" + Record + Clause + Assignment +
+        @")|^\s*(?:暂时|现在|先|请)?\s*" + Negation + @"\s*(?:自动)?(?:分配|归入|归到|绑定到|补录)", Rules)]
+    private static partial Regex AssignmentRefusal();
+
+    /// <summary>Ignore quoted examples when checking for an explicit request to withhold assignment.</summary>
+    public static bool RefusesAssignment(string user) => AssignmentRefusal().IsMatch(Quoted().Replace(user, " "));
+
+    /// <summary>Only an explicit correction allows dropping a leading historical or excluded subject.</summary>
+    public static bool ChangesSubject(string user) => SubjectChange().IsMatch(Quoted().Replace(user, " ").Trim());
+
     /// <summary>Remove examples, quoted material and routing directives before workspace selection.</summary>
     public static string Topic(string user)
     {
         var text = Quoted().Replace(user, " ");
-        return Directive().IsMatch(text) ? string.Empty : Comparison().Replace(text, " ").Trim();
+        if (Directive().IsMatch(text) || AssignmentRefusal().IsMatch(text)) return string.Empty;
+        var current = SubjectChange().Replace(text.Trim(), string.Empty).Trim();
+        if (ExcludedSubject().IsMatch(current)) return string.Empty;
+        return Comparison().Replace(current, " ").Trim();
     }
 
     /// <summary>Check topic evidence independently of the ranking score.</summary>
@@ -20,9 +48,13 @@ public static partial class RoutingEvidence
         var topic = Topic(user);
         if (!topic.Contains(quote, StringComparison.Ordinal)) return false;
         var w = candidate.Workspace;
-        if (topic.Trim(' ', '.', '。').Equals(w.Name, StringComparison.OrdinalIgnoreCase) ||
+        if (w.Aliases?.Any(a => topic.Trim(' ', '.', '。').Equals(a, StringComparison.OrdinalIgnoreCase)) == true ||
+            topic.Trim(' ', '.', '。').Equals(w.Name, StringComparison.OrdinalIgnoreCase) ||
             topic.Trim(' ', '.', '。').Equals(w.Path, StringComparison.OrdinalIgnoreCase)) return false;
-        if (RoutingCandidatePolicy.ContainsExact(quote, w.Name) || RoutingCandidatePolicy.ContainsExact(quote, w.Path)) return true;
+        bool Matches(string name) => RoutingCandidatePolicy.ContainsExact(topic, name) &&
+            RoutingCandidatePolicy.ContainsExact(quote, name);
+        if (Matches(w.Name) || Matches(w.Path) || w.Aliases?.Any(Matches) == true) return true;
+        if (ChangesSubject(user)) return false;
         var hits = BootstrapQueryTokenizer.CountMatches(BootstrapQueryTokenizer.Tokenize(quote),
             BootstrapQueryTokenizer.Tokenize($"{w.Path} {w.Name} {w.Description}"));
         // Similarity ranks candidates but cannot identify a workspace on its own.
@@ -41,11 +73,26 @@ public static partial class RoutingEvidence
     [GeneratedRegex(@"^[a-z][\w.-]*\s*(?:项目|使用|采用|的|uses?\b|requires?\b)|\b(?:project|for)\s+[a-z]", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex NamedSubject();
 
-    /// <summary>Reject explicit joint subjects even when one is absent from the authorized pool.</summary>
-    public static bool JointSubject(string topic, string name) =>
-        Joint().Matches(topic).Any(m => m.Groups[1].Value.Equals(name, StringComparison.OrdinalIgnoreCase) ||
-            m.Groups[2].Value.Equals(name, StringComparison.OrdinalIgnoreCase));
+    /// <summary>Check each known spelling, even when the other subject is outside the grant.</summary>
+    public static bool JointSubject(string topic, RoutingWorkspace workspace) =>
+        JointSubject(topic, workspace.Name) || JointSubject(topic, workspace.Path) ||
+        workspace.Aliases?.Any(alias => JointSubject(topic, alias)) == true;
 
-    [GeneratedRegex(@"([\w.-]+?)\s*(?:和|与|及|、|\band\b|&)\s*([\w.-]+)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.NonBacktracking)]
+    /// <summary>Compare whole names on either side of a conjunction, including multi-word project aliases.</summary>
+    public static bool JointSubject(string topic, string name)
+    {
+        if (!RoutingCandidatePolicy.ContainsExact(topic, name)) return false;
+        foreach (Match match in Joint().Matches(topic))
+        {
+            var left = topic.AsSpan(0, match.Index).TrimEnd();
+            var right = topic.AsSpan(match.Index + match.Length).TrimStart();
+            if (left.IsEmpty || right.IsEmpty) continue;
+            if (left.EndsWith(name, StringComparison.OrdinalIgnoreCase) ||
+                right.StartsWith(name, StringComparison.OrdinalIgnoreCase)) return true;
+        }
+        return false;
+    }
+
+    [GeneratedRegex(@"和|与|及|、|\band\b|&", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.NonBacktracking)]
     private static partial Regex Joint();
 }

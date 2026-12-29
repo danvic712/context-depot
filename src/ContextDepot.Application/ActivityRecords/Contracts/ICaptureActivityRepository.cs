@@ -5,6 +5,9 @@ namespace ContextDepot.Application.ActivityRecords.Contracts;
 /// <summary>Management-only, consistent reads of local call results and retained rounds.</summary>
 public interface ICaptureActivityRepository
 {
+    /// <summary>Check visibility, lock and recover one waiting turn.</summary>
+    Task<WorkspaceRecoveryResult> RecoverAsync(WorkspaceRecoveryRequest request, CancellationToken ct);
+
     /// <summary>Authorize one candidate group and run the operation within its storage transaction.</summary>
     Task<CaptureReviewResponse> InReviewTransactionAsync(CaptureReviewRequest request,
         Func<CaptureReviewSession, Task<CaptureReviewResponse>> operation, CancellationToken ct);

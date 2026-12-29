@@ -27,6 +27,50 @@ namespace ContextDepot.Controllers;
 public sealed class WorkspacesController(OverviewAppService service, WorkspaceBrowserAppService browser,
     DocumentManagementAppService documents) : ControllerBase
 {
+    /// <summary>Read project routing metadata for an existing workspace.</summary>
+    /// <param name="id">Authorized workspace identifier.</param>
+    /// <param name="secrets">Application safety policy.</param>
+    /// <param name="ct">Request cancellation token.</param>
+    /// <returns>Confirmed aliases, description and last update time.</returns>
+    /// <response code="200">Current metadata.</response>
+    /// <response code="403">Management access required.</response>
+    /// <response code="404">Workspace unavailable.</response>
+    [HttpGet("{id:guid}/project")]
+    [ProducesResponseType<ProjectAssociation>(200)]
+    [ProducesResponseType<ProblemDetails>(403)]
+    [ProducesResponseType<ProblemDetails>(404)]
+    public Task<ProjectAssociation> GetProjectAsync(Guid id,
+        [FromServices] Application.Shared.Safety.Contracts.ISecretDetector secrets, CancellationToken ct)
+    {
+        Middlewares.WebManagementRequestGuard.RequireManagementRequest(HttpContext);
+        return browser.ProjectAsync(id, null, secrets, ct);
+    }
+
+    /// <summary>Replace confirmed aliases and description for this workspace.</summary>
+    /// <remarks>Requires X-ContextDepot-Management set to web. Empty aliases remove all associations.</remarks>
+    /// <param name="id">Authorized workspace identifier.</param>
+    /// <param name="change">New values and previous update timestamp.</param>
+    /// <param name="secrets">Application safety policy.</param>
+    /// <param name="ct">Request cancellation token.</param>
+    /// <returns>Updated workspace routing metadata.</returns>
+    /// <response code="200">Changes saved.</response>
+    /// <response code="400">Invalid or unsafe metadata.</response>
+    /// <response code="403">Management access required.</response>
+    /// <response code="404">Workspace unavailable.</response>
+    /// <response code="409">Workspace changed. Reload before saving.</response>
+    [HttpPut("{id:guid}/project")]
+    [ProducesResponseType<ProjectAssociation>(200)]
+    [ProducesResponseType<ProblemDetails>(400)]
+    [ProducesResponseType<ProblemDetails>(403)]
+    [ProducesResponseType<ProblemDetails>(404)]
+    [ProducesResponseType<ProblemDetails>(409)]
+    public Task<ProjectAssociation> SaveProjectAsync(Guid id, [FromBody] ProjectAssociation change,
+        [FromServices] Application.Shared.Safety.Contracts.ISecretDetector secrets, CancellationToken ct)
+    {
+        Middlewares.WebManagementRequestGuard.RequireManagementRequest(HttpContext);
+        return browser.ProjectAsync(id, change, secrets, ct);
+    }
+
     /// <summary>
     /// Finds spaces matching the requested conditions within the current authorization scope.
     /// </summary>

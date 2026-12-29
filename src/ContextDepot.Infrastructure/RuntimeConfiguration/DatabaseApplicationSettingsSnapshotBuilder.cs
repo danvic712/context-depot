@@ -34,6 +34,7 @@ public sealed class DatabaseApplicationSettingsSnapshotBuilder
             [ActivityCollectionSetting.Key] = ActivityCollectionSetting.Key,
             [ActivityCollectionSetting.IncludeKnowledgeDetailsKey] = ActivityCollectionSetting.IncludeKnowledgeDetailsKey
         };
+        keys.Add(Repositories.AgentSessionSettingsRepository.HoursKey, Repositories.AgentSessionSettingsRepository.HoursKey);
         foreach (var key in Repositories.AgentSessionSettingsRepository.CaptureKeys) keys.Add(key, key);
         return keys;
     }
@@ -78,6 +79,9 @@ public sealed class DatabaseApplicationSettingsSnapshotBuilder
         try
         {
             using var document = JsonDocument.Parse(valueJson);
+            if (key.Equals(Repositories.AgentSessionSettingsRepository.HoursKey, StringComparison.OrdinalIgnoreCase) &&
+                (document.RootElement.ValueKind != JsonValueKind.Number || !document.RootElement.TryGetInt32(out var hours) || hours is < 1 or > 24))
+                throw new InvalidOperationException(InfrastructureErrorCodes.ApplicationSettingValueInvalid);
             if ((Repositories.AgentSessionSettingsRepository.CaptureKeys.Contains(key, StringComparer.OrdinalIgnoreCase) ||
                 key.Equals(ActivityCollectionSetting.Key, StringComparison.OrdinalIgnoreCase) ||
                 key.Equals(ActivityCollectionSetting.IncludeKnowledgeDetailsKey, StringComparison.OrdinalIgnoreCase)) &&

@@ -171,6 +171,11 @@ export function CaptureQuality({
         window.matchMedia("(max-width: 640px)").matches),
   );
   const o = data.overview;
+  const routing = o?.routing;
+  const rate = (n: number, total: number) =>
+    total
+      ? n + "/" + total + " (" + ((100 * n) / total).toFixed(1) + "%)"
+      : "—";
   const apply = (result?: string, reason?: string[]) =>
     submit({
       ...query,
@@ -231,7 +236,7 @@ export function CaptureQuality({
               <Button
                 type="button"
                 variant="ghost"
-                className="min-h-11 w-full justify-start gap-2 px-0 text-left text-[15px] font-semibold has-[>svg]:px-0"
+                className="min-h-11 w-full justify-start gap-2 px-0 text-left text-[15px] font-semibold hover:bg-transparent dark:hover:bg-transparent hover:text-primary has-[>svg]:px-0"
               >
                 <ChartNoAxesColumn className="size-[18px] text-primary" />
                 {t("quality")}
@@ -249,9 +254,35 @@ export function CaptureQuality({
               </Button>
             </CollapsibleTrigger>
             <CollapsibleContent className="activity-disclosure">
+              {routing && (
+                <section className="flex flex-wrap items-center gap-3 py-2 text-sm">
+                  <span>
+                    {t("firstRate")} {rate(routing.first, routing.eligible)}
+                  </span>
+                  <span>
+                    {t("currentRate")} {rate(routing.current, routing.eligible)}
+                  </span>
+                  <span>
+                    {t("recoveryRate")}{" "}
+                    {rate(routing.recovered, routing.finished)}
+                  </span>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={dirty || !routing.waiting}
+                    onClick={() => apply("awaitingWorkspace")}
+                  >
+                    {t("awaitingWorkspace")} · {routing.waiting}
+                  </Button>
+                </section>
+              )}
+              <p className="mb-1 text-xs text-muted-foreground">
+                {t("qScope")}
+              </p>
               <section
                 aria-label={t("qScope")}
-                title={t("qScope")}
+
                 className="quality-metrics"
               >
                 {metrics.map(([Icon, key, result, count, items, sessions]) => (
@@ -260,7 +291,7 @@ export function CaptureQuality({
                     type="button"
                     key={key}
                     disabled={dirty}
-                    className="h-auto justify-start whitespace-normal font-normal"
+                    className="h-auto justify-start whitespace-normal font-normal hover:bg-transparent dark:hover:bg-transparent"
                     data-metric={result ?? "total"}
                     aria-pressed={!!result && query.result === result}
                     onClick={() => apply(result)}

@@ -20,6 +20,7 @@ internal sealed class CaptureSessionGroup
     public bool Waiting { get; init; }
     public bool Failed { get; init; }
     public bool Unknown { get; init; }
+    public bool Awaiting { get; init; }
     public bool Unmatched { get; init; }
 
     internal static IQueryable<CaptureReadRow> InScope(IQueryable<CaptureReadRow> rows, string groupId, CaptureLocator scope)
@@ -43,6 +44,7 @@ internal sealed class CaptureSessionGroup
             Total = g.Count(), Created = g.Sum(x => x.Created), Reused = g.Sum(x => x.Reused),
             Excluded = g.Sum(x => x.Excluded), Waiting = g.Any(x => x.Waiting),
             Failed = g.Any(x => x.Status == "failed" || x.Status == "incomplete"),
+            Awaiting = g.Any(x => x.Status == "awaitingWorkspace"),
             Unmatched = g.Any(x => x.Status == "noMatch" || x.Status == "ambiguous"),
             Unknown = g.Any(x => x.Status == "unknown")
         });
@@ -52,6 +54,7 @@ internal sealed class CaptureSessionGroup
             CaptureResultFilter.HasReused => groups.Where(x => x.Reused > 0),
             CaptureResultFilter.HasCreated => groups.Where(x => x.Created > 0),
             CaptureResultFilter.HasExclusions => groups.Where(x => x.Excluded > 0),
+            CaptureResultFilter.Awaiting => groups.Where(x => x.Awaiting),
             CaptureResultFilter.Unmatched => groups.Where(x => x.Unmatched),
             CaptureResultFilter.Waiting => groups.Where(x => x.Waiting),
             CaptureResultFilter.Failed => groups.Where(x => x.Failed),

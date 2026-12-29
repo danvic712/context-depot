@@ -8,7 +8,8 @@ public sealed class SaveAgentSessionSettingsRequestValidator : AbstractValidator
 {
     public SaveAgentSessionSettingsRequestValidator()
     {
-        RuleFor(request => request).Must(request => request.Changes().Count() == 1)
+        RuleFor(request => request).Must(request => request.WorkspaceRecoveryHours is int hours
+            ? hours is >= 1 and <= 24 && !request.Changes().Any() : request.Changes().Count() == 1)
             .WithErrorCode(ApplicationErrorCodes.InvalidRequest)
             .WithMessage(ApplicationErrorCodes.InvalidRequest);
     }

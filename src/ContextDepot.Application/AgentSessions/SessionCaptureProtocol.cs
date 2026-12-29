@@ -11,6 +11,9 @@ public static class SessionCaptureProtocol
     public static NormalizedSessionCapture Normalize(SessionCaptureRequest request)
     {
         var workspaceMode = request.WorkspaceMode ?? "explicit";
+        if (request.ExpectedWorkspaceId.HasValue &&
+            (workspaceMode != "explicit" || request.SchemaVersion != 2 || request.ExpectedWorkspaceId == Guid.Empty))
+            throw Invalid();
         if (workspaceMode is not ("explicit" or "auto") ||
             (workspaceMode == "auto" && (request.SchemaVersion != 2 || request.Workspace is not null || request.SessionId is not null)))
             throw Invalid();

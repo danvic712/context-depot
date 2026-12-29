@@ -5,4 +5,4 @@ public sealed record RouteLease(RouteLocator Locator, Guid LeaseToken, DateTimeO
     DateTimeOffset ExpiresAt, string UserContent, string UserContentHash,
     string? EncryptedRoutingVector = null, string? RoutingVectorHash = null,
     string? RoutingEmbeddingFingerprint = null, string? AssistantContent = null, string? EncryptedProgress = null,
-    string? ResolverVersion = null);
+    string? ResolverVersion = null, bool ExistingOnly = false);

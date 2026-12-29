@@ -10,6 +10,7 @@ namespace ContextDepot.Application.ActivityRecords.Dtos;
 /// <param name="Exclusions">Turns with skipped or rejected candidates and total exclusions.</param>
 /// <param name="Failures">Failed or incomplete turns and affected sessions.</param>
 /// <param name="Reasons">Nonzero public reason counts ordered by affected turns.</param>
+/// <param name="Routing">Automatic routing totals when the full scope is visible.</param>
 public sealed record CaptureOverview(
     [property: Description("Distinct visible logical turns in this bucket.")] int TurnCount,
     [property: Description("Distinct sessions with at least one affected turn.")] int SessionCount,
@@ -17,4 +18,5 @@ public sealed record CaptureOverview(
     [property: Description("Turns with reuse and total entries reused.")] CaptureMetric Reused,
     [property: Description("Turns with skipped or rejected candidates and total exclusions.")] CaptureMetric Exclusions,
     [property: Description("Failed or incomplete turns and affected sessions.")] CaptureMetric Failures,
-    [property: Description("Nonzero public reason counts ordered by affected turns.")] CaptureReasonCount[] Reasons);
+    [property: Description("Nonzero public reason counts ordered by affected turns.")] CaptureReasonCount[] Reasons,
+    [property: Description("Routing counts for all workspaces.")] WorkspaceRoutingCounts? Routing = null);

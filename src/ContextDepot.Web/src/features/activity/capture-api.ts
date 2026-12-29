@@ -16,6 +16,7 @@ export const resultFilters = [
   "hasReused",
   "hasExclusions",
   "unmatched",
+  "awaitingWorkspace",
   "waiting",
   "failed",
   "unknown",
@@ -127,6 +128,7 @@ function parseTurn(value: unknown, startedAt: number, asOf: unknown) {
       : undefined,
     phases: list(r.phases).map(responseText),
     routingState: text(r.routingState),
+    workspaceSource: text(r.workspaceSource),
     processingStage: text(r.processingStage),
     nextAttemptAt: r.nextAttemptAt ? responseDate(r.nextAttemptAt) : undefined,
     result: conclusion(r.result),
@@ -334,7 +336,18 @@ function parseOverview(value: unknown) {
       count: responseCount(failure ? m.sessionCount : m.itemCount),
     };
   };
+  const routing = r.routing ? responseRecord(r.routing) : null;
   return {
+    routing: routing
+      ? {
+          eligible: responseCount(routing.eligible),
+          first: responseCount(routing.first),
+          current: responseCount(routing.current),
+          waiting: responseCount(routing.waiting),
+          finished: responseCount(routing.finished),
+          recovered: responseCount(routing.recovered),
+        }
+      : null,
     turnCount: responseCount(r.turnCount),
     sessionCount: responseCount(r.sessionCount),
     created: metric(r.created),
@@ -418,6 +431,60 @@ export function captureReview(review: CandidateReview, signal: AbortSignal) {
         outcome: responseText(r.outcome),
         issueId: resolve ? responseText(r.issueId) : undefined,
         review: resolve ? undefined : parseReview(r.review, startedAt),
+      };
+    },
+  });
+}
+
+/** Inspect or apply a single versioned workspace decision. Never put references in URLs. */
+export function recoverWorkspace(
+  turnRef: string,
+  signal: AbortSignal,
+  operation?: {
+    action: "assign" | "retry" | "ignore";
+    confirmation: string;
+    requestId: string;
+    workspaceId?: string;
+  },
+) {
+  const startedAt = Date.now();
+  return httpRequest({
+    url: root + "/turn/workspace",
+    method: "POST",
+    headers,
+    signal,
+    data: { turnRef, ...(operation ?? { action: "inspect" }) },
+    parse: (value) => {
+      const r = responseRecord(value);
+      const status = responseText(r.status);
+      if (operation) {
+        if (status !== (operation.action === "ignore" ? "ignored" : "accepted"))
+          throw new Error("Unavailable");
+        return null;
+      }
+      const until = responseDate(r.until);
+      const ticketUntil = responseDate(r.ticketUntil);
+      if (status !== "waiting" || Date.parse(ticketUntil) > Date.parse(until))
+        throw new Error("Invalid recovery ticket");
+      return {
+        topic: text(r.topic),
+        suggestedWorkspaceId: text(r.suggestedWorkspaceId),
+        confirmation: responseText(r.confirmation),
+        until,
+        ticketUntil,
+        deadline:
+          r.asOf == null
+            ? Date.parse(ticketUntil)
+            : captureDeadline(startedAt, responseDate(r.asOf), ticketUntil),
+        reason:
+          r.reason === "no_subject" || r.reason === "no_candidates"
+            ? r.reason
+            : undefined,
+        ambiguous: flag(r.ambiguous),
+        canRetry: flag(r.canRetry),
+        choices: Object.entries(responseRecord(r.choices)).map(
+          ([value, path]) => ({ value, label: responseText(path) }),
+        ),
       };
     },
   });

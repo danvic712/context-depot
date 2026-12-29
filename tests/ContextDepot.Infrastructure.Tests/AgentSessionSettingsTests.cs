@@ -166,6 +166,7 @@ public sealed class AgentSessionSettingsTests
         }).ToList();
         foreach (var key in AgentSessionSettingsRepository.CaptureKeys.Except([AgentSessionSettingsRepository.EnabledKey]))
             records.Add(new() { Key = key, ValueJson = "false" });
+        records.Add(new() { Key = AgentSessionSettingsRepository.HoursKey, ValueJson = "24" });
         if (enabled is not null) records.Add(new() { Key = "AgentSessions:Enabled", ValueJson = enabled });
         var activity = new AddOtlpActivityRecords().UpOperations.OfType<InsertDataOperation>()
             .Single(operation => operation.Table == "application_settings");
@@ -182,7 +183,7 @@ public sealed class AgentSessionSettingsTests
         records.Single(record => record.Key == "Retrieval:Search:DefaultLimit").ValueJson = "17";
         var snapshot = new DatabaseApplicationSettingsSnapshotBuilder().Build(records);
 
-        Assert.Equal(24, snapshot.Count);
+        Assert.Equal(26, snapshot.Count);
         Assert.Equal("false", snapshot[ActivityCollectionKey]);
         Assert.Equal("dark", snapshot["ContextDepot:Appearance:Theme"]);
         Assert.Equal("17", snapshot["ContextDepot:Retrieval:Search:DefaultLimit"]);
@@ -453,7 +454,7 @@ public sealed class AgentSessionSettingsTests
         Assert.Contains(sql, upgrade);
         Assert.Contains(rollback, downgrade);
         Assert.Contains("WHERE (id, normalized_key) IN", rollback);
-        foreach (var key in AgentSessionSettingsRepository.CaptureKeys.Except([AgentSessionSettingsRepository.EnabledKey, "AgentSessions:AllowActivityEvidence"]))
+        foreach (var key in AgentSessionSettingsRepository.CaptureKeys.Except([AgentSessionSettingsRepository.EnabledKey, "AgentSessions:AllowActivityEvidence", "AgentSessions:EnableWorkspaceRecovery"]))
         {
             Assert.Contains($"'{key}', 'false'::jsonb", sql);
             Assert.Contains(key.ToLowerInvariant(), rollback);
@@ -482,7 +483,7 @@ public sealed class AgentSessionSettingsTests
 
         var snapshot = new DatabaseApplicationSettingsSnapshotBuilder().Build(records);
 
-        Assert.Equal(24, snapshot.Count);
+        Assert.Equal(26, snapshot.Count);
         Assert.False(snapshot.ContainsKey("ContextDepot:IndexRepair:PollIntervalSeconds"));
     }
 
@@ -500,7 +501,7 @@ public sealed class AgentSessionSettingsTests
 
         var snapshot = new DatabaseApplicationSettingsSnapshotBuilder().Build(records);
 
-        Assert.Equal(24, snapshot.Count);
+        Assert.Equal(26, snapshot.Count);
         Assert.DoesNotContain(snapshot.Keys, item => item.Contains("PollIntervalSeconds", StringComparison.OrdinalIgnoreCase));
     }
 

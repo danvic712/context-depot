@@ -20,6 +20,8 @@ internal sealed class CaptureReadRow
     public required string Slots { get; init; }
     public string? Code { get; init; }
     public string? Stage { get; init; }
+    public string? InitialRouting { get; init; }
+    public string? RecoveryAction { get; init; }
     public string? Routing { get; init; }
     public bool HasUser { get; init; }
     public bool HasAssistant { get; init; }

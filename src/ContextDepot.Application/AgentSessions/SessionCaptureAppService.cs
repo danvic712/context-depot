@@ -54,10 +54,12 @@ public sealed class SessionCaptureAppService(IOptionsMonitor<SessionCaptureOptio
                 CreatedAt = now,
                 ContentPurgedAt = sensitive ? now : null
             }).ToArray();
-            return await inbox.AcceptAsync(new(inboxMessages, sensitive, now.AddHours(options.CurrentValue.RetentionHours)), cancellationToken);
+            return await inbox.AcceptAsync(new(inboxMessages, sensitive, now.AddHours(options.CurrentValue.RetentionHours),
+                request.Mode == "turn" && request.ClientSessionId != null && request.TurnId != null ? request.EventId : null), cancellationToken);
         }
         var workspace = await workspaces.ResolveAsync(request.Workspace!, cancellationToken);
-        if (workspace is null || workspace.Path != request.Workspace || !access.CanAccess(workspace.Id))
+        if (workspace is null || workspace.Path != request.Workspace || !access.CanAccess(workspace.Id) ||
+            request.ExpectedWorkspaceId is Guid expected && workspace.Id != expected)
             throw new ContextDepotApplicationException(ApplicationErrorCodes.WorkspaceUnavailable);
         if (capture.Messages.Count == 1 && string.IsNullOrWhiteSpace(capture.Messages[0].Content))
             return new("skipped");

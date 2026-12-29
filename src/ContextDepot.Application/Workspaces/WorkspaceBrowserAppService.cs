@@ -11,6 +11,21 @@ public sealed class WorkspaceBrowserAppService(
     IWorkspaceBrowserRepository repository,
     TimeProvider timeProvider)
 {
+    /// <summary>Read or validate confirmed project spellings before updating routing metadata.</summary>
+    public Task<ProjectAssociation> ProjectAsync(Guid id, ProjectAssociation? change,
+        Shared.Safety.Contracts.ISecretDetector secrets, CancellationToken ct)
+    {
+        if (change is null) return repository.ProjectAsync(id, null, ct);
+        var safety = new AgentSessions.ExtractionPlanValidator(secrets);
+        if (change.Aliases is not { Length: <= 12 } ||
+            change.Aliases.Any(a => string.IsNullOrWhiteSpace(a) || a.Trim().Length is < 2 or > 80 ||
+                !a.All(c => char.IsLetterOrDigit(c) || " ._+-".Contains(c)) || !a.Any(char.IsLetter) || !safety.CanSend(a)) ||
+            change.Description?.Length > 500 || !safety.CanSend(change.Description))
+            throw new ContextDepotApplicationException(ApplicationErrorCodes.InvalidRequest);
+        var aliases = change.Aliases.Select(a => a.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+        return repository.ProjectAsync(id, change with { Aliases = aliases, Description = change.Description?.Trim() }, ct);
+    }
+
     /// <summary>
     /// Returns a filtered, ordered directory within the caller’s workspace authorization scope.
     /// </summary>

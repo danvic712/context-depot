@@ -105,6 +105,7 @@ public static class ServiceCollectionExtensions
             SessionContentProtector>();
         services.AddScoped<ISessionRepository, SessionRepository>();
         services.AddScoped<ISessionCaptureRepository, SessionCaptureRepository>();
+        services.Configure<Dictionary<string, CaptureHostRegistration>>(configuration.GetSection("CaptureHosts"));
         services.AddScoped<ISessionCaptureInboxRepository, SessionCaptureInboxRepository>();
         services.AddScoped<ISessionCaptureStatusRepository, SessionCaptureStatusRepository>();
         services.AddScoped<SessionCapturePlanRepository>();

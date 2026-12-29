@@ -130,6 +130,9 @@ function SessionLine({
     primaryText = t("added", { count: row.createdCount });
   if (primary === "noneAccepted") primaryText = excluded;
   if (primary === "reuseOnly") primaryText = reused;
+  const awaiting = row.counts.find(
+    ([status]) => status === "awaitingWorkspace",
+  )?.[1];
   const source = sourceNames.get(row.source) ?? label("unknown");
   return (
     <li className="activity-trace-entry capture-session">
@@ -152,7 +155,7 @@ function SessionLine({
               {row.workspaceCount > 1
                 ? t("multiple")
                 : (row.workspaceLabel ?? t("unbound"))}
-              {row.hasUnbound && row.workspaceCount > 0
+              {row.hasUnbound && row.workspaceCount > 0 && !awaiting
                 ? " · " + t("unbound")
                 : ""}
             </strong>

@@ -8,6 +8,9 @@ namespace ContextDepot.Application.Workspaces.Contracts;
 /// </summary>
 public interface IWorkspaceBrowserRepository
 {
+    /// <summary>Read or conditionally update a workspace's project association.</summary>
+    Task<ProjectAssociation> ProjectAsync(Guid id, ProjectAssociation? change, CancellationToken ct);
+
     /// <summary>
     /// Filters and counts authorized spaces before applying ordering and pagination.
     /// </summary>

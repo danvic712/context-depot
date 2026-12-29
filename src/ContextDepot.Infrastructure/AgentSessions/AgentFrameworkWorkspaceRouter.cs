@@ -26,17 +26,25 @@ public sealed class AgentFrameworkWorkspaceRouter(IServiceProvider services,
             var inline = InlineProject.IsInline(lease.ResolverVersion);
             if (inline && InlineProject.Parse(lease.UserContent) is null)
                 return InlineProject.Abstain(lease.UserContent, lease.ResolverVersion!);
-            if (!inline && string.IsNullOrWhiteSpace(RoutingEvidence.Topic(lease.UserContent)))
-                return new("no_match", ResultCode: "no_match");
+            var topic = RoutingEvidence.Topic(lease.UserContent);
+            var correction = !inline && RoutingEvidence.ChangesSubject(lease.UserContent);
+            if (!inline && (string.IsNullOrWhiteSpace(topic) ||
+                correction && !lease.UserContent.Contains(topic, StringComparison.Ordinal)))
+                return new("no_match", ResultCode: "no_subject");
             var set = await candidates.GetCandidatesAsync(lease, scope, timeout.Token);
             RoutingWorkspace[]? parents = null;
-            if (!inline && lease.AssistantContent is not null && set.Outcome?.Decision is null or "no_match")
+            var aliasHit = set.Candidates.Any(c => c.Workspace.Aliases?.Any(a =>
+                RoutingCandidatePolicy.ContainsExact(topic, a)) == true);
+            if (!inline && !correction && !lease.ExistingOnly && !aliasHit && lease.AssistantContent is not null &&
+                set.Outcome?.Decision is null or "no_match")
             {
                 var eligible = set.Candidates.Select(c => c.Workspace)
                     .Concat(scope.Workspaces.Where(w => !w.Path.Contains('/'))).DistinctBy(w => w.Id).ToArray();
                 if (eligible.Length <= 12 && (eligible.Length > 0 || scope.CanCreateRootWorkspaces)) parents = eligible;
             }
-            if (set.Outcome is not null && (set.Outcome.Decision != "no_match" || parents is null)) return set.Outcome;
+            if (set.Outcome is not null && (set.Outcome.Decision != "no_match" || parents is null))
+                return set.Outcome.Decision == "no_match" && set.Candidates.Count == 0
+                    ? set.Outcome with { ResultCode = "no_candidates" } : set.Outcome;
             if ((set.Candidates.Count == 0 && parents is null) || set.Candidates.Count > 12 ||
                 set.Candidates.Any(c => !c.HasSupport || !scope.Workspaces.Any(w => w.Id == c.Workspace.Id)))
                 return new("permanent_failure", ResultCode: "invalid_routing_response");
@@ -44,7 +52,7 @@ public sealed class AgentFrameworkWorkspaceRouter(IServiceProvider services,
             if (client is null) return new("transient_failure", ResultCode: "chat_unavailable");
             var safety = new ExtractionPlanValidator(secrets);
             if (set.Candidates.Select(x => x.Workspace).Concat(parents ?? []).Any(w =>
-                !safety.CanSend(w.Name) || !safety.CanSend(w.Path) || !safety.CanSend(w.Description)))
+                w.Aliases?.Any(a => !safety.CanSend(a)) == true || !safety.CanSend(w.Name) || !safety.CanSend(w.Path) || !safety.CanSend(w.Description)))
                 return new("permanent_failure", ResultCode: "routing_unavailable");
             var reservation = await budget.TryReserveAsync(new(scope.KeyId, "route", lease.Locator.RouteId,
                 lease.LeaseToken), ProviderCallKind.RoutingChat, timeout.Token);
@@ -78,6 +86,7 @@ public sealed class AgentFrameworkWorkspaceRouter(IServiceProvider services,
             {
                 candidateId = $"c{i + 1}",
                 name = Prefix(c.Workspace.Name, 200),
+                aliases = c.Workspace.Aliases,
                 path = Prefix(c.Workspace.Path, 500),
                 description = Prefix(c.Workspace.Description ?? "", 1000),
                 truncated = c.Workspace.Name.Length > 200 || c.Workspace.Path.Length > 500 || c.Workspace.Description?.Length > 1000
@@ -91,7 +100,7 @@ public sealed class AgentFrameworkWorkspaceRouter(IServiceProvider services,
             });
             var prompt = inline
                 ? JsonSerializer.Serialize(new { user = lease.UserContent, candidates = metadata })
-                : JsonSerializer.Serialize(new { user = lease.UserContent, candidates = metadata, parents = parentMetadata });
+                : JsonSerializer.Serialize(new { user = correction ? topic : lease.UserContent, candidates = metadata, parents = parentMetadata });
             var response = await CaptureCall.RunAsync(metrics, ProviderCallKind.RoutingChat, () => agent.RunAsync(prompt,
                 options: new ChatClientAgentRunOptions
                 {
@@ -130,10 +139,10 @@ public sealed class AgentFrameworkWorkspaceRouter(IServiceProvider services,
                 return properties.Length == 1 ? new(decision.GetString()!, ResultCode: decision.GetString(), ResolverVersion: set.ResolverVersion) : Invalid();
             var explicitTargets = set.Candidates.Where(x => x.ExactName || x.ExactPath).ToArray();
             var inline = InlineProject.IsInline(set.ResolverVersion);
-            if (inline && decision.GetString() == "prepare") return Invalid();
+            if ((inline || RoutingEvidence.ChangesSubject(user)) && decision.GetString() == "prepare") return Invalid();
             var topic = RoutingEvidence.Topic(user);
             if (decision.GetString() is ("resolved" or "prepare") && (explicitTargets.Length > 1 ||
-                explicitTargets.Any(x => RoutingEvidence.JointSubject(topic, x.Workspace.Name))))
+                explicitTargets.Any(x => RoutingEvidence.JointSubject(topic, x.Workspace))))
                 return new("ambiguous", ResultCode: "workspace_ambiguous", ResolverVersion: set.ResolverVersion);
             if (decision.GetString() == "prepare")
             {

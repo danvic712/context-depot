@@ -22,6 +22,7 @@ internal static class CaptureQualityQuery
             CaptureResultFilter.HasExclusions => rows.Where(x => x.Excluded > 0),
             CaptureResultFilter.Waiting => rows.Where(x => x.Waiting),
             CaptureResultFilter.Failed => rows.Where(x => x.Status == "failed" || x.Status == "incomplete"),
+            CaptureResultFilter.Awaiting => rows.Where(x => x.Status == "awaitingWorkspace"),
             CaptureResultFilter.Unmatched => rows.Where(x => x.Status == "noMatch" || x.Status == "ambiguous"),
             CaptureResultFilter.Unknown => rows.Where(x => x.Status == "unknown"),
             _ => rows

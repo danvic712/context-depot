@@ -5,6 +5,7 @@ import {
   captureDeadline,
   captureTurns,
   captureSessions,
+  recoverWorkspace,
   captureReview,
 } from "../../src/features/activity/capture-api";
 import { httpClient } from "../../src/lib/http-client";
@@ -130,6 +131,14 @@ test("quality uses full-scope counts, clears disabled data and serializes repeat
   const metric = { turnCount: 2, itemCount: 3 };
   const overview = {
     turnCount: 86,
+    routing: {
+      eligible: 7,
+      first: 1,
+      current: 3,
+      waiting: 4,
+      finished: 2,
+      recovered: 2,
+    },
     sessionCount: 34,
     created: metric,
     reused: metric,
@@ -174,6 +183,7 @@ test("quality uses full-scope counts, clears disabled data and serializes repeat
     );
     expect(data.matchedTurnCount).toBe(8);
     expect(data.overview?.turnCount).toBe(86);
+    expect(data.overview?.routing).toEqual(overview.routing);
     expect(data.overview?.reasons[0].count).toBe(8);
     expect(data.data?.totalCount).toBe(6);
   } finally {
@@ -267,6 +277,59 @@ test("a submission receipt can shorten the review lifetime without relying on cl
     );
     expect(result.review?.deadline).toBeGreaterThanOrEqual(before + 3000);
     expect(result.review?.deadline).toBeLessThanOrEqual(Date.now() + 3000);
+  } finally {
+    httpClient.defaults.adapter = adapter;
+  }
+});
+
+test("workspace confirmation keeps protected references out of URLs and ignores unexpected payload fields", async () => {
+  const adapter = httpClient.defaults.adapter;
+  const signal = new AbortController().signal;
+  try {
+    httpClient.defaults.adapter = async (config) => {
+      expect(config.url).toBe("/activity/capture-sessions/turn/workspace");
+      expect(config.headers.get("X-ContextDepot-Management")).toBe("web");
+      const data = JSON.parse(config.data);
+      expect(data.turnRef).toBe("private");
+      return {
+        config,
+        status: 200,
+        statusText: "OK",
+        headers: {},
+        data:
+          data.action === "inspect"
+            ? {
+                status: "waiting",
+                confirmation: "token",
+                until: "2026-12-28T23:00:00Z",
+                ticketUntil: "2026-12-28T22:00:00Z",
+                asOf: "2026-12-28T21:58:00Z",
+                choices: { example: "memory" },
+                topic: "CD · 日志",
+                suggestedWorkspaceId: "example",
+                ambiguous: false,
+                canRetry: false,
+                raw: "never",
+              }
+            : { status: "accepted" },
+      };
+    };
+    const start = Date.now();
+    const ticket = await recoverWorkspace("private", signal);
+    expect(ticket?.deadline).toBeGreaterThanOrEqual(start + 120000);
+    expect(ticket?.deadline).toBeLessThanOrEqual(Date.now() + 120000);
+    expect(ticket?.choices).toEqual([{ value: "example", label: "memory" }]);
+    expect(ticket?.topic).toBe("CD · 日志");
+    expect(ticket?.suggestedWorkspaceId).toBe("example");
+    expect(ticket).not.toHaveProperty("raw");
+    expect(
+      await recoverWorkspace("private", signal, {
+        action: "assign",
+        confirmation: ticket!.confirmation,
+        requestId: "request",
+        workspaceId: "example",
+      }),
+    ).toBeNull();
   } finally {
     httpClient.defaults.adapter = adapter;
   }

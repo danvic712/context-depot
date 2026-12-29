@@ -148,7 +148,8 @@ public sealed class SessionCaptureCycleRunner(IServiceScopeFactory scopes,
                     snapshot.Workspaces.Count == 0 && !snapshot.CanCreateRootWorkspaces
                     ? new("permanent_failure", ResultCode: "skipped_unauthorized") :
                     await workScope.ServiceProvider.GetRequiredService<ISessionWorkspaceRouter>().RouteAsync(lease, snapshot, timeout.Token);
-                if (decision.Preparation is not null && InlineProject.IsInline(lease.ResolverVersion))
+                decision = decision with { ProjectRevision = WorkspaceRecoveryPolicy.Revision(snapshot) };
+                if (decision.Preparation is not null && (lease.ExistingOnly || InlineProject.IsInline(lease.ResolverVersion)))
                     decision = new("permanent_failure", ResultCode: "invalid_routing_response");
                 if (decision.Preparation is not null)
                 {

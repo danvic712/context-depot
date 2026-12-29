@@ -4,6 +4,8 @@ import { httpRequest } from "@/lib/http-client";
 export interface AgentSessionSettings {
   enabled: boolean;
   allowCaptureEvidence: boolean;
+  workspaceRecoveryHours: number;
+  enableWorkspaceRecovery: boolean;
   enableInlineProjectRouting: boolean;
   enableShortSummaries: boolean;
   enableDecisionReview: boolean;
@@ -17,15 +19,28 @@ export interface AgentSessionSettings {
 /** Writable fields accepted individually by the session settings endpoint. */
 export type SessionSettingSwitch = Exclude<
   keyof AgentSessionSettings,
-  "captureEvidenceAvailable"
+  "captureEvidenceAvailable" | "workspaceRecoveryHours"
 >;
 
+/** Enforce the same retention bounds as the server. */
+function recoveryHours(value: unknown) {
+  if (
+    typeof value !== "number" ||
+    !Number.isInteger(value) ||
+    value < 1 ||
+    value > 24
+  )
+    throw new Error("Invalid confirmation window");
+  return value;
+}
 /** Require all stored switches and server readiness. Discard any additional fields. */
 export function parseAgentSessionSettings(data: unknown): AgentSessionSettings {
   const settings = object(data);
   return {
     enabled: boolean(settings.enabled),
     allowCaptureEvidence: boolean(settings.allowCaptureEvidence),
+    workspaceRecoveryHours: recoveryHours(settings.workspaceRecoveryHours),
+    enableWorkspaceRecovery: boolean(settings.enableWorkspaceRecovery),
     enableInlineProjectRouting: boolean(settings.enableInlineProjectRouting),
     enableShortSummaries: boolean(settings.enableShortSummaries),
     enableDecisionReview: boolean(settings.enableDecisionReview),
@@ -47,9 +62,9 @@ export function getAgentSessionSettings(signal: AbortSignal) {
 }
 /** Submit exactly one switch and read back the confirmed settings. */
 export function saveAgentSessionSettings(
-  enabled: boolean,
+  enabled: boolean | number,
   signal: AbortSignal,
-  field: SessionSettingSwitch = "enabled",
+  field: SessionSettingSwitch | "workspaceRecoveryHours" = "enabled",
 ) {
   return httpRequest({
     method: "PUT",

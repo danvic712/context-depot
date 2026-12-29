@@ -8,6 +8,62 @@ namespace ContextDepot.Infrastructure.Tests.AgentSessions;
 public sealed class WorkspaceRouterTests
 {
     [Theory]
+    [InlineData("上一轮讨论了 CloudPort，现在改为 GreenLeaf 的通知设置。", "GreenLeaf 的通知设置。")]
+    [InlineData("不是 CloudPort 的需求，请给 GreenLeaf 的订单增加筛选。", "GreenLeaf 的订单增加筛选。")]
+    public void Correction_requires_verbatim_evidence_from_the_current_project(string user, string current)
+    {
+        var previous = new RoutingWorkspace(Guid.NewGuid(), "云港", "port", null, ["CloudPort"]);
+        var target = new RoutingWorkspace(Guid.NewGuid(), "青叶", "leaf", null, ["GreenLeaf"]);
+        var scope = new AuthorizedWorkspaceSnapshot(Guid.NewGuid(), [previous, target], true);
+        var scores = new Dictionary<Guid, double> { [previous.Id] = .99 };
+        var set = RoutingCandidatePolicy.Select(scope, user, scores, true);
+        Assert.Equal(target.Id, Assert.Single(set.Candidates).Workspace.Id);
+        Assert.Equal(current, RoutingEvidence.Topic(user));
+        RouteDecision Resolve(string evidence) => AgentFrameworkWorkspaceRouter.ParseResponse(
+            System.Text.Json.JsonSerializer.Serialize(new { decision = "resolved", candidateId = "c1", evidence }),
+            user, set, scope);
+        Assert.Equal(target.Id, Resolve(current).WorkspaceId);
+        Assert.Null(Resolve("CloudPort").WorkspaceId);
+        Assert.Null(Resolve(user).WorkspaceId);
+        Assert.Empty(RoutingCandidatePolicy.Select(scope with { Workspaces = [previous] }, user, scores, true).Candidates);
+        Assert.Equal("ambiguous", RoutingCandidatePolicy.Select(scope with
+        {
+            Workspaces = [previous, target, target with { Id = Guid.NewGuid() }]
+        }, user, scores, true).Outcome?.Decision);
+    }
+
+    [Theory]
+    [InlineData("暂时不要给 GreenLeaf 分配这轮记录。")]
+    [InlineData("这个项目默认不要分配这轮记录。")]
+    [InlineData("请勿将这条记录归入 GreenLeaf。")]
+    public void Refusal_cannot_use_a_semantic_match_or_inherit_a_parent(string user)
+    {
+        var workspace = new RoutingWorkspace(Guid.NewGuid(), "青叶", "leaf", null, ["GreenLeaf"]);
+        var scope = new AuthorizedWorkspaceSnapshot(Guid.NewGuid(), [workspace]);
+        Assert.True(RoutingEvidence.RefusesAssignment(user));
+        Assert.False(WorkspaceContinuity.Inherits(user, scope));
+        Assert.Empty(RoutingCandidatePolicy.Select(scope, user,
+            new Dictionary<Guid, double> { [workspace.Id] = .99 }, true).Candidates);
+    }
+
+    [Fact]
+    public void Later_clarification_cannot_override_an_original_refusal()
+    {
+        var scope = new AuthorizedWorkspaceSnapshot(Guid.NewGuid(),
+            [new(Guid.NewGuid(), "青叶", "leaf", "api_timeout")]);
+        Assert.False(WorkspaceContinuity.SupportsRecovery("api_timeout 默认不要分配这轮记录。", "api_timeout", scope));
+    }
+
+    [Fact]
+    public void Quoted_refusals_and_business_rules_do_not_cancel_capture()
+    {
+        Assert.False(RoutingEvidence.RefusesAssignment("GreenLeaf 中的示例：“不要给这轮记录分配空间”。"));
+        Assert.False(RoutingEvidence.RefusesAssignment("GreenLeaf 的订单不要自动分配给客服。"));
+        Assert.True(WorkspaceContinuity.Inherits("这个项目默认不要显示头像。",
+            new(Guid.NewGuid(), [new(Guid.NewGuid(), "青叶", "leaf", null)])));
+    }
+
+    [Theory]
     [InlineData("wait", "budget_deferred", "budget_deferred")]
     [InlineData("expired", "expired", "skipped_expired")]
     [InlineData("lease_lost", "transient_failure", "lease_lost")]

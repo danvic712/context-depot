@@ -68,6 +68,7 @@ try
     {
         if (context.Description.ActionDescriptor is Microsoft.AspNetCore.Mvc.Controllers.ControllerActionDescriptor action &&
             (action.ControllerTypeInfo.AsType() == typeof(ContextDepot.Controllers.KnowledgeMoveController) ||
+             action.MethodInfo.Name == nameof(ContextDepot.Controllers.WorkspacesController.SaveProjectAsync) ||
              (action.ControllerTypeInfo.AsType() == typeof(ContextDepot.Controllers.CaptureActivityController) &&
               context.Description.HttpMethod == HttpMethods.Post)))
         {

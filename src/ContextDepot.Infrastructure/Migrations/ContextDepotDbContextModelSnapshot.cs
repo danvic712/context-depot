@@ -551,6 +551,10 @@ namespace ContextDepot.Infrastructure.Migrations
                         .HasColumnType("character varying(200)")
                         .HasColumnName("client_session_id");
 
+                    b.Property<DateTimeOffset?>("ConfirmationUntil")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("confirmation_until");
+
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
@@ -585,6 +589,25 @@ namespace ContextDepot.Infrastructure.Migrations
                     b.Property<string>("ExtractionReason")
                         .HasColumnType("text")
                         .HasColumnName("extraction_reason");
+
+                    b.Property<Guid?>("HostParentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("host_parent_id");
+
+                    b.Property<string>("HostProject")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("host_project");
+
+                    b.Property<string>("HostRevision")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("host_revision");
+
+                    b.Property<string>("InitialRouting")
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)")
+                        .HasColumnName("initial_routing");
 
                     b.Property<DateTimeOffset?>("LastAttemptAt")
                         .HasColumnType("timestamp with time zone")
@@ -621,6 +644,11 @@ namespace ContextDepot.Infrastructure.Migrations
                         .HasColumnType("text")
                         .HasColumnName("processing_stage");
 
+                    b.Property<string>("ProjectRevision")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("project_revision");
+
                     b.Property<DateTimeOffset?>("PromotedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("promoted_at");
@@ -630,6 +658,15 @@ namespace ContextDepot.Infrastructure.Migrations
                         .HasColumnType("integer")
                         .HasDefaultValue(0)
                         .HasColumnName("provider_call_count");
+
+                    b.Property<string>("RecoveryAction")
+                        .HasMaxLength(12)
+                        .HasColumnType("character varying(12)")
+                        .HasColumnName("recovery_action");
+
+                    b.Property<Guid?>("RecoveryRequest")
+                        .HasColumnType("uuid")
+                        .HasColumnName("recovery_request");
 
                     b.Property<DateTimeOffset?>("ResolvedAt")
                         .HasColumnType("timestamp with time zone")
@@ -685,6 +722,11 @@ namespace ContextDepot.Infrastructure.Migrations
 
                     b.HasIndex("ExpiresAt", "Id");
 
+                    b.HasIndex("State", "ConfirmationUntil");
+
+                    b.HasIndex("AccessKeyId", "HostProject", "CreatedAt")
+                        .HasFilter("host_project IS NOT NULL");
+
                     b.HasIndex("State", "LeaseUntil", "Id");
 
                     b.HasIndex("State", "NextAttemptAt", "Id");
@@ -704,7 +746,7 @@ namespace ContextDepot.Infrastructure.Migrations
 
                             t.HasCheckConstraint("ck_capture_route_plan", "(encrypted_extraction_plan IS NULL AND extraction_plan_hash IS NULL) OR (state = 'resolved' AND encrypted_extraction_plan IS NOT NULL AND extraction_plan_hash IS NOT NULL AND extraction_plan_hash ~ '^[0-9A-F]{64}$')");
 
-                            t.HasCheckConstraint("ck_capture_route_state", "state IN ('waiting_user','pending','resolving','resolved','promoted','skipped','failed')");
+                            t.HasCheckConstraint("ck_capture_route_state", "state IN ('waiting_user','awaiting_workspace','pending','resolving','resolved','promoted','skipped','failed')");
 
                             t.HasCheckConstraint("ck_capture_route_vector", "(encrypted_routing_vector IS NULL AND routing_vector_hash IS NULL AND routing_embedding_fingerprint IS NULL) OR (encrypted_routing_vector IS NOT NULL AND routing_vector_hash IS NOT NULL AND routing_embedding_fingerprint IS NOT NULL)");
 
@@ -1680,6 +1722,13 @@ namespace ContextDepot.Infrastructure.Migrations
                     b.Property<Guid?>("ParentWorkspaceId")
                         .HasColumnType("uuid")
                         .HasColumnName("parent_workspace_id");
+
+                    b.PrimitiveCollection<string[]>("ProjectAliases")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("text[]")
+                        .HasColumnName("project_aliases")
+                        .HasDefaultValueSql("ARRAY[]::text[]");
 
                     b.Property<string>("Slug")
                         .IsRequired()

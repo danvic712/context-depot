@@ -20,7 +20,7 @@ public sealed class SessionCaptureTurnRouteConfiguration : IEntityTypeConfigurat
         entity.ToTable("session_capture_turn_routes", table =>
         {
             table.HasCheckConstraint("ck_capture_route_hash", "routing_vector_hash IS NULL OR routing_vector_hash ~ '^[0-9A-F]{64}$'");
-            table.HasCheckConstraint("ck_capture_route_state", "state IN ('waiting_user','pending','resolving','resolved','promoted','skipped','failed')");
+            table.HasCheckConstraint("ck_capture_route_state", "state IN ('waiting_user','awaiting_workspace','pending','resolving','resolved','promoted','skipped','failed')");
             table.HasCheckConstraint("ck_capture_route_workspace", "state NOT IN ('resolved','promoted') OR workspace_id IS NOT NULL");
             table.HasCheckConstraint("ck_capture_route_lease", "(state = 'resolving' AND lease_token IS NOT NULL AND lease_until IS NOT NULL) OR (state <> 'resolving' AND lease_token IS NULL AND lease_until IS NULL)");
             table.HasCheckConstraint("ck_capture_route_expiry", "expires_at > created_at");
@@ -28,6 +28,16 @@ public sealed class SessionCaptureTurnRouteConfiguration : IEntityTypeConfigurat
             table.HasCheckConstraint("ck_capture_route_vector", "(encrypted_routing_vector IS NULL AND routing_vector_hash IS NULL AND routing_embedding_fingerprint IS NULL) OR (encrypted_routing_vector IS NOT NULL AND routing_vector_hash IS NOT NULL AND routing_embedding_fingerprint IS NOT NULL)");
             table.HasCheckConstraint("ck_capture_route_plan", "(encrypted_extraction_plan IS NULL AND extraction_plan_hash IS NULL) OR (state = 'resolved' AND encrypted_extraction_plan IS NOT NULL AND extraction_plan_hash IS NOT NULL AND extraction_plan_hash ~ '^[0-9A-F]{64}$')");
         });
+        entity.Property(x => x.ConfirmationUntil).HasColumnName("confirmation_until");
+        entity.Property(x => x.InitialRouting).HasColumnName("initial_routing").HasMaxLength(30);
+        entity.Property(x => x.RecoveryRequest).HasColumnName("recovery_request");
+        entity.Property(x => x.RecoveryAction).HasColumnName("recovery_action").HasMaxLength(12);
+        entity.Property(x => x.ProjectRevision).HasColumnName("project_revision").HasMaxLength(64);
+        entity.HasIndex(x => new { x.State, x.ConfirmationUntil });
+        entity.Property(x => x.HostProject).HasColumnName("host_project").HasMaxLength(64);
+        entity.Property(x => x.HostRevision).HasColumnName("host_revision").HasMaxLength(64);
+        entity.Property(x => x.HostParentId).HasColumnName("host_parent_id");
+        entity.HasIndex(x => new { x.AccessKeyId, x.HostProject, x.CreatedAt }).HasFilter("host_project IS NOT NULL");
         entity.HasKey(x => x.Id);
         entity.Property(x => x.Id).HasColumnName("id");
         entity.Property(x => x.AccessKeyId).HasColumnName("access_key_id");

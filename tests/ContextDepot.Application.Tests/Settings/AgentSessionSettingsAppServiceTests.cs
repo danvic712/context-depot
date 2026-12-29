@@ -64,7 +64,9 @@ public sealed class AgentSessionSettingsAppServiceTests
         Assert.Equal(allow, result.AllowCaptureEvidence);
         Assert.Equal(!allow, result.Enabled);
         Assert.False(result.AllowActivityEvidence);
-        Assert.Equal(11, JsonSerializer.SerializeToElement(result).EnumerateObject().Count());
+        Assert.False(result.EnableWorkspaceRecovery);
+        Assert.Equal(24, result.WorkspaceRecoveryHours);
+        Assert.Equal(13, JsonSerializer.SerializeToElement(result).EnumerateObject().Count());
         repository.VerifyAll();
     }
 

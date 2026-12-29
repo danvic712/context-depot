@@ -134,6 +134,9 @@ public sealed partial class ExtractionPlanValidator(ISecretDetector secrets, Ses
     public bool Safe(ValidatedMemoryCandidate item) => Allowed(item.Key) && Allowed(item.Summary) &&
         item.Evidence.All(e => Allowed(e.Text));
 
+    /// <summary>Apply the same personal-data and credential exclusions to temporary management topics.</summary>
+    public bool SafeForPreview(string value) => Allowed(value);
+
     private bool Allowed(string value) => CanSend(value) && !UnsafeEvidenceVocabulary.IsMatch(value) &&
         !PersonalDataVocabulary.IsMatch(value);
 
