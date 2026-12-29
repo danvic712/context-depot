@@ -15,6 +15,37 @@ public sealed class WorkspaceRecoveryTests
     private static readonly DateTimeOffset Start = DateTimeOffset.Parse("2026-12-28T10:00:00Z");
 
     [Fact]
+    public void Only_an_intact_pair_can_wait_and_retry_with_a_changed_scope_within_budget()
+    {
+        var settings = new SessionCaptureOptions
+        {
+            Enabled = true, EnableWorkspaceRecovery = true, RoutingMaxAttempts = 2
+        };
+        var route = new SessionCaptureTurnRoute
+        {
+            State = "resolving", AttemptCount = 1, CreatedAt = Start,
+            ConfirmationUntil = Start.AddMinutes(5), ExpiresAt = Start.AddDays(1)
+        };
+        var user = new SessionCaptureInboxEvent { Phase = "user", EncryptedContent = "test" };
+        var assistant = new SessionCaptureInboxEvent { Phase = "assistant", EncryptedContent = "test" };
+        var decision = new RouteDecision("no_match", ResultCode: "no_candidates") { ProjectRevision = "old" };
+
+        Assert.False(WorkspaceRecoveryPolicy.TryWait(route, decision, [user, user], settings, Start));
+        Assert.False(WorkspaceRecoveryPolicy.TryWait(route, decision with { ResultCode = "workspace_no_match" },
+            [user, assistant], settings, Start));
+        Assert.True(WorkspaceRecoveryPolicy.TryWait(route, decision, [assistant, user], settings, Start));
+        Assert.Equal(WorkspaceRecoveryPolicy.Waiting, route.State);
+        Assert.Equal("workspace_no_match", route.InitialRouting);
+        Assert.Equal("no_candidates", route.LastErrorCode);
+        Assert.False(WorkspaceRecoveryPolicy.CanRetry(route, settings, Start, 1, "old"));
+        Assert.False(WorkspaceRecoveryPolicy.CanRetry(route, settings, Start, 513, "new"));
+        Assert.False(WorkspaceRecoveryPolicy.CanRetry(route, settings, Start.AddMinutes(5), 1, "new"));
+        Assert.True(WorkspaceRecoveryPolicy.CanRetry(route, settings, Start, 1, "new"));
+        route.AttemptCount = 2;
+        Assert.False(WorkspaceRecoveryPolicy.CanRetry(route, settings, Start, 1, "new"));
+    }
+
+    [Fact]
     public void Admission_and_deadlines_cannot_be_extended_by_recovery()
     {
         var settings = new SessionCaptureOptions { EnableWorkspaceRecovery = true, RetentionHours = 48 };

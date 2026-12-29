@@ -19,33 +19,37 @@ public static partial class RoutingEvidence
 
     private const string Negation = @"(?:不要|请勿|别再|禁止|无需|不用|不应|不允许|暂不|不能|^别)";
     private const string Assignment = @"(?:分配|归入|归到|指派|关联到|绑定到|推荐|补录)";
-    private const string Record = @"(?:记录|空间|对话|这轮|本轮|回合)";
+    // Keep the object next to the verb. “分配库存并记录日志” describes business logic.
+    private const string Record = @"(?:(?:这(?:一)?(?:轮|次|条|段|个)|本轮|本次|当前)(?:的)?(?:回合|记录|对话|会话|消息)|这一?轮|本轮)";
+    private const string Refusal = Negation + @"\s*(?:再|自动|继续)?\s*";
 
-    [GeneratedRegex(Negation + Clause +
-        "(?:" + Assignment + Clause + Record + "|" + Record + Clause + Assignment +
-        @")|^\s*(?:暂时|现在|先|请)?\s*" + Negation + @"\s*(?:自动)?(?:分配|归入|归到|绑定到|补录)", Rules)]
+    [GeneratedRegex(Record + @"\s*[,，]?\s*(?:请|暂时|先)?\s*" + Refusal + Assignment +
+        "|" + Refusal + @"(?:把|将|给|为)?\s*" + Record + @"\s*(?:自动)?" + Assignment +
+        "|" + Refusal + @"(?:(?:给|为)" + Clause + ")?" + Assignment + @"\s*(?:" + Record + @"|空间)" +
+        @"|^\s*(?:暂时|现在|先|请)?\s*" + Refusal + Assignment + @"(?:给|到|[。！! ]*$)", Rules)]
     private static partial Regex AssignmentRefusal();
 
     /// <summary>Ignore quoted examples when checking for an explicit request to withhold assignment.</summary>
     public static bool RefusesAssignment(string user) => AssignmentRefusal().IsMatch(Quoted().Replace(user, " "));
 
-    /// <summary>Only an explicit correction allows dropping a leading historical or excluded subject.</summary>
-    public static bool ChangesSubject(string user) => SubjectChange().IsMatch(Quoted().Replace(user, " ").Trim());
+    /// <summary>Return the current subject after removing quotes, examples and routing directives.</summary>
+    public static string Topic(string user) => Analyze(user).Topic;
 
-    /// <summary>Remove examples, quoted material and routing directives before workspace selection.</summary>
-    public static string Topic(string user)
+    /// <summary>Use the same corrected subject for candidate selection and evidence validation.</summary>
+    public static (string Topic, bool Correction) Analyze(string user)
     {
-        var text = Quoted().Replace(user, " ");
-        if (Directive().IsMatch(text) || AssignmentRefusal().IsMatch(text)) return string.Empty;
-        var current = SubjectChange().Replace(text.Trim(), string.Empty).Trim();
-        if (ExcludedSubject().IsMatch(current)) return string.Empty;
-        return Comparison().Replace(current, " ").Trim();
+        var text = Quoted().Replace(user, " ").Trim();
+        if (Directive().IsMatch(text) || AssignmentRefusal().IsMatch(text)) return (string.Empty, false);
+        var change = SubjectChange().Match(text);
+        var current = text[change.Length..].Trim();
+        if (ExcludedSubject().IsMatch(current)) return (string.Empty, change.Success);
+        return (Comparison().Replace(current, " ").Trim(), change.Success);
     }
 
     /// <summary>Check topic evidence independently of the ranking score.</summary>
     public static bool Supports(string user, string quote, RoutingCandidate candidate)
     {
-        var topic = Topic(user);
+        var (topic, correction) = Analyze(user);
         if (!topic.Contains(quote, StringComparison.Ordinal)) return false;
         var w = candidate.Workspace;
         if (w.Aliases?.Any(a => topic.Trim(' ', '.', '。').Equals(a, StringComparison.OrdinalIgnoreCase)) == true ||
@@ -54,7 +58,7 @@ public static partial class RoutingEvidence
         bool Matches(string name) => RoutingCandidatePolicy.ContainsExact(topic, name) &&
             RoutingCandidatePolicy.ContainsExact(quote, name);
         if (Matches(w.Name) || Matches(w.Path) || w.Aliases?.Any(Matches) == true) return true;
-        if (ChangesSubject(user)) return false;
+        if (correction) return false;
         var hits = BootstrapQueryTokenizer.CountMatches(BootstrapQueryTokenizer.Tokenize(quote),
             BootstrapQueryTokenizer.Tokenize($"{w.Path} {w.Name} {w.Description}"));
         // Similarity ranks candidates but cannot identify a workspace on its own.

@@ -27,7 +27,7 @@ public sealed class SessionRoutingCandidateRepository(ScopedInferenceRuntimeSnap
         var profile = runtime.Value.Embedding;
         // A correction requires an exact current subject. Embedding the previous project can only add noise.
         if (scope.Workspaces.Count is 0 or > 512 || profile is null ||
-            !inline && RoutingEvidence.ChangesSubject(lease.UserContent))
+            !inline && RoutingEvidence.Analyze(lease.UserContent).Correction)
             return RoutingCandidatePolicy.Select(scope, lease.UserContent, new Dictionary<Guid, double>(), profile is not null, inline: inline);
         float[]? vector = null;
         if (lease.EncryptedRoutingVector is not null && lease.RoutingEmbeddingFingerprint == profile.ProfileFingerprint)

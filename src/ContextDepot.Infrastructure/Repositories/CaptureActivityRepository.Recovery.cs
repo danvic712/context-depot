@@ -46,8 +46,6 @@ internal sealed partial class CaptureActivityRepository
             var scope = await SessionCaptureInboxRepository.SnapshotAsync(db, new(anchor.Key, anchor.Id), ct);
             var revision = WorkspaceRecoveryPolicy.Revision(scope);
             var until = WorkspaceRecoveryPolicy.Deadline(route, settings)!.Value;
-            var canRetry = scope.Workspaces.Count <= 512 && route.ProjectRevision != null &&
-                route.ProjectRevision != revision && route.AttemptCount < settings.RoutingMaxAttempts;
             var ticketUntil = anchor.Until < until ? anchor.Until : until;
             if (inspect)
             {
@@ -69,7 +67,8 @@ internal sealed partial class CaptureActivityRepository
                 return new("waiting", links.Seal(RecoveryPurpose, anchor with
                 {
                     Revision = revision, Confirmation = route.RecoveryRequest, Until = ticketUntil
-                }), until, scope.Workspaces.ToDictionary(x => x.Id, x => x.Path), canRetry,
+                }), until, scope.Workspaces.ToDictionary(x => x.Id, x => x.Path),
+                    WorkspaceRecoveryPolicy.CanRetry(route, options.CurrentValue, now, scope.Workspaces.Count, revision),
                     route.ResultCode == "workspace_ambiguous",
                     route.LastErrorCode is "no_subject" or "no_candidates" ? route.LastErrorCode : null, ticketUntil, now, hint.Topic, hint.Suggested);
             }
@@ -85,7 +84,8 @@ internal sealed partial class CaptureActivityRepository
                     WorkspaceRecoveryPolicy.Bind(route, request.WorkspaceId!.Value, "assign", now);
                     break;
                 case "retry":
-                    if (!canRetry) return new("unchanged");
+                    if (!WorkspaceRecoveryPolicy.CanRetry(route, options.CurrentValue, now, scope.Workspaces.Count, revision))
+                        return new("unchanged");
                     WorkspaceRecoveryPolicy.Retry(route, now);
                     break;
                 case "ignore":

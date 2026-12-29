@@ -11,7 +11,7 @@ public static partial class WorkspaceContinuity
     [GeneratedRegex(@"^(?:(?:这个项目|本项目|该项目)(?:的)?(?:以后|今后|始终|统一|默认|必须|禁止|所有|界面|文档|测试|代码|提交|日志|页面|请求|超时)[\p{IsCJKUnifiedIdeographs}0-9 %]{1,80}|(?:this project|in this project,?) (?:always|must|should|uses?|requires?|defaults? to) [a-z0-9 %]{2,80})[。.！!]?$",Rules)]
     private static partial Regex Preference();
 
-    [GeneratedRegex(@"(?:吗|是否|能否|能不能|可不可以|要不要|怎么|为何|哪里|上面|前述|那样|那个|这个方案|这一条|照旧|同上|之前|第[一二三四五六七八九十0-9]+个|改到|换到|也许|可能|例如|建议|切换|改为讨论|另一个|其他项目|其它项目|参考|比如|举例|上一轮|除非|如果|撤回|取消|刚才|前面|按第|方案|选项|\b(?:it|that|those|them|these|first one|second one|third one|above|before|same|earlier|maybe|perhaps|possibly|other|another|instead|switch|option|previous|example|except|if|not)\b)",Rules)]
+    [GeneratedRegex(@"(?:吗|是否|能否|能不能|可不可以|要不要|怎么|如何|为何|为什么|哪里|哪种|哪个|哪些|多少|几秒|几天|几次|还是|什么|上次|上回|往常|以前|上面|前述|那样|那个|这个方案|这一条|照旧|同上|之前|第[一二三四五六七八九十0-9]+个|改到|换到|也许|可能|例如|建议|切换|改为讨论|另一个|其他项目|其它项目|参考|比如|举例|上一轮|除非|如果|撤回|取消|刚才|前面|按第|方案|选项|\b(?:it|that|those|them|these|first one|second one|third one|above|before|same|earlier|maybe|perhaps|possibly|other|another|instead|switch|option|previous|example|except|if|not)\b)",Rules)]
     private static partial Regex Uncertain();
 
     [GeneratedRegex(@"^(?:上一轮(?:提到)?的?\s*(?<term>[a-z][a-z0-9_]{2,63})\s*属于\s*(?<name>[\p{L}0-9_. /+-]{2,80})|the previous turn about (?<term>[a-z][a-z0-9_]{2,63}) belongs to (?<name>[\p{L}0-9_. /+-]{2,80}))[。.]?$",Rules)]
@@ -22,9 +22,6 @@ public static partial class WorkspaceContinuity
 
     private static IEnumerable<string> Names(RoutingWorkspace workspace) =>
         new[] { workspace.Name, workspace.Path }.Concat(workspace.Aliases ?? []);
-
-    [GeneratedRegex(@"[a-z0-9_]+", Rules)]
-    private static partial Regex Identifier();
 
     /// <summary>Check the user text for a conflicting project name before suggesting a directory pin.</summary>
     public static bool NamesProject(string text, RoutingWorkspace workspace) =>
@@ -49,8 +46,7 @@ public static partial class WorkspaceContinuity
         var term = match.Groups["term"].Value;
         if (!term.Contains('_') || !term.Any(char.IsLetter)) return null;
         var named = scope.Workspaces.Where(w => Names(w).Contains(name, StringComparer.OrdinalIgnoreCase)).ToArray();
-        var owners = scope.Workspaces.Where(w => Identifier().Matches(w.Description ?? "")
-            .Any(m => m.Value.Equals(term, StringComparison.OrdinalIgnoreCase))).ToArray();
+        var owners = scope.Workspaces.Where(w => RoutingCandidatePolicy.ContainsExact(w.Description ?? "", term)).ToArray();
         return named.Length == 1 && owners.Length == 1 && named[0].Id == owners[0].Id ? (named[0].Id, term) : null;
     }
 

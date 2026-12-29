@@ -33,6 +33,10 @@ public sealed class WorkspaceRouterTests
     }
 
     [Theory]
+    [InlineData("这轮记录不要分配给 GreenLeaf。")]
+    [InlineData("本轮对话，请不要自动分配给 GreenLeaf。")]
+    [InlineData("请不要把这次对话分配给 GreenLeaf。")]
+    [InlineData("这轮不要分配空间。")]
     [InlineData("暂时不要给 GreenLeaf 分配这轮记录。")]
     [InlineData("这个项目默认不要分配这轮记录。")]
     [InlineData("请勿将这条记录归入 GreenLeaf。")]
@@ -52,6 +56,22 @@ public sealed class WorkspaceRouterTests
         var scope = new AuthorizedWorkspaceSnapshot(Guid.NewGuid(),
             [new(Guid.NewGuid(), "青叶", "leaf", "api_timeout")]);
         Assert.False(WorkspaceContinuity.SupportsRecovery("api_timeout 默认不要分配这轮记录。", "api_timeout", scope));
+    }
+
+    [Theory]
+    [InlineData("CloudPort 不要给订单分配库存并记录日志。")]
+    [InlineData("不要自动分配 CloudPort 的订单。")]
+    [InlineData("CloudPort 不要根据操作记录分配订单。")]
+    [InlineData("CloudPort 不要分配这条订单。")]
+    [InlineData("CloudPort 不要分配这个任务。")]
+    [InlineData("CloudPort 禁止分配订单给未激活的用户。")]
+    public void Business_assignment_rules_still_have_a_workspace(string user)
+    {
+        var workspace = new RoutingWorkspace(Guid.NewGuid(), "云港", "port", null, ["CloudPort"]);
+        Assert.False(RoutingEvidence.RefusesAssignment(user));
+        var set = RoutingCandidatePolicy.Select(new(Guid.NewGuid(), [workspace]), user,
+            new Dictionary<Guid, double>(), false);
+        Assert.Equal(workspace.Id, Assert.Single(set.Candidates).Workspace.Id);
     }
 
     [Fact]

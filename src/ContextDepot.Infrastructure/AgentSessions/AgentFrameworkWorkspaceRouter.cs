@@ -26,8 +26,7 @@ public sealed class AgentFrameworkWorkspaceRouter(IServiceProvider services,
             var inline = InlineProject.IsInline(lease.ResolverVersion);
             if (inline && InlineProject.Parse(lease.UserContent) is null)
                 return InlineProject.Abstain(lease.UserContent, lease.ResolverVersion!);
-            var topic = RoutingEvidence.Topic(lease.UserContent);
-            var correction = !inline && RoutingEvidence.ChangesSubject(lease.UserContent);
+            var (topic, correction) = RoutingEvidence.Analyze(lease.UserContent);
             if (!inline && (string.IsNullOrWhiteSpace(topic) ||
                 correction && !lease.UserContent.Contains(topic, StringComparison.Ordinal)))
                 return new("no_match", ResultCode: "no_subject");
@@ -139,8 +138,8 @@ public sealed class AgentFrameworkWorkspaceRouter(IServiceProvider services,
                 return properties.Length == 1 ? new(decision.GetString()!, ResultCode: decision.GetString(), ResolverVersion: set.ResolverVersion) : Invalid();
             var explicitTargets = set.Candidates.Where(x => x.ExactName || x.ExactPath).ToArray();
             var inline = InlineProject.IsInline(set.ResolverVersion);
-            if ((inline || RoutingEvidence.ChangesSubject(user)) && decision.GetString() == "prepare") return Invalid();
-            var topic = RoutingEvidence.Topic(user);
+            var (topic, correction) = RoutingEvidence.Analyze(user);
+            if ((inline || correction) && decision.GetString() == "prepare") return Invalid();
             if (decision.GetString() is ("resolved" or "prepare") && (explicitTargets.Length > 1 ||
                 explicitTargets.Any(x => RoutingEvidence.JointSubject(topic, x.Workspace))))
                 return new("ambiguous", ResultCode: "workspace_ambiguous", ResolverVersion: set.ResolverVersion);
@@ -150,7 +149,7 @@ public sealed class AgentFrameworkWorkspaceRouter(IServiceProvider services,
                     !root.TryGetProperty("projectName", out var projectName)) return Invalid();
                 var name = projectName.GetString()!;
                 if (name.Length is < 2 or > 100 || name != name.Trim() || name.Any(c => char.IsControl(c) || c is '/' or '\\') ||
-                    !RoutingCandidatePolicy.ContainsExact(RoutingEvidence.Topic(user), name)) return Invalid();
+                    !RoutingCandidatePolicy.ContainsExact(topic, name)) return Invalid();
                 if (RoutingEvidence.JointSubject(topic, name) ||
                     explicitTargets.Any(x => !x.Workspace.Name.Equals(name, StringComparison.OrdinalIgnoreCase)))
                     return new("ambiguous", ResultCode: "workspace_ambiguous", ResolverVersion: set.ResolverVersion);

@@ -16,16 +16,15 @@ public static class RoutingCandidatePolicy
             : Version + (semanticConfigured ? "" : "-lexical-only");
         if (scope.Workspaces.Count > 512 || semanticTruncated)
             return new([], version, new("ambiguous", ResultCode: "workspace_ambiguous", ResolverVersion: version));
-        var correction = !inline && RoutingEvidence.ChangesSubject(user);
         var project = inline ? InlineProject.Parse(user) : null;
         if (inline && project is null)
             return new([], version, InlineProject.Abstain(user, version));
-        user = project?.Statement.Text ?? RoutingEvidence.Topic(user);
-        if (string.IsNullOrWhiteSpace(user))
+        var (topic, correction) = project is null ? RoutingEvidence.Analyze(user) : (project.Statement.Text, false);
+        if (string.IsNullOrWhiteSpace(topic))
             return new([], version, new("no_match", ResultCode: "no_subject", ResolverVersion: version));
-        bool Exact(string value) => project is null ? ContainsExact(user, value) :
+        bool Exact(string value) => project is null ? ContainsExact(topic, value) :
             project.IsExact(value);
-        var tokens = BootstrapQueryTokenizer.Tokenize(user);
+        var tokens = BootstrapQueryTokenizer.Tokenize(topic);
         var candidates = scope.Workspaces.DistinctBy(w => w.Id).Select(w => new RoutingCandidate(w,
             Exact(w.Path), Exact(w.Name) || !inline && w.Aliases?.Any(Exact) == true,
             BootstrapQueryTokenizer.CountMatches(tokens, BootstrapQueryTokenizer.Tokenize($"{w.Name} {w.Path} {w.Description}")),

@@ -26,12 +26,38 @@ public sealed class WorkspaceContinuityTests
     [InlineData("This project should use the second one.", false)]
     [InlineData("This project should use that.", false)]
     [InlineData("这个项目默认使用中文吗", false)]
+    [InlineData("这个项目默认使用中文还是英文", false)]
+    [InlineData("这个项目默认照上次做", false)]
+    [InlineData("本项目默认超时多少秒", false)]
+    [InlineData("本项目默认使用哪种语言", false)]
+    [InlineData("本项目默认请求超时 60 秒", true)]
     [InlineData("继续", false)]
     [InlineData("这个项目", false)]
     [InlineData("这个项目以后默认使用中文吗？", false)]
     [InlineData("改为讨论 Portwise", false)]
     public void Inheritance_is_limited_to_single_subject_preferences(string text, bool expected) =>
         Assert.Equal(expected, WorkspaceContinuity.Inherits(text, new(Guid.NewGuid(), [memory, trading])));
+
+    [Theory]
+    [InlineData("my-session_capture-v2")]
+    [InlineData("folder/session_capture")]
+    [InlineData("session_capture/index")]
+    [InlineData("session_capture.md")]
+    public void Project_description_must_own_the_whole_identifier(string description)
+    {
+        var scope = new AuthorizedWorkspaceSnapshot(Guid.NewGuid(), [memory with { Description = description }]);
+        Assert.Null(WorkspaceContinuity.ClarifiedTarget("上一轮的 session_capture 属于 ContextDepot。", scope));
+    }
+
+    [Theory]
+    [InlineData("session_capture 默认超时多少秒")]
+    [InlineData("session_capture 默认照上次做")]
+    [InlineData("session_capture 默认使用中文还是英文")]
+    public void Clarification_cannot_turn_a_question_or_reference_into_a_fact(string original)
+    {
+        var scope = new AuthorizedWorkspaceSnapshot(Guid.NewGuid(), [memory, trading]);
+        Assert.False(WorkspaceContinuity.SupportsRecovery(original, "session_capture", scope));
+    }
 
     [Fact]
     public void Later_clarification_must_name_the_original_unique_term_and_owner()

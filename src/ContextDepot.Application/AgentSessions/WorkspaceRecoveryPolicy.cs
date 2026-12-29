@@ -35,6 +35,35 @@ public static class WorkspaceRecoveryPolicy
         Deadline(route, settings) > now &&
         (!InlineProject.IsInline(route.ResolverVersion) || settings.EnableInlineProjectRouting);
 
+    /// <summary>Retain only a complete, readable pair after an ordinary unsuccessful route.</summary>
+    public static bool TryWait(SessionCaptureTurnRoute route, RouteDecision decision,
+        IReadOnlyList<SessionCaptureInboxEvent> messages, SessionCaptureOptions settings, DateTimeOffset now)
+    {
+        if (decision.Decision is not ("no_match" or "ambiguous") || decision.ResultCode == "workspace_no_match" ||
+            !settings.Enabled || InlineProject.IsInline(route.ResolverVersion) && !settings.EnableInlineProjectRouting)
+            return false;
+
+        var reason = decision.Decision == "ambiguous" ? "workspace_ambiguous" : "workspace_no_match";
+        route.InitialRouting ??= reason;
+        if (!CanWait(route, settings, now) || messages.Count != 2 ||
+            !messages.Any(m => m.Phase == "user" && m.EncryptedContent != null) ||
+            !messages.Any(m => m.Phase == "assistant" && m.EncryptedContent != null)) return false;
+
+        route.State = Waiting;
+        route.ResultCode = reason;
+        route.LastErrorCode = decision.ResultCode is "no_subject" or "no_candidates" ? decision.ResultCode : null;
+        route.ProjectRevision = decision.ProjectRevision;
+        route.ConfirmationUntil = Deadline(route, settings);
+        return true;
+    }
+
+    /// <summary>Do not spend a retry on the same workspace snapshot or a truncated scope.</summary>
+    public static bool CanRetry(SessionCaptureTurnRoute route, SessionCaptureOptions settings, DateTimeOffset now,
+        int workspaceCount, string revision) =>
+        settings.Enabled && route.State == Waiting && CanWait(route, settings, now) &&
+        workspaceCount is > 0 and <= 512 && route.ProjectRevision is not null &&
+        route.ProjectRevision != revision && route.AttemptCount < settings.RoutingMaxAttempts;
+
     /// <summary>Recheck the original window after lock waits and saves, including a just-resolved turn.</summary>
     public static bool WithinWindow(SessionCaptureTurnRoute route, SessionCaptureOptions settings, DateTimeOffset now) =>
         settings.Enabled && Deadline(route, settings) > now &&

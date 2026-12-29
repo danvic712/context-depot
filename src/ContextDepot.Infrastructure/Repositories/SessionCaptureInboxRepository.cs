@@ -147,16 +147,30 @@ public sealed partial class SessionCaptureInboxRepository(ContextDepotDbContext 
             .Select(r => new RouteLocator(r.AccessKeyId, r.Id)).ToArrayAsync(cancellationToken);
     }
 
+    private sealed record RoutingNode(Guid Id, Guid? ParentWorkspaceId, string Slug, string? Name,
+        string? Description, string[]? Aliases);
+
     /// <summary>Read current grants and paths, locking the hierarchy during the inline commit.</summary>
     internal static async Task<AuthorizedWorkspaceSnapshot> SnapshotAsync(ContextDepotDbContext db, RouteLocator locator, CancellationToken cancellationToken)
     {
         var access = await db.AccessKeys.IgnoreQueryFilters().Where(k => k.Id == locator.KeyId && k.RevokedAt == null)
-            .Select(k => new { k.CanCreateRootWorkspaces, Grants = k.WorkspaceGrants.Select(g => g.WorkspaceId).ToArray() })
+            .Select(k => new { k.CanCreateRootWorkspaces, Grants = k.WorkspaceGrants.OrderBy(g => g.WorkspaceId).Take(513).Select(g => g.WorkspaceId).ToArray() })
             .SingleOrDefaultAsync(cancellationToken);
         if (access is null) return new(locator.KeyId, []);
         if (access.Grants.Length == 0) return new(locator.KeyId, [], access.CanCreateRootWorkspaces);
-        var ids = access.Grants.Order().Take(513).ToArray();
-        var rows = await db.Workspaces.IgnoreQueryFilters().AsNoTracking().ToArrayAsync(cancellationToken);
+        var ids = access.Grants;
+        // Ancestors supply path segments only. UNION also terminates on a cyclic hierarchy.
+        var rows = await db.Database.SqlQuery<RoutingNode>($"""
+            WITH RECURSIVE tree AS (
+                SELECT id, parent_workspace_id, slug FROM public.workspaces WHERE id = ANY({ids})
+                UNION
+                SELECT w.id, w.parent_workspace_id, w.slug
+                FROM public.workspaces w JOIN tree t ON w.id = t.parent_workspace_id
+            )
+            SELECT t.id AS "Id", t.parent_workspace_id AS "ParentWorkspaceId", t.slug AS "Slug",
+                   g.name AS "Name", g.description AS "Description", g.project_aliases AS "Aliases"
+            FROM tree t LEFT JOIN public.workspaces g ON g.id = t.id AND g.id = ANY({ids})
+            """).ToArrayAsync(cancellationToken);
         var topology = new WorkspaceTopology(rows.Select(w => new WorkspaceTreeNode(w.Id, w.ParentWorkspaceId, w.Slug)));
         if (db.Database.CurrentTransaction is not null)
         {
@@ -166,9 +180,9 @@ public sealed partial class SessionCaptureInboxRepository(ContextDepotDbContext 
                 SELECT id AS "Value" FROM public.workspaces WHERE id = ANY({ancestors}) ORDER BY id FOR SHARE
                 """).ToArrayAsync(cancellationToken);
         }
-        var granted = ids.ToHashSet();
-        return new(locator.KeyId, rows.Where(w => granted.Contains(w.Id)).OrderBy(w => w.Id)
-            .Select(w => new RoutingWorkspace(w.Id, w.Name, topology.Paths[w.Id], w.Description, w.ProjectAliases.Length == 0 ? null : w.ProjectAliases)).ToArray(), access.CanCreateRootWorkspaces);
+        return new(locator.KeyId, rows.Where(w => w.Name != null).OrderBy(w => w.Id)
+            .Select(w => new RoutingWorkspace(w.Id, w.Name!, topology.Paths[w.Id], w.Description,
+                w.Aliases is { Length: > 0 } ? w.Aliases : null)).ToArray(), access.CanCreateRootWorkspaces);
     }
 
     public async Task<RouteLease?> TryClaimRouteAsync(RouteLocator locator, CancellationToken cancellationToken)
@@ -341,25 +355,13 @@ public sealed partial class SessionCaptureInboxRepository(ContextDepotDbContext 
                 case "no_memory": route.ExtractionReason = decision.ResultCode ?? "no_durable_knowledge"; Terminate(route, messages, now, "skipped", "skipped_no_new_memory"); break;
                 case "no_match":
                 case "ambiguous":
-                    var reason = decision.Decision == "ambiguous" ? "workspace_ambiguous" : "workspace_no_match";
-                    if (decision.ResultCode == "workspace_no_match" || inline && !options.CurrentValue.EnableInlineProjectRouting)
+                    if (WorkspaceRecoveryPolicy.TryWait(route, decision, messages, options.CurrentValue, now))
                     {
-                        Terminate(route, messages, now, "skipped", reason);
-                        break;
-                    }
-                    route.InitialRouting ??= reason;
-                    if (WorkspaceRecoveryPolicy.CanWait(route, options.CurrentValue, now) &&
-                        messages.Length == 2 && messages.All(m => m.EncryptedContent is not null))
-                    {
-                        route.State = WorkspaceRecoveryPolicy.Waiting;
-                        route.ResultCode = reason;
-                        route.LastErrorCode = decision.ResultCode is "no_subject" or "no_candidates" ? decision.ResultCode : null;
-                        route.ProjectRevision = decision.ProjectRevision;
-                        route.ConfirmationUntil = WorkspaceRecoveryPolicy.Deadline(route, options.CurrentValue);
                         ClearLease(route);
                         ClearVector(route);
                     }
-                    else Terminate(route, messages, now, "skipped", reason);
+                    else Terminate(route, messages, now, "skipped",
+                        decision.Decision == "ambiguous" ? "workspace_ambiguous" : "workspace_no_match");
                     break;
                 case "expired": Terminate(route, messages, now, "skipped", "skipped_expired"); break;
                 case "budget_deferred":
