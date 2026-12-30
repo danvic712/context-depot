@@ -498,7 +498,7 @@ export function CaptureSessions({
         <>
           <section
             aria-hidden="true"
-            className="hidden rounded-xl border bg-card p-5 sm:block"
+            className="capture-quality hidden border bg-card p-5 sm:block"
           >
             <Skeleton className="h-5 w-36" />
             <section className="my-5 grid grid-cols-5 gap-8">

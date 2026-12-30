@@ -286,7 +286,7 @@ export function CaptureRounds({
             invalidate={invalidate}
           />
         )}
-      <ol className="divide-y">
+      <ol className="capture-round-list" role="list">
         {page.items.map((round, index) => {
           const current =
             selected !== undefined

@@ -116,10 +116,16 @@
   color: var(--destructive);
 }
 
-.activity-record-surface {
+.activity-record-surface,
+.capture-quality {
   min-inline-size: 0;
-  border-radius: var(--radius-card);
+  border-radius: var(--radius-control);
   box-shadow: none;
+}
+
+:is(.activity-page, .activity-sheet) [data-slot="tabs-trigger"],
+.activity-tool-options [data-slot="command-item"] {
+  border-radius: var(--radius-control);
 }
 
 /* The date anchors the whole UTC group; it is not an extra card. */
@@ -159,7 +165,7 @@
   inline-size: var(--activity-day-tile-size);
   aspect-ratio: 1;
   border: 1px solid var(--border);
-  border-radius: var(--radius-compact);
+  border-radius: var(--radius-control);
   background: var(--subtle);
 }
 
@@ -233,7 +239,7 @@
   min-block-size: var(--activity-entry-line-height);
   padding: var(--activity-entry-block-padding) var(--activity-entry-padding);
   border: 0;
-  border-radius: var(--radius-compact);
+  border-radius: var(--radius-control);
   background: transparent;
   font: inherit;
   text-align: start;
@@ -618,20 +624,24 @@
   container: rounds / inline-size;
   background: var(--subtle);
   border-radius: var(--radius-control);
-  padding: 4px var(--space-3);
+  padding: var(--space-3);
   min-width: 0;
   font-size: 0.8125rem;
   overflow-wrap: anywhere;
 }
+.capture-round-list {
+  display: grid;
+  gap: var(--space-2);
+}
 .capture-round {
   width: 100%;
   min-height: 48px;
-  padding: 10px 6px;
+  padding: 10px var(--space-3);
   display: grid;
   align-items: center;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 1rem;
   gap: 5px 12px;
-  border-radius: var(--radius-compact);
+  border-radius: var(--radius-control);
   text-align: start;
 }
 .capture-context {
@@ -791,7 +801,8 @@ button.capture-round:hover {
   font-size: 0.75rem;
   margin-block: calc(-1 * var(--space-2)) var(--space-3);
 }
-.capture-rounds[data-inline="true"] > ol {
+.capture-rounds[data-inline="true"] > .capture-round-list {
+  padding: var(--space-2);
   border: 1px solid var(--border);
   border-radius: var(--radius-control);
 }
@@ -1051,6 +1062,9 @@ button.capture-round:hover {
   font-size: 0.875rem;
   overflow-wrap: anywhere;
 }
+.capture-rounds[data-inline="true"] .capture-diagnostics {
+  padding: var(--space-3);
+}
 .capture-diagnostics > header {
   display: flex;
   align-items: center;
@@ -1170,7 +1184,7 @@ button.capture-round:hover {
 .quality-reasons button {
   min-inline-size: 0;
   padding-inline: 0.625rem;
-  border-radius: var(--radius-compact);
+  border-radius: var(--radius-control);
   overflow-wrap: anywhere;
   transition: color var(--motion-fast) ease-out;
 }
@@ -1276,7 +1290,7 @@ button.capture-round:hover {
   margin-block: 0.375rem;
   padding: 0.75rem;
   border: 1px solid var(--border);
-  border-radius: var(--radius-compact);
+  border-radius: var(--radius-control);
   overflow-wrap: anywhere;
 }
 .recovery-row:has([data-slot="checkbox"]:enabled) {

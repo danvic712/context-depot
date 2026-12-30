@@ -25,6 +25,7 @@ export function ActivityFilters({
   today,
   queryKey,
   onSearch,
+  onClear,
 }: {
   dates: ActivityDates;
   filters: CallFilters;
@@ -32,6 +33,7 @@ export function ActivityFilters({
   today: string;
   queryKey: string;
   onSearch(dates: ActivityDates, filters: CallFilters): void;
+  onClear(): void;
 }) {
   const { t } = useTranslation("activity");
   const id = useId();
@@ -155,7 +157,7 @@ export function ActivityFilters({
               document.getElementById(`${id}-search`)?.focus();
               setDraft({ dates, filters: {} });
               setAttempted(false);
-              onSearch(dates, {});
+              onClear();
             }}
           >
             {t("calls.clearFilters")}

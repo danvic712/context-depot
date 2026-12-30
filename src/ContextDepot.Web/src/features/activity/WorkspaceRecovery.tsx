@@ -26,7 +26,7 @@ export function WorkspaceRecovery({
       <Button
         variant="outline"
         size="sm"
-        className="my-2 min-h-11"
+        className="mb-2 min-h-11"
         onClick={() => show(true)}
       >
         {t("assignSpace")} · {rounds.length}

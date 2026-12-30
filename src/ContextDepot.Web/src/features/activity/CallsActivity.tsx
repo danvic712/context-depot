@@ -1,5 +1,5 @@
 import { createPortal } from "react-dom";
-import { useCallback, useContext } from "react";
+import { useCallback, useContext, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { HistoryIcon, SlidersHorizontalIcon } from "lucide-react";
 import { RequestFeedback } from "@/components/feedback/RequestFeedback";
@@ -17,7 +17,11 @@ import {
 } from "./activity-identity";
 import { ActivityResultsSkeleton } from "./activity-skeletons";
 import { getAgentCalls, type AgentCallSummary } from "./activity-api";
-import { type ActivityDates, type CallFilters } from "./activity-query";
+import {
+  activityViewKey,
+  type ActivityDates,
+  type CallFilters,
+} from "./activity-query";
 import { ActivityListPagination } from "./ActivityListPagination";
 import { ActivityRecordPagination } from "./ActivityPaginationLayout";
 import { useActivityPager } from "./use-activity-pager";
@@ -66,6 +70,19 @@ export function CallsActivity({
   onOpenCall,
 }: CallsActivityProps) {
   const { t } = useTranslation("activity");
+  const [searchAttempt, setSearchAttempt] = useState(0);
+
+  function submitSearch(nextDates: ActivityDates, nextFilters: CallFilters) {
+    if (
+      activityViewKey({ dates: nextDates, filters: nextFilters }) ===
+      selectionKey
+    ) {
+      setSearchAttempt((attempt) => attempt + 1);
+    } else {
+      onSearch(nextDates, nextFilters);
+    }
+  }
+
   return (
     <section aria-label={t("calls.title")} className="min-w-0">
       <ActivityFilters
@@ -74,7 +91,8 @@ export function CallsActivity({
         tools={tools}
         today={currentDay}
         queryKey={selectionKey}
-        onSearch={onSearch}
+        onSearch={submitSearch}
+        onClear={() => onSearch(dates, {})}
       />
       <h2
         id="activity-calls-title"
@@ -90,6 +108,7 @@ export function CallsActivity({
         refreshTarget={refreshTarget}
         coverageTarget={coverageTarget}
         selectionKey={selectionKey}
+        searchAttempt={searchAttempt}
         onSearch={onSearch}
         onOpenCall={onOpenCall}
       />
@@ -103,9 +122,12 @@ function CallsResults({
   refreshTarget,
   coverageTarget,
   selectionKey,
+  searchAttempt,
   onSearch,
   onOpenCall,
-}: Omit<CallsActivityProps, "tools" | "currentDay">) {
+}: Omit<CallsActivityProps, "tools" | "currentDay"> & {
+  searchAttempt: number;
+}) {
   const { t } = useTranslation("activity");
   const { fromDay, toDay } = dates;
   const { accessKeyId, agentSource, toolName, outcome } = filters;
@@ -121,7 +143,12 @@ function CallsResults({
     [fromDay, toDay, accessKeyId, agentSource, toolName, outcome],
   );
   const session = useContext(ActivitySessionContext);
-  const pager = useActivityPager(selectionKey, load, session?.positions);
+  const pager = useActivityPager(
+    selectionKey,
+    load,
+    session?.positions,
+    searchAttempt,
+  );
   const { shown, error, loading, retry } = pager;
   const hasFilters = Boolean(accessKeyId || agentSource || toolName || outcome);
 
@@ -170,6 +197,16 @@ function CallsResults({
               <ActivityCoverageNotice coverage={shown.coverage} />,
               coverageTarget,
             )}
+          {shown.items.length === 0 && error && (
+            <RequestFeedback
+              compact
+              stale
+              title={t("calls.loadError")}
+              failure={error}
+              pending={loading}
+              onRetry={retry}
+            />
+          )}
           {shown.items.length > 0 ? (
             <Card className="activity-record-surface gap-0 p-0">
               <ol role="list" className="activity-folios">

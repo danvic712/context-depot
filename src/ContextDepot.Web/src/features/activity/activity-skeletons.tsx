@@ -311,7 +311,7 @@ export function CaptureRoundsSkeleton({
           <Skeleton as="span" className="h-3 w-32 max-w-full" />
         </p>
       )}
-      <ol aria-hidden="true">
+      <ol aria-hidden="true" className="capture-round-list">
         <li>
           <span className="capture-round">
             <span className="capture-context">
