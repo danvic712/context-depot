@@ -171,7 +171,7 @@ export function CaptureReviewAction({
   }
   return (
     <section
-      className="mt-3 rounded-lg bg-primary/10 p-3 text-sm"
+      className="mt-3 rounded-[var(--radius-control)] bg-primary/10 p-3 text-sm"
       role="status"
       aria-live="polite"
     >

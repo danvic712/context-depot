@@ -33,11 +33,22 @@ export function getWorkspaces(signal?: AbortSignal) {
     parse: (data) => collection(data, parseWorkspace),
   });
 }
+export const homeKnowledgeLimit = 8;
+
 export function getKnowledge(signal?: AbortSignal) {
   return httpRequest({
     method: "GET",
     url: "/knowledge",
-    params: { sort: "-updatedAt", limit: 5 },
+    params: { sort: "-updatedAt", limit: homeKnowledgeLimit },
+    signal,
+    parse: (data) => collection(data, parseKnowledge),
+  });
+}
+export function getWorkspaceKnowledge(workspace: string, signal: AbortSignal) {
+  return httpRequest({
+    method: "GET",
+    url: "/knowledge/recent",
+    params: { workspace, limit: homeKnowledgeLimit },
     signal,
     parse: (data) => collection(data, parseKnowledge),
   });

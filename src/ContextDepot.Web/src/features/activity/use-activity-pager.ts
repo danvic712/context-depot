@@ -15,6 +15,7 @@ export function useActivityPager<P extends ActivityPage<unknown>>(
   key: string,
   load: (page: number, pageSize: number, signal: AbortSignal) => Promise<P>,
   positions?: ActivitySession["positions"],
+  searchAttempt = 0,
 ) {
   const [returnPosition] = useState(() => positions?.get(key));
   const [pageSize, setSize] = useState(
@@ -23,7 +24,16 @@ export function useActivityPager<P extends ActivityPage<unknown>>(
   const [target, setTarget] = useState(returnPosition?.page ?? 1);
   const [attempt, setAttempt] = useState(0);
   const [previous, setPrevious] = useState<P>();
+  const [seenSearch, setSeenSearch] = useState(searchAttempt);
   const restoreScroll = useRef(returnPosition?.scrollTop);
+  if (seenSearch !== searchAttempt) {
+    setSeenSearch(searchAttempt);
+    setAttempt((value) => value + 1);
+    if (previous) {
+      setTarget(previous.page);
+      setSize(previous.pageSize);
+    }
+  }
   const query = `${key}:${pageSize}:${target}`;
   const fetchPage = useCallback(
     (signal: AbortSignal) => load(target, pageSize, signal),

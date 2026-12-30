@@ -271,3 +271,55 @@ test("unsupported versions are unavailable without sending a turn", async () => 
     });
   }
 });
+
+test("dedicated bindings require a pin-aware server and accept a single explicit receipt", async () => {
+  let supports = false;
+  const project = {workspace:"memory", expectedWorkspaceId:"11111111-1111-4111-8111-111111111111"};
+  const calls: unknown[] = [];
+  await withEndpoint(async (request, response) => {
+    if (request.method !== "POST") { response.writeHead(405).end(); return; }
+    const message = await readMessage(request);
+    if (message.method === "tools/list" && supports || message.method === "tools/call") {
+      if (message.method === "tools/call") calls.push(message.params?.arguments);
+      const result = message.method === "tools/list"
+        ? {resultType:"complete",ttlMs:0,cacheScope:"private",tools:[{name:"session_capture",inputSchema:{type:"object",properties:{expectedWorkspaceId:{type:"string"}}}}]}
+        : {resultType:"complete",content:[],structuredContent:{status:"accepted",receiptId:"one"}};
+      response.writeHead(200, {"content-type":"application/json"});
+      response.end(JSON.stringify({jsonrpc:"2.0",id:message.id,result}));
+    } else respond(message,response);
+  }, async origin => {
+    const connection = {endpoint:origin+"/mcp",mcpServer:"depot",headers:new Headers({[keyHeader]:"test-key"}),project};
+    assert.equal((await deliverTurn(connection,"pi",turn,undefined,async()=>true)).outcome,"unavailable");
+    assert.equal(calls.length,0);
+    supports=true;
+    assert.equal((await deliverTurn(connection,"pi",turn,undefined,async()=>true)).outcome,"accepted");
+    assert.deepEqual(calls,[{...turn,...project,agent:"pi",schemaVersion:2,workspaceMode:"explicit",mode:"turn"}]);
+  });
+});
+
+test("continuity proof stays on the capture call and the recommendation is not an automatic pin", async () => {
+  const seen: unknown[] = [];
+  const suggestion = {id:"11111111-1111-4111-8111-111111111111",path:"projects/memory",confirmations:3};
+  await withEndpoint(async (request,response) => {
+    if (request.method !== "POST") {response.writeHead(405).end(); return;}
+    const message=await readMessage(request);
+    const header=request.headers["x-contextdepot-continuity"];
+    if(message.method !== "tools/call") {
+      assert.equal(header,undefined);
+      respond(message,response);
+      return;
+    }
+    seen.push(header);
+    assert.deepEqual(message.params?.arguments,{...turn,agent:"pi",schemaVersion:2,workspaceMode:"auto",mode:"turn"});
+    response.writeHead(200,{"content-type":"application/json"});
+    response.end(JSON.stringify({jsonrpc:"2.0",id:message.id,result:{resultType:"complete",content:[],
+      structuredContent:{status:"accepted",receiptId:"one",turnReceiptId:"pair",projectSuggestion:suggestion}}}));
+  },async origin=>{
+    const connection = {endpoint:origin+"/mcp",mcpServer:"depot",headers:new Headers({[keyHeader]:"test-key"}),
+      host:{id:"1".repeat(32),secret:"2".repeat(64),project:"A".repeat(64),directory:"/private",approvalFile:"local"}};
+    const delivery=await deliverTurn(connection,"pi",turn,undefined,async()=>true,"synthetic-proof");
+    assert.equal(delivery.outcome,"accepted");
+    assert.deepEqual(seen,["synthetic-proof"]);
+    assert.deepEqual(delivery.suggestion,suggestion);
+  });
+});

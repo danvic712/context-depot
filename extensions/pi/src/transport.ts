@@ -20,6 +20,7 @@ export async function deliverTurn(
   turn: CapturedTurn,
   hostSignal: AbortSignal | undefined,
   canSend: () => Promise<boolean>,
+  assertion?: string,
 ): Promise<CaptureDelivery> {
   if (inFlightCount >= MAX_IN_FLIGHT) return { outcome: "busy" };
   inFlightCount++;
@@ -48,7 +49,7 @@ export async function deliverTurn(
             signal: controller.signal,
           },
           redirectPolicy: "same-origin",
-          fetch: (input, init) => {
+          fetch: async (input, init) => {
             const request = input instanceof Request ? input : undefined;
             const { headers } = withActivitySourceHeader({
               endpoint: request?.url ?? String(input),
@@ -57,6 +58,12 @@ export async function deliverTurn(
               headers: init?.headers ?? request?.headers ?? {},
               declaredHeaderNames: connection.headers.keys(),
             });
+            headers.delete("X-ContextDepot-Continuity");
+            if (assertion && connection.host && !connection.project && headers.get("mcp-method") === "tools/call") {
+              if (new URL(request?.url ?? String(input)).href !== endpoint.href ||
+                  !await authorized(canSend,controller.signal)) throw new Error("Host state changed");
+              headers.set("X-ContextDepot-Continuity",assertion);
+            }
             return globalThis.fetch(input, {
               ...init,
               headers,
@@ -72,7 +79,7 @@ export async function deliverTurn(
         await client.connect(transport, requestOptions(controller.signal, attemptBudget));
         if (client.getProtocolEra() !== "modern") return { outcome: "unavailable" };
 
-        if (!await hasCaptureTool(client, controller.signal, attemptBudget)) {
+        if (!await hasCaptureTool(client, controller.signal, attemptBudget, !!connection.project)) {
           return { outcome: "unavailable" };
         }
 
@@ -86,17 +93,23 @@ export async function deliverTurn(
             eventId: turn.eventId,
             clientSessionId: turn.clientSessionId,
             turnId: turn.turnId,
-            workspaceMode: "auto",
+            ...(connection.project ? { workspaceMode: "explicit", ...connection.project } : { workspaceMode: "auto" }),
             mode: "turn",
             messages: turn.messages,
           },
         }, requestOptions(controller.signal, attemptBudget));
 
         if (result.isError) return { outcome: "rejected" };
-        const receipt = parseReceipt(result.structuredContent, result.content);
+        const receipt = parseReceipt(result.structuredContent, result.content, !!connection.project);
         if (!receipt) return { outcome: "rejected" };
         if (receipt.status !== "accepted" && receipt.status !== "skipped") return { outcome: "rejected" };
         outcome = { outcome: receipt.status, receiptId: receipt.receiptId, turnReceiptId: receipt.turnReceiptId };
+        const hint = isRecord(result.structuredContent) ? result.structuredContent.projectSuggestion : undefined;
+        if (assertion && receipt.status === "accepted" && isRecord(hint) &&
+            typeof hint.id === "string" && /^[a-f0-9-]{36}$/i.test(hint.id) &&
+            typeof hint.path === "string" && /^[\p{L}\p{N}._/-]{1,500}$/u.test(hint.path) &&
+            typeof hint.confirmations === "number" && Number.isInteger(hint.confirmations) && hint.confirmations >= 3)
+          outcome = { ...outcome, suggestion: {id:hint.id,path:hint.path,confirmations:hint.confirmations} };
         return outcome;
       } catch (error) {
         if (hostSignal?.aborted) return { outcome: "cancelled" };
@@ -137,10 +150,11 @@ async function authorized(canSend: () => Promise<boolean>, signal: AbortSignal):
   }
 }
 
-async function hasCaptureTool(client: Client, signal: AbortSignal, attemptBudget: number): Promise<boolean> {
+async function hasCaptureTool(client: Client, signal: AbortSignal, attemptBudget: number, pinned: boolean): Promise<boolean> {
   // Without a cursor the SDK aggregates pages up to the client's listMaxPages limit.
   const result = await client.listTools({}, requestOptions(signal, attemptBudget));
-  return result.tools.some(tool => tool.name === "session_capture");
+  return result.tools.some(tool => tool.name === "session_capture" &&
+    (!pinned || Object.hasOwn(tool.inputSchema.properties ?? {}, "expectedWorkspaceId")));
 }
 
 function requestOptions(signal: AbortSignal, attemptBudget: number) {
@@ -150,7 +164,8 @@ function requestOptions(signal: AbortSignal, attemptBudget: number) {
 function parseReceipt(
   structured: unknown,
   content: unknown,
-): { status: string; receiptId: string; turnReceiptId: string } | undefined {
+  pinned: boolean,
+): { status: string; receiptId: string; turnReceiptId?: string } | undefined {
   let value = structured;
   if (!isRecord(value)) {
     const text = Array.isArray(content)
@@ -165,7 +180,9 @@ function parseReceipt(
     }
   }
   if (!isRecord(value) || typeof value.status !== "string" ||
-      typeof value.receiptId !== "string" || typeof value.turnReceiptId !== "string") return undefined;
+      typeof value.receiptId !== "string") return undefined;
+  if (pinned && value.turnReceiptId == null) return { status: value.status, receiptId: value.receiptId };
+  if (typeof value.turnReceiptId !== "string") return undefined;
   return { status: value.status, receiptId: value.receiptId, turnReceiptId: value.turnReceiptId };
 }
 

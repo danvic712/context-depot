@@ -116,10 +116,16 @@
   color: var(--destructive);
 }
 
-.activity-record-surface {
+.activity-record-surface,
+.capture-quality {
   min-inline-size: 0;
-  border-radius: var(--radius-card);
+  border-radius: var(--radius-control);
   box-shadow: none;
+}
+
+:is(.activity-page, .activity-sheet) [data-slot="tabs-trigger"],
+.activity-tool-options [data-slot="command-item"] {
+  border-radius: var(--radius-control);
 }
 
 /* The date anchors the whole UTC group; it is not an extra card. */
@@ -159,7 +165,7 @@
   inline-size: var(--activity-day-tile-size);
   aspect-ratio: 1;
   border: 1px solid var(--border);
-  border-radius: var(--radius-compact);
+  border-radius: var(--radius-control);
   background: var(--subtle);
 }
 
@@ -233,7 +239,7 @@
   min-block-size: var(--activity-entry-line-height);
   padding: var(--activity-entry-block-padding) var(--activity-entry-padding);
   border: 0;
-  border-radius: var(--radius-compact);
+  border-radius: var(--radius-control);
   background: transparent;
   font: inherit;
   text-align: start;
@@ -618,20 +624,24 @@
   container: rounds / inline-size;
   background: var(--subtle);
   border-radius: var(--radius-control);
-  padding: 4px var(--space-3);
+  padding: var(--space-3);
   min-width: 0;
   font-size: 0.8125rem;
   overflow-wrap: anywhere;
 }
+.capture-round-list {
+  display: grid;
+  gap: var(--space-2);
+}
 .capture-round {
   width: 100%;
   min-height: 48px;
-  padding: 10px 6px;
+  padding: 10px var(--space-3);
   display: grid;
   align-items: center;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 1rem;
   gap: 5px 12px;
-  border-radius: var(--radius-compact);
+  border-radius: var(--radius-control);
   text-align: start;
 }
 .capture-context {
@@ -791,7 +801,8 @@ button.capture-round:hover {
   font-size: 0.75rem;
   margin-block: calc(-1 * var(--space-2)) var(--space-3);
 }
-.capture-rounds[data-inline="true"] > ol {
+.capture-rounds[data-inline="true"] > .capture-round-list {
+  padding: var(--space-2);
   border: 1px solid var(--border);
   border-radius: var(--radius-control);
 }
@@ -1051,6 +1062,9 @@ button.capture-round:hover {
   font-size: 0.875rem;
   overflow-wrap: anywhere;
 }
+.capture-rounds[data-inline="true"] .capture-diagnostics {
+  padding: var(--space-3);
+}
 .capture-diagnostics > header {
   display: flex;
   align-items: center;
@@ -1160,7 +1174,7 @@ button.capture-round:hover {
 .quality-metrics,
 .quality-reasons {
   display: grid;
-  margin-inline: -0.625rem;
+  row-gap: 0.375rem;
 }
 .quality-metrics {
   grid-template-columns: repeat(5, minmax(0, 1fr));
@@ -1170,9 +1184,9 @@ button.capture-round:hover {
 .quality-reasons button {
   min-inline-size: 0;
   padding-inline: 0.625rem;
-  border-radius: var(--radius-compact);
+  border-radius: var(--radius-control);
   overflow-wrap: anywhere;
-  transition: background-color var(--motion-fast) ease-out;
+  transition: color var(--motion-fast) ease-out;
 }
 .quality-metrics button {
   position: relative;
@@ -1213,9 +1227,16 @@ button.capture-round:hover {
   opacity: 0.55;
   cursor: not-allowed;
 }
+.capture-quality > button[aria-expanded],
+.capture-quality .quality-metrics button[aria-pressed="false"],
+.capture-quality .quality-reasons button[aria-pressed="false"] {
+  background: transparent;
+}
 .capture-quality
-  button:is(:hover, :focus-visible):enabled:not(.app-button, [aria-expanded]) {
-  background: var(--subtle);
+  :is(.quality-metrics, .quality-reasons)
+  button:enabled:hover
+  > span:first-child {
+  color: var(--primary);
 }
 .capture-quality button[aria-pressed="true"],
 .quality-selection button[data-variant="secondary"] {
@@ -1242,7 +1263,6 @@ button.capture-round:hover {
   }
   .quality-metrics button + button {
     margin-inline-start: 0;
-    background: var(--subtle);
   }
   .quality-metrics button + button::before {
     display: none;
@@ -1260,4 +1280,26 @@ button.capture-round:hover {
 }
 .capture-query-actions button[type="submit"] {
   flex: 1;
+}
+
+.recovery-row {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  min-height: 44px;
+  margin-block: 0.375rem;
+  padding: 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  overflow-wrap: anywhere;
+}
+.recovery-row:has([data-slot="checkbox"]:enabled) {
+  cursor: pointer;
+}
+.recovery-row:has([data-slot="checkbox"]:enabled):hover {
+  border-color: var(--primary);
+}
+.recovery-row:has([data-state="checked"]) {
+  background: var(--selection);
+  border-color: var(--primary);
 }

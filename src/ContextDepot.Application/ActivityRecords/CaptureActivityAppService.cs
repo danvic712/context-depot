@@ -7,8 +7,26 @@ using ContextDepot.Domain.Telemetry;
 namespace ContextDepot.Application.ActivityRecords;
 
 /// <summary>Validates capture diagnosis requests before accessing protected management data.</summary>
-public sealed class CaptureActivityAppService(ICaptureActivityRepository repository, IWorkspaceAccessContext access)
+public sealed class CaptureActivityAppService(ICaptureActivityRepository repository, IWorkspaceAccessContext access,
+    AgentSessions.Contracts.ICaptureWakeup? wakeup = null)
 {
+    /// <summary>Only full management may choose a target within the original key grants.</summary>
+    public async Task<WorkspaceRecoveryResult> RecoverAsync(WorkspaceRecoveryRequest request, CancellationToken ct)
+    {
+        ManagementAccess.RequireManagement(access);
+        var inspect = request.Action == "inspect";
+        if (request.Action is not ("inspect" or "assign" or "retry" or "ignore") ||
+            request.TurnRef is not { Length: > 0 and <= 4096 } ||
+            (request.Action == "assign") != request.WorkspaceId.HasValue ||
+            request.WorkspaceId == Guid.Empty || request.RequestId == Guid.Empty ||
+            (inspect ? request.RequestId.HasValue || request.Confirmation != null :
+                !request.RequestId.HasValue || request.Confirmation is not { Length: > 0 and <= 4096 }))
+            throw ActivityDateRange.Invalid("reference");
+        var receipt = await repository.RecoverAsync(request, ct);
+        if (receipt.Status == "accepted") wakeup?.Signal();
+        return receipt;
+    }
+
     /// <summary>Validate purpose-specific review references before resolving or submitting.</summary>
     public Task<CaptureReviewResponse> ReviewAsync(CaptureReviewRequest request, bool resolve, CancellationToken ct)
     {

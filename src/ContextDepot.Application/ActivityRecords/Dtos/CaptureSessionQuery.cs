@@ -26,8 +26,8 @@ public sealed record CaptureSessionQuery : PaginationQuery
     [Description("The identifier of the access key used for the original call.")]
     public Guid? AccessKeyId { get; init; }
 
-    /// <summary>The session-level result filter. Possible values are noCreated, hasCreated, hasReused, hasExclusions, unmatched, waiting, failed and unknown.</summary>
-    [Description("The session-level result filter. Possible values are noCreated, hasCreated, hasReused, hasExclusions, unmatched, waiting, failed and unknown.")]
+    /// <summary>The session-level result filter. Possible values are noCreated, hasCreated, hasReused, hasExclusions, unmatched, awaitingWorkspace, waiting, failed and unknown.</summary>
+    [Description("The session-level result filter. Possible values are noCreated, hasCreated, hasReused, hasExclusions, unmatched, awaitingWorkspace, waiting, failed and unknown.")]
     public string? Result { get; init; }
 
     /// <summary>Restrict to one authorized workspace.</summary>

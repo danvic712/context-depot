@@ -22,6 +22,7 @@ import {
   type RoundPosition,
 } from "./capture-return";
 import { CaptureDiagnostics } from "./CaptureDiagnostics";
+import { WorkspaceRecovery } from "./WorkspaceRecovery";
 import { CaptureBadge } from "./CaptureBadge";
 import {
   CaptureResultSkeleton,
@@ -151,6 +152,12 @@ function ProcessingDetails({
                 <dd>{turn.phases.map(label).join(" · ")}</dd>
               </>
             )}
+            {turn.workspaceSource && (
+              <>
+                <dt>{t("assignmentSource")}</dt>
+                <dd>{label("assigned_" + turn.workspaceSource)}</dd>
+              </>
+            )}
             {turn.routingState &&
               label("route_" + turn.routingState) !== label(result.status) && (
                 <>
@@ -269,7 +276,17 @@ export function CaptureRounds({
   return (
     <section className="capture-rounds" data-inline={!onOpen}>
       {!onOpen && <p className="capture-retention">{t("visibleTurns")}</p>}
-      <ol className="divide-y">
+      {onOpen &&
+        page.items.some((r) => r.result.status === "awaitingWorkspace") && (
+          <WorkspaceRecovery
+            key={page.items[0].turnRef}
+            rounds={page.items.filter(
+              (r) => r.result.status === "awaitingWorkspace",
+            )}
+            invalidate={invalidate}
+          />
+        )}
+      <ol className="capture-round-list" role="list">
         {page.items.map((round, index) => {
           const current =
             selected !== undefined

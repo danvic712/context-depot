@@ -15,6 +15,12 @@ const switches = [
     scope: "settingsSessionMemoryScope",
   },
   {
+    field: "enableWorkspaceRecovery",
+    id: "workspace-recovery",
+    label: "settingsWorkspaceRecovery",
+    scope: "settingsWorkspaceRecoveryScope",
+  },
+  {
     field: "enableInlineProjectRouting",
     id: "inline-project-routing",
     label: "settingsInlineProjectRoutingEnable",

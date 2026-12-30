@@ -303,6 +303,100 @@ test("the call drawer replaces the decision placeholder with a non-navigable his
   );
 });
 
+test("search submits the current call filters again", async () => {
+  await withActivity(async ({ query, requests }) => {
+    const calls = () => requests.filter(({ url }) => url === "/agent-calls");
+    const form = query('form[aria-label="Call filters"]');
+    const initial = calls().map(({ params }) => params);
+    expect(initial).toEqual([
+      { ...dates, ...filters, timeZone, page: 1, pageSize: 12 },
+    ]);
+
+    await act(() => form.querySelector('button[type="submit"]')!.click());
+
+    expect(calls().map(({ params }) => params)).toEqual([
+      ...initial,
+      ...initial,
+    ]);
+  });
+});
+
+test("search reloads the displayed page after paging fails", async () => {
+  await withActivity(
+    async ({ query, requests }) => {
+      const pages = () =>
+        requests
+          .filter((r) => r.url === "/agent-calls")
+          .map((r) => r.params.page);
+
+      await act(() => query('button[aria-label="Next"]').click());
+      expect(query(".request-feedback").textContent).toContain(
+        "You’re viewing the last loaded content.",
+      );
+      await act(() => query(".request-feedback button").click());
+      expect(pages()).toEqual([1, 2, 2]);
+
+      await act(() => query('.activity-query button[type="submit"]').click());
+      expect(pages()).toEqual([1, 2, 2, 1]);
+      expect(query(".request-feedback")).toBeNull();
+    },
+    async (config) => {
+      if (config.url === "/agent-calls" && config.params.page === 2) {
+        throw new Error("Page unavailable");
+      }
+      return {
+        config,
+        status: 200,
+        statusText: "OK",
+        headers: {},
+        data:
+          config.url === "/agent-calls"
+            ? { ...response(config), totalCount: 24 }
+            : response(config),
+      };
+    },
+  );
+});
+
+test("offers retry when searching again after an empty call result fails", async () => {
+  let count = 0;
+  await withActivity(
+    async ({ query }) => {
+      expect(query(".activity-call-results").textContent).toContain(
+        "No matching records",
+      );
+      expect(query(".request-feedback")).toBeNull();
+
+      await act(() => query('.activity-query button[type="submit"]').click());
+      expect(query(".request-feedback")?.textContent).toContain(
+        "You’re viewing the last loaded content.",
+      );
+      expect(query(".activity-call-results").textContent).toContain(
+        "No matching records",
+      );
+
+      await act(() => query(".request-feedback button").click());
+      expect(count).toBe(3);
+      expect(query(".request-feedback")).toBeNull();
+      expect(query(".activity-call-results").textContent).toContain(
+        "Read a document",
+      );
+    },
+    async (config) => {
+      const callRequest = config.url === "/agent-calls" ? ++count : 0;
+      if (callRequest === 2) throw new Error("Search unavailable");
+      const data = response(config);
+      return {
+        config,
+        status: 200,
+        statusText: "OK",
+        headers: {},
+        data: callRequest === 1 ? { ...data, items: [], totalCount: 0 } : data,
+      };
+    },
+  );
+});
+
 test("shows no matches for filtered empty results with unknown coverage and clears only filters", async () => {
   await withActivity(
     async ({ container, query, requests }) => {

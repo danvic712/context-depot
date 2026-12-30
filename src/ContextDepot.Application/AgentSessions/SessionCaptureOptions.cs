@@ -22,6 +22,11 @@ public sealed class SessionCaptureOptions
     /// <summary>Enable strict single-subject inline routing to existing workspaces only.</summary>
     public bool EnableInlineProjectRouting { get; set; }
 
+    /// <summary>Keep complete, protected pairs available for workspace confirmation.</summary>
+    public bool EnableWorkspaceRecovery { get; set; }
+    /// <summary>Maximum wait from admission, capped by the original retention deadline.</summary>
+    public int WorkspaceRecoveryHours { get; set; } = 24;
+
     public int MaxAttempts { get; set; } = 3;
     public int RetentionHours { get; set; } = 24;
     public int MaxCallsPerHour { get; set; } = 30;

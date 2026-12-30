@@ -71,13 +71,14 @@ public sealed class AgentSessionSettingsRepository(
                             ? "deferred" : "queued";
     }
 
+    internal const string HoursKey = "AgentSessions:WorkspaceRecoveryHours";
     internal const string InlineKey = "AgentSessions:EnableInlineProjectRouting";
     internal const string ActivityEvidenceKey = "AgentSessions:AllowActivityEvidence";
     internal const string EnabledKey = "AgentSessions:Enabled";
 
     internal static readonly string[] CaptureKeys =
     [
-        EnabledKey, InlineKey,
+        EnabledKey, InlineKey, "AgentSessions:EnableWorkspaceRecovery",
         "AgentSessions:EnableShortSummaries",
         "AgentSessions:EnableDecisionReview",
         "AgentSessions:EnableQuoteRecovery",
@@ -91,7 +92,7 @@ public sealed class AgentSessionSettingsRepository(
     public async Task<AgentSessionSettingsDto> GetAsync(CancellationToken cancellationToken)
     {
         var values = await SessionSettingsStorage.ExecuteAsync(() => db.ApplicationSettings.AsNoTracking()
-            .Where(row => CaptureKeys.Contains(row.Key) || row.Key == ReviewEvidenceSettings.EnabledKey ||
+            .Where(row => CaptureKeys.Contains(row.Key) || row.Key == HoursKey || row.Key == ReviewEvidenceSettings.EnabledKey ||
                 row.Key == ReviewEvidenceSettings.SecretKey)
             .ToDictionaryAsync(row => row.Key, row => row.ValueJson, cancellationToken), cancellationToken);
         return Read(values, keys);
@@ -108,6 +109,8 @@ public sealed class AgentSessionSettingsRepository(
             _ => throw new ContextDepotApplicationException(ApplicationErrorCodes.DatabaseUnavailable)
         };
         return new(ReadSwitch(nameof(AgentSessionSettingsDto.Enabled)), flag == "true", available,
+            WorkspaceRecoveryHours: int.TryParse(values.GetValueOrDefault(HoursKey), out var hours) && hours is >= 1 and <= 24 ? hours : 24,
+            EnableWorkspaceRecovery: ReadSwitch(nameof(AgentSessionSettingsDto.EnableWorkspaceRecovery)),
             EnableInlineProjectRouting: ReadSwitch(nameof(AgentSessionSettingsDto.EnableInlineProjectRouting)),
             EnableShortSummaries: ReadSwitch(nameof(AgentSessionSettingsDto.EnableShortSummaries)),
             EnableDecisionReview: ReadSwitch(nameof(AgentSessionSettingsDto.EnableDecisionReview)),
@@ -131,14 +134,48 @@ public sealed class AgentSessionSettingsRepository(
     /// <inheritdoc />
     public async Task SaveAsync(SaveAgentSessionSettingsRequest request, CancellationToken cancellationToken)
     {
-        var (key, enabled) = Setting(request);
-        var valueJson = JsonSerializer.Serialize(enabled);
+        var (key, valueJson) = request.WorkspaceRecoveryHours is int hours
+            ? (HoursKey, JsonSerializer.Serialize(hours)) : SwitchValue(request);
+        static (string, string) SwitchValue(SaveAgentSessionSettingsRequest change)
+        {
+            var (field, enabled) = Setting(change);
+            return (field, JsonSerializer.Serialize(enabled));
+        }
         var now = timeProvider.GetUtcNow();
-        var affected = await SessionSettingsStorage.ExecuteAsync(() => db.ApplicationSettings.Where(setting => setting.Key == key)
-            .ExecuteUpdateAsync(update => update
-                .SetProperty(setting => setting.ValueJson, valueJson)
-                .SetProperty(setting => setting.UpdatedAt, now), cancellationToken), cancellationToken);
-        if (affected != 1)
-            throw new ContextDepotApplicationException(ApplicationErrorCodes.DatabaseUnavailable);
+        await SessionSettingsStorage.ExecuteAsync(async () =>
+        {
+            await using var tx = await db.Database.BeginTransactionAsync(cancellationToken);
+            var affected = await db.ApplicationSettings.Where(setting => setting.Key == key)
+                .ExecuteUpdateAsync(update => update
+                    .SetProperty(setting => setting.ValueJson, valueJson)
+                    .SetProperty(setting => setting.UpdatedAt, now), cancellationToken);
+            if (affected != 1) throw new ContextDepotApplicationException(ApplicationErrorCodes.DatabaseUnavailable);
+            // Shortening remains effective across restarts and rapid disable/enable cycles.
+            if (request.EnableWorkspaceRecovery == false || request.WorkspaceRecoveryHours.HasValue)
+            {
+                var limit = request.WorkspaceRecoveryHours ?? 0;
+                await db.Database.ExecuteSqlInterpolatedAsync($"""
+                    UPDATE public.session_capture_turn_routes
+                    SET confirmation_until = created_at + {limit} * interval '1 hour'
+                    WHERE workspace_id IS NULL AND state NOT IN ('failed','skipped','promoted')
+                      AND confirmation_until > created_at + {limit} * interval '1 hour'
+                    """, cancellationToken);
+                await db.Database.ExecuteSqlRawAsync("""
+                    WITH ended AS (
+                      UPDATE public.session_capture_turn_routes
+                      SET state='skipped',result_code=coalesce(result_code,initial_routing),
+                          lease_token=NULL,lease_until=NULL,encrypted_routing_vector=NULL,
+                          routing_vector_hash=NULL,routing_embedding_fingerprint=NULL
+                      WHERE initial_routing IS NOT NULL AND workspace_id IS NULL
+                        AND state IN ('awaiting_workspace','pending','resolving') AND confirmation_until<=clock_timestamp()
+                      RETURNING id
+                    )
+                    UPDATE public.session_capture_inbox_events SET encrypted_content=NULL, content_purged_at=clock_timestamp()
+                    WHERE turn_route_id IN (SELECT id FROM ended)
+                    """, cancellationToken);
+            }
+            await tx.CommitAsync(cancellationToken);
+            return affected;
+        }, cancellationToken);
     }
 }

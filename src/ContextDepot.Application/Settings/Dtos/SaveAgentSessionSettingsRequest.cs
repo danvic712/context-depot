@@ -25,11 +25,16 @@ public sealed record SaveAgentSessionSettingsRequest(
     [property: Description("Check unindexed knowledge during capture. This may increase processing time.")]
     bool? EnableVectorGapRecovery = null,
     [property: Description("Allow temporary candidate evidence in Activity. Requires review evidence access.")]
-    bool? AllowActivityEvidence = null)
+    bool? AllowActivityEvidence = null,
+    [property: Description("Allow temporary encrypted retention for workspace confirmation.")]
+    bool? EnableWorkspaceRecovery = null,
+    [property: Description("Maximum confirmation wait in hours (1–24), bounded by retention.")]
+    int? WorkspaceRecoveryHours = null)
 {
     /// <summary>Enumerate explicitly supplied switches, including false values.</summary>
     public IEnumerable<(string Field, bool Value)> Changes()
     {
+        if (EnableWorkspaceRecovery is bool recover) yield return (nameof(EnableWorkspaceRecovery), recover);
         if (Enabled is bool enabled) yield return (nameof(Enabled), enabled);
         if (AllowCaptureEvidence is bool allowCaptureEvidence) yield return (nameof(AllowCaptureEvidence), allowCaptureEvidence);
         if (EnableInlineProjectRouting is bool enableInlineProjectRouting) yield return (nameof(EnableInlineProjectRouting), enableInlineProjectRouting);

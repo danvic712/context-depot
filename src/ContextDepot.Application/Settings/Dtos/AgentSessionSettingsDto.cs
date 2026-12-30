@@ -25,4 +25,8 @@ public sealed record AgentSessionSettingsDto(
     [property: Description("Check unindexed knowledge during capture. This may increase processing time.")]
     bool EnableVectorGapRecovery = false,
     [property: Description("Allow temporary candidate evidence in Activity. Requires review evidence access.")]
-    bool AllowActivityEvidence = false);
+    bool AllowActivityEvidence = false,
+    [property: Description("Allow temporary encrypted retention for workspace confirmation.")]
+    bool EnableWorkspaceRecovery = false,
+    [property: Description("Maximum confirmation wait in hours (1–24), bounded by retention.")]
+    int WorkspaceRecoveryHours = 24);

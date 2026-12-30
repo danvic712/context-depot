@@ -93,7 +93,7 @@ export function ActivityDetailSheet({
           <SheetTitle
             ref={title}
             tabIndex={-1}
-            className="rounded-sm text-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+            className="rounded-[var(--radius-control)] text-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
           >
             {heading}
           </SheetTitle>

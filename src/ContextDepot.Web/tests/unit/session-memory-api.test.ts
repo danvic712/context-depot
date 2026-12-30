@@ -8,6 +8,8 @@ import {
 } from "../../src/features/settings/settings-api";
 
 const qualityDefaults = {
+  enableWorkspaceRecovery: false,
+  workspaceRecoveryHours: 24,
   enableShortSummaries: false,
   enableDecisionReview: false,
   enableQuoteRecovery: false,

@@ -42,7 +42,7 @@ test("directory skeleton keeps tree gutters, applied chips and an inert pager", 
 });
 
 test.each([
-  ["/settings", ".settings-session-memory-toggle", 10],
+  ["/settings", ".settings-session-memory-toggle", 11],
   ["/spaces/sample", ".space-knowledge-row-skeleton", 12],
   ["/spaces/sample/children", ".workspace-row-skeleton", 12],
   ["/activity", ".activity-ledger-placeholder .activity-trace-row", 3],

@@ -42,6 +42,9 @@ public sealed class DatabaseApplicationSettingsConfigurationProvider : Configura
         var snapshot = Data;
         bool Read(string field) => snapshot.TryGetValue("AgentSessions:" + field, out var value) && value == "true";
         options.Enabled = Read(nameof(options.Enabled));
+        options.WorkspaceRecoveryHours = snapshot.TryGetValue(Repositories.AgentSessionSettingsRepository.HoursKey, out var configured) &&
+            int.TryParse(configured, out var hours) ? hours : 24;
+        options.EnableWorkspaceRecovery = Read(nameof(options.EnableWorkspaceRecovery));
         options.EnableInlineProjectRouting = Read(nameof(options.EnableInlineProjectRouting));
         options.EnableShortSummaries = Read(nameof(options.EnableShortSummaries));
         options.EnableDecisionReview = Read(nameof(options.EnableDecisionReview));
@@ -52,7 +55,7 @@ public sealed class DatabaseApplicationSettingsConfigurationProvider : Configura
         options.EnableVectorGapRecovery = Read(nameof(options.EnableVectorGapRecovery));
     }
 
-    internal void PublishSessionMemory(string key, bool enabled)
+    internal void PublishSessionMemory<T>(string key, T enabled)
     {
         var snapshot = new Dictionary<string, string?>(Data, StringComparer.OrdinalIgnoreCase)
         {

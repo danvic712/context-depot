@@ -18,6 +18,9 @@ public static class CaptureResultFilter
     /// <summary>Workspace routing found no match or multiple matches.</summary>
     public const string Unmatched = "unmatched";
 
+    /// <summary>Currently waiting for a workspace choice.</summary>
+    public const string Awaiting = "awaitingWorkspace";
+
     /// <summary>At least one turn is still in progress.</summary>
     public const string Waiting = "waiting";
 
@@ -29,5 +32,5 @@ public static class CaptureResultFilter
 
     /// <summary>Accepts an omitted filter or one of the public wire values.</summary>
     public static bool IsValid(string? value) => value is null or NoCreated or HasCreated or HasReused or HasExclusions
-        or Unmatched or Waiting or Failed or Unknown;
+        or Unmatched or Awaiting or Waiting or Failed or Unknown;
 }

@@ -1,3 +1,4 @@
+using ContextDepot.Application.Shared.Exceptions;
 using ContextDepot.Application.Workspaces;
 using ContextDepot.Application.Workspaces.Contracts;
 using ContextDepot.Application.Workspaces.Dtos;
@@ -12,6 +13,26 @@ namespace ContextDepot.Infrastructure.Repositories;
 
 public sealed class WorkspaceBrowserRepository(ContextDepotDbContext db) : IWorkspaceBrowserRepository
 {
+    /// <inheritdoc />
+    public async Task<ProjectAssociation> ProjectAsync(Guid id, ProjectAssociation? change, CancellationToken ct)
+    {
+        if (change is null)
+            return await db.Workspaces.Where(w => w.Id == id).Select(w =>
+                new ProjectAssociation(w.ProjectAliases, w.Description, w.UpdatedAt)).SingleOrDefaultAsync(ct)
+                ?? throw new ContextDepotApplicationException(ApplicationErrorCodes.WorkspaceNotFound);
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        var workspace = await db.Workspaces.FromSqlInterpolated($"SELECT * FROM public.workspaces WHERE id={id} FOR UPDATE")
+            .SingleOrDefaultAsync(ct) ?? throw new ContextDepotApplicationException(ApplicationErrorCodes.WorkspaceNotFound);
+        if (workspace.UpdatedAt != change.UpdatedAt)
+            throw new ContextDepotApplicationException(ApplicationErrorCodes.WorkspaceConcurrencyConflict);
+        var now = await AgentSessions.SessionCaptureLocks.NowAsync(db, ct);
+        workspace.SetProjectAliases(change.Aliases);
+        workspace.Update(workspace.Name, change.Description, workspace.MetadataJson, now);
+        await db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
+        return change with { UpdatedAt = now };
+    }
+
     /// <inheritdoc />
     public async Task<WorkspaceDirectory> BrowseAsync(WorkspaceDirectoryQuery filter,
         DateTimeOffset asOf, CancellationToken cancellationToken)

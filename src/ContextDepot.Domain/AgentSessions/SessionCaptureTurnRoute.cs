@@ -2,6 +2,22 @@ namespace ContextDepot.Domain.AgentSessions;
 
 public sealed class SessionCaptureTurnRoute
 {
+    /// <summary>Admission-bound limit for recovering an ordinary routing abstention.</summary>
+    public DateTimeOffset? ConfirmationUntil { get; set; }
+    /// <summary>First routing decision, preserved through promotion.</summary>
+    public string? InitialRouting { get; set; }
+    /// <summary>Last accepted recovery request, for bounded idempotency.</summary>
+    public Guid? RecoveryRequest { get; set; }
+    /// <summary>How a manual action or authenticated host determined the workspace.</summary>
+    public string? RecoveryAction { get; set; }
+    /// <summary>Last project metadata considered by routing.</summary>
+    public string? ProjectRevision { get; set; }
+    /// <summary>Opaque host project identity. Never stores a checkout path or remote.</summary>
+    public string? HostProject { get; set; }
+    /// <summary>Authenticated branch and content revision of this immutable delivery.</summary>
+    public string? HostRevision { get; set; }
+    /// <summary>Direct parent selected at admission. Not a source of knowledge evidence.</summary>
+    public Guid? HostParentId { get; set; }
     public Guid Id { get; set; }
     public Guid AccessKeyId { get; set; }
     public string Agent { get; set; } = string.Empty;

@@ -10,6 +10,7 @@ public sealed class WorkspaceConfiguration : IEntityTypeConfiguration<Workspace>
     {
         entity.Property<long>("KnowledgeRevision").HasColumnName("knowledge_revision").HasDefaultValue(0L);
         entity.ToTable("workspaces");
+        entity.Property(x => x.ProjectAliases).HasColumnName("project_aliases").HasDefaultValueSql("ARRAY[]::text[]");
         entity.HasKey(x => x.Id).HasName("pk_workspaces");
         entity.Property(x => x.Id).HasColumnName("id");
         entity.Property(x => x.ParentWorkspaceId).HasColumnName("parent_workspace_id");

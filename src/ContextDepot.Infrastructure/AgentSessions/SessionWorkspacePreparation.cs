@@ -193,6 +193,7 @@ public sealed partial class SessionWorkspacePreparation(ContextDepotDbContext db
             message.ContentPurgedAt = now;
         }
         route.WorkspaceId = workspace.Id;
+        route.InitialRouting ??= "resolved";
         route.State = "promoted";
         route.ResolverVersion = decision.ResolverVersion;
         route.ResolvedAt = route.PromotedAt = now;

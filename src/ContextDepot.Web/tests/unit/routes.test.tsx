@@ -9,7 +9,7 @@ import { appRoutes as productionRoutes } from "../../src/routes";
 import { AppLoading } from "../../src/components/feedback/RouteFeedback";
 import { initializeI18n } from "../../src/lib/i18n";
 import { KnowledgeEmptyState } from "../../src/features/home/KnowledgeEmptyState";
-import { WorkspaceTiles } from "../../src/features/home/HomeCollections";
+import { WorkspaceEmptyState } from "../../src/features/home/HomeCollections";
 import { type WorkspaceSummary } from "../../src/features/spaces/workspace-summary";
 
 // These route-layout tests use an existing installation; setup gating has its own API-boundary tests.
@@ -189,17 +189,20 @@ describe("Home collection states", () => {
         await ready(router);
         const html = renderToStaticMarkup(<RouterProvider router={router} />);
         expect(html).toContain('role="status">Loading');
-        expect(html.match(/aria-busy="true"/g)).toHaveLength(2);
-        expect(html.match(/space-card-skeleton/g)).toHaveLength(3);
+        expect(html).toContain('class="home-scope-region" aria-busy="true"');
+        expect(html).toContain('class="home-section-content" aria-busy="true"');
+        expect(html).toContain('class="home-activity-body" aria-busy="true"');
+        expect(html).toContain('class="home-scopes" aria-hidden="true"');
+        expect(html).toContain('class="home-ledger" aria-hidden="true"');
         expect(html).not.toContain("Create your first space");
         expect(html).not.toContain("Start with your first piece of knowledge.");
         expect(html).not.toContain(
-          "<h1>Continue with the knowledge you’ve saved.</h1>",
+          "<h1>What knowledge are you looking for?</h1>",
         );
         expect(html).toContain(
-          '<span class="invisible">Continue with the knowledge you’ve saved.</span>',
+          '<span class="invisible">What knowledge are you looking for?</span>',
         );
-        expect(html).not.toContain("home-create-tile");
+        expect(html).not.toContain("home-empty-spaces");
         expect(html).toContain('role="search"');
       } finally {
         router.dispose();
@@ -212,14 +215,7 @@ describe("Home collection states", () => {
     const router = createMemoryRouter([
       {
         path: "/",
-        Component: () => (
-          <WorkspaceTiles
-            items={[]}
-            pending={false}
-            empty
-            onCreated={() => {}}
-          />
-        ),
+        Component: () => <WorkspaceEmptyState onCreated={() => {}} />,
       },
     ]);
     try {
@@ -227,7 +223,6 @@ describe("Home collection states", () => {
       const html = renderToStaticMarkup(<RouterProvider router={router} />);
       expect(html).toContain("Create your first space");
       expect(html).toContain("home-create-action");
-      expect(html).not.toContain("home-space-skeleton");
     } finally {
       router.dispose();
     }
@@ -498,10 +493,11 @@ describe("Sidebar navigation", () => {
     expect(html).toContain('class="home-hero"');
     expect(html).toContain('class="home-hero-art" aria-hidden="true"');
     expect(html).toContain('class="home-dashboard"');
-    expect(html).toContain('class="home-guide-content"');
+    expect(html).toContain('class="home-updates"');
     expect(html).toContain("header-search-skeleton");
     expect(html).toContain('class="rail-status"');
-    expect(html.match(/space-card-skeleton/g)).toHaveLength(3);
+    expect(html).toContain('class="home-scopes" aria-hidden="true"');
+    expect(html).not.toContain('class="home-guide-content"');
     expect(html).not.toContain("<button");
   });
 

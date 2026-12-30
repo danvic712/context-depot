@@ -71,7 +71,7 @@ internal static class CaptureRows
           SELECT coalesce(r.id,m.id) id, r.id rid, m.uid,m.aid,m.access_key_id,m.agent,m.client_session_id,m.session_id,
             m.workspace_id,coalesce(r.created_at,m.received) received,least(r.expires_at,m.expires) expires,
             m.code,m.stage,m.extraction,m.ver,m.completed,m.failed,m.done,m.running,m.retry,
-            r.state routing,m.uid IS NOT NULL has_user,m.aid IS NOT NULL has_assistant
+            r.initial_routing,r.recovery_action,r.state routing,m.uid IS NOT NULL has_user,m.aid IS NOT NULL has_assistant
           FROM messages m CROSS JOIN params p
           LEFT JOIN public.session_capture_turn_routes r ON r.access_key_id=m.access_key_id AND r.agent=m.agent
             AND r.client_session_id=m.client_session_id AND r.turn_id=m.turn_id
@@ -81,16 +81,20 @@ internal static class CaptureRows
           UNION ALL
           SELECT r.id,r.id,NULL,NULL,r.access_key_id,r.agent,r.client_session_id,NULL,
             r.workspace_id,r.created_at,r.expires_at,r.result_code,r.processing_stage,r.extraction_reason,NULL,NULL,
-            r.state='failed',r.state IN ('failed','skipped'),false,r.next_attempt_at,r.state,
+            r.state='failed',r.state IN ('failed','skipped') OR expired_window,false,
+            r.next_attempt_at,r.initial_routing,r.recovery_action,CASE WHEN expired_window THEN 'skipped' ELSE r.state END,
             EXISTS(SELECT FROM public.session_capture_inbox_events i WHERE i.turn_route_id=r.id AND i.phase='user'),
             EXISTS(SELECT FROM public.session_capture_inbox_events i WHERE i.turn_route_id=r.id AND i.phase='assistant')
           FROM public.session_capture_turn_routes r CROSS JOIN params p
+          CROSS JOIN LATERAL (SELECT NOT p.archive AND r.state='awaiting_workspace' AND
+            (r.confirmation_until IS NULL OR r.confirmation_until<=p.t) AS expired_window) deadline
           WHERE r.state<>'promoted' AND (p.archive OR r.expires_at>p.t)
             AND (cardinality(p.k)=0 OR EXISTS (SELECT FROM anchors h WHERE h.is_route AND r.access_key_id=h.key_id AND r.id=h.id))
         ), classified AS (
           SELECT a.*, CASE WHEN NOT p.archive THEN w.name END label, s."Slots" slots,
             CASE WHEN a.failed AND a.code IS DISTINCT FROM 'saved' THEN 'failed'
               WHEN NOT a.done THEN CASE
+                WHEN a.routing='awaiting_workspace' THEN 'awaitingWorkspace'
                 WHEN NOT has_user THEN 'waitingUser' WHEN NOT has_assistant THEN 'waitingAssistant'
                 WHEN a.running THEN 'processing'
                 WHEN a.retry>p.t AND coalesce(a.routing,'pending') IN ('pending','promoted') THEN 'retry'
@@ -131,7 +135,7 @@ internal static class CaptureRows
           CASE WHEN (SELECT archive FROM params) THEN ''
                ELSE jsonb_build_array(access_key_id,agent,client_session_id,session_id)::text END AS "GroupId",
           CASE WHEN agent IN ('codex','pi','thinkrail') THEN agent ELSE 'unknown' END AS "Source",
-          status AS "Status",actions AS "Slots",code AS "Code",stage AS "Stage",routing AS "Routing",
+          initial_routing AS "InitialRouting", recovery_action AS "RecoveryAction",status AS "Status",actions AS "Slots",code AS "Code",stage AS "Stage",routing AS "Routing",
           has_user AS "HasUser",has_assistant AS "HasAssistant",NOT done AS "Waiting",
           received AS "Received",expires AS "Expires",completed AS "Completed",retry AS "Retry",
           regexp_count(actions,'created') AS "Created",regexp_count(actions,'reused|same_turn') AS "Reused",

@@ -111,6 +111,8 @@ const server = Bun.serve({
       allowActivityEvidence,
       allowCaptureEvidence,
       enableInlineProjectRouting,
+      enableWorkspaceRecovery: false,
+      workspaceRecoveryHours: 24,
       ...quality,
       captureEvidenceAvailable,
     });
@@ -205,7 +207,7 @@ async function mount(lang: "en" | "zh" = "en") {
     root.render(
       <Summary.Provider
         value={{
-          failed: false,
+          pending: false,
           refresh: () => {
             refreshCount++;
           },
@@ -246,7 +248,7 @@ describe("Session memory settings", () => {
     );
     expect(
       placeholder.querySelectorAll(".settings-session-memory-toggle"),
-    ).toHaveLength(10);
+    ).toHaveLength(11);
     expect(
       placeholder.querySelector("#review-evidence-label")?.textContent,
     ).toContain("允许在知识审核中查看捕获证据");

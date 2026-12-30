@@ -161,6 +161,18 @@ Use **Search** to find saved knowledge. The web interface lets you browse and re
 | Pi | [ContextDepot Pi Package](#pi-and-thinkrail-extension) |
 | ThinkRail | [ContextDepot extension](#pi-and-thinkrail-extension) |
 
+### Workspace matching and recovery
+
+Registered Pi and ThinkRail hosts can inherit a direct parent’s workspace, recover the preceding waiting turn after explicit clarification, and suggest a directory pin after repeated manual assignments. See [opt-in and removal](extensions/pi/README.md#registered-hosts-and-continuity). Two-phase Codex hooks continue to use single-turn matching or an explicit binding.
+
+Back up the database before applying `20261228145647_WorkspaceRecovery` followed by `20261228231514_CaptureHostContinuity`. Upgrade all consumers before enabling retention. Before downgrading, disable retention and drain recovery work.
+
+1. Open **Project association** on a workspace. Add up to 12 confirmed aliases, one per line. Description keywords aid discovery.
+2. In **Settings → Session memory**, enable capture and **Keep unmatched turns for confirmation**. Choose 1–24 hours from admission, bounded by original retention. Shortening the window or turning it off clears affected waiting messages.
+3. In **Activity → Session capture**, filter by **Awaiting workspace**. Expand a session, choose **Assign workspace**, select turns from one project and confirm an authorized target. Changed project metadata may enable another match attempt within budget. Refresh to verify the extraction outcome. Purged messages cannot be recovered.
+
+For a dedicated Codex project, use the fields shown under **Project association** in both Hook inputs. Replace `workspaceMode` and add `workspace` and `expectedWorkspaceId` only on a compatible server. Use one capture owner per turn. Keep automatic mode for shared directories. See [Pi and ThinkRail mappings](extensions/pi/README.md#local-project-bindings).
+
 ### Codex native MCP Hooks
 
 Codex sends the visible prompt, reply, and session identifiers to ContextDepot as each turn starts and ends. ContextDepot processes the completed turn and reuses a matching authorized space or, where permitted, creates a project space when the user's message supports a durable memory.
@@ -254,16 +266,18 @@ For managed session lifecycle, recall and status tools instead of native Hooks, 
 
 ### Pi and ThinkRail extension
 
-Install `@danvic712/pi-context-depot` in your client after an npm release with automatic activation is available. The package includes the ContextDepot Skill and installs through the host without a repository checkout.
+The ContextDepot extension submits eligible turns from standalone Pi’s interactive TUI or ThinkRail’s main chat in the background. It sends the visible prompt and final reply with session identifiers, not hidden reasoning, tool arguments or results, or attachments. ContextDepot matches the turn to an authorized workspace and extracts durable knowledge. The npm package also includes the ContextDepot skill for on-demand recall and saving.
+
+**Compatibility:** Background capture in extension `0.1.4` and later needs a server that supports MCP `2026-07-28`. Upgrade the server first. In ThinkRail, extension `0.1.5` and later needs extension API `1.1`, supported by stable ThinkRail `v0.6.2`. If your ThinkRail only supports API `1.0`, upgrade it or stay on extension `0.1.4`. The ThinkRail API requirement does not apply to standalone Pi.
 
 - **Pi:** run `pi install npm:@danvic712/pi-context-depot@latest`.
 - **ThinkRail:** open **Settings → Extensions & skills → Install package…**, enter `npm:@danvic712/pi-context-depot@latest`, then enable **ContextDepot Session Memory**.
 
-To pin an installation, replace `@latest` with a published version.
+`@latest` installs the latest published npm release. To pin an installation, replace `latest` with a published version number. Remove any old local extension entry before switching to npm, and keep one copy of the skill.
 
-Automatic capture requires a single enabled ContextDepot MCP entry with a resolvable `X-ContextDepot-Key` header and an exposed `session_capture` tool. The extension reuses the configuration, not the host's authenticated connection. Use an environment variable available to the host process; `!command` headers and OAuth or host sign-in credentials are not supported for capture, even if ordinary MCP tools work. [See connection requirements and how to stop capture](extensions/pi/README.md#automatic-activation).
+Automatic capture needs exactly one enabled entry in the host’s user-level `mcp.json` that declares a resolvable `X-ContextDepot-Key` header and exposes `session_capture`. The extension opens its own connection; it does not reuse the host’s authenticated connection. Make the key’s environment variable available to the host process. `!command` headers, OAuth, and host sign-in credentials are not supported for background capture. See [connection requirements and how to stop capture](extensions/pi/README.md#automatic-activation).
 
-In a release with automatic source headers, background capture requests default to `pi` or `thinkrail` unless a source is already configured. For ordinary tools, label the host connection separately:
+Background capture requests default to the source `pi` or `thinkrail` unless a source header is already configured. Ordinary MCP calls are sent by the host; use the prompt below to configure their connection or label their source separately.
 
 #### Copy the Pi or ThinkRail setup prompt
 
@@ -298,9 +312,7 @@ ContextDepot address: <existing connection or actual https://your-server/mcp>
 
 #### Verify capture
 
-To verify capture, finish a turn with a clear project decision. If you have a `turnReceiptId`, call `session_capture_status` on the same connection. `accepted` means the turn was queued, not that knowledge was saved. `workspace_no_match` means the server did not find a Workspace for the turn.
-
-If you previously installed a local copy of the extension, remove that entry before switching to npm. Keep one copy of the Skill in the host.
+After changing the configuration, restart the host and finish a turn with a clear project decision. Check **Activity → Session capture** in ContextDepot. If you have a `turnReceiptId`, you can also call `session_capture_status` on the original connection. `accepted` means the turn was queued, not that knowledge was saved. `workspace_no_match` means no workspace matched, not that the connection failed.
 
 ### Understand a capture result
 

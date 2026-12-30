@@ -24,7 +24,7 @@ public sealed class CaptureMetricSink(TimeProvider clock, ILogger logger)
             var label = outcome switch
             {
                 "accepted" or "disabled" or "skipped" or "ready" or "resolved" or "no_match" or "ambiguous" or
-                "paused" or "unauthorized" or "retry_exhausted" or "occupied" or "independent" or
+                "awaiting_workspace" or "paused" or "unauthorized" or "retry_exhausted" or "occupied" or "independent" or
                 "prepare" or "committed" or "no_memory" or "transient_failure" or "permanent_failure" or "sensitive" or
                 "empty" or "nonempty" or "valid" or "invalid_evidence" or "semantic_mismatch" or "insufficient_support" or
                 "safety_rejected" or "insufficient" or "contradicted" or "supported" or "conflict" or "incomplete" or "complete" or "truncated" or "degraded" or

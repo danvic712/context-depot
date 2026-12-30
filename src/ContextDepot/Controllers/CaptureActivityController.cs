@@ -14,6 +14,20 @@ namespace ContextDepot.Controllers;
 [ProducesResponseType<ProblemDetails>(503)]
 public sealed class CaptureActivityController(CaptureActivityAppService service) : ControllerBase
 {
+    /// <summary>Inspect or resolve a pending workspace choice for one retained turn.</summary>
+    /// <param name="request">Protected turn, operation and optional existing target.</param>
+    /// <param name="ct">Request cancellation token.</param>
+    /// <returns>Inspection returns authorized choices, optional local topic fragments and a unique project hint. Mutations return only a receipt. Acceptance does not imply saved knowledge.</returns>
+    /// <response code="200">The operation was evaluated.</response>
+    /// <response code="400">Invalid operation or references.</response>
+    /// <response code="403">Management access required.</response>
+    /// <response code="404">Turn, grant or confirmation unavailable.</response>
+    /// <response code="503">Storage unavailable.</response>
+    [HttpPost("turn/workspace")]
+    [ProducesResponseType<WorkspaceRecoveryResult>(200)]
+    public Task<WorkspaceRecoveryResult> RecoverAsync([FromBody] WorkspaceRecoveryRequest request, CancellationToken ct) =>
+        service.RecoverAsync(request, ct);
+
     /// <summary>Gets live progress or the retained, redacted outcome of a capture call.</summary>
     /// <remarks>Returns a live turn only inside retention. Archived outcomes contain no evidence.</remarks>
     /// <param name="traceId">The 32-character lowercase hexadecimal trace ID.</param>

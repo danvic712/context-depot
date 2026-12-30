@@ -103,7 +103,9 @@ internal sealed class CaptureActivityTimeline(ContextDepotDbContext db, CaptureL
         return new(links.Seal(CaptureLinks.Turn, locator), row.Received, row.Label, result,
             [.. row.HasUser ? new[] { "user" } : Array.Empty<string>(), .. row.HasAssistant ? new[] { "assistant" } : Array.Empty<string>()],
             row.Routing, row.Stage is "verification" or "extraction" or "persistence" ? row.Stage : null,
-            row.Status == "retry" ? row.Retry : null, matched, MatchedReasons: reasons, MatchedCandidateIndices: indices);
+            row.Status == "retry" ? row.Retry : null, matched, MatchedReasons: reasons, MatchedCandidateIndices: indices,
+            WorkspaceSource: row.WorkspaceId != null && row.RecoveryAction is "assign" or "inherited" or "clarified" or "clarifier" or "retry"
+                ? row.RecoveryAction : null);
     }
 
     private static string[] MatchingReasons(CaptureReadRow row, CaptureLocator locator) =>
@@ -117,6 +119,7 @@ internal sealed class CaptureActivityTimeline(ContextDepotDbContext db, CaptureL
                 CaptureResultFilter.HasExclusions => row.Excluded > 0,
                 CaptureResultFilter.Waiting => row.Waiting,
                 CaptureResultFilter.Failed => row.Status is "failed" or "incomplete",
+                CaptureResultFilter.Awaiting => row.Status == "awaitingWorkspace",
                 CaptureResultFilter.Unmatched => row.Status is "noMatch" or "ambiguous",
                 CaptureResultFilter.Unknown => row.Status == "unknown",
                 CaptureResultFilter.NoCreated => row.Created == 0 && !row.Waiting && row.Status is not ("failed" or "incomplete" or "unknown"),

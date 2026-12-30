@@ -1,4 +1,6 @@
 using System.Data;
+using ContextDepot.Application.AgentSessions;
+using ContextDepot.Infrastructure.AgentSessions;
 using System.Text.Json;
 using ContextDepot.Application.AgentSessions.Contracts;
 using ContextDepot.Application.AgentSessions.Dtos;
@@ -65,18 +67,22 @@ public sealed class SessionCaptureStatusRepository(ContextDepotDbContext db) : I
         var processing = messages.Any(m => m.Status == "processing") ? "processing" : messages.Any(m => m.Status == "pending") ? "pending" :
             messages.Any(m => m.Status == "failed") ? "failed" : messages.Length > 0 ? "completed" : "not_started";
         var terminal = processing is "completed" or "failed";
-        var result = route is not null && route.State != "promoted" ? route.ResultCode : terminal ?
+        var now = await SessionCaptureLocks.NowAsync(db, cancellationToken);
+        if (route?.ExpiresAt <= now || messages.Any(m => m.CaptureExpiresAt <= now)) return null;
+        var unresolved = route?.State == WorkspaceRecoveryPolicy.Waiting;
+        var waiting = unresolved && route?.ConfirmationUntil > now;
+        var result = waiting ? null : route is not null && route.State != "promoted" ? route.ResultCode : terminal ?
             createdIds.Length > 0 ? "saved" : user?.ResultCode ?? messages.FirstOrDefault()?.ResultCode : null;
         var phases = messages.Length > 0 ? messages.Select(m => new SessionCapturePhaseStatus(m.Phase, m.Id, m.EncryptedContent is null)).ToArray() :
             inboxMessages.Select(m => new SessionCapturePhaseStatus(m.Phase, m.Id, m.EncryptedContent is null)).ToArray();
-        var response = new SessionCaptureStatusResult(request.ReceiptId, route?.Id, route?.State ?? "not_applicable", processing,
-            result, user?.LastErrorCode ?? route?.LastErrorCode, path, phases, visibleIds,
+        var response = new SessionCaptureStatusResult(request.ReceiptId, route?.Id, waiting ? "pending" : unresolved ? "skipped" : route?.State ?? "not_applicable", processing,
+            result, unresolved ? null : user?.LastErrorCode ?? route?.LastErrorCode, path, phases, visibleIds,
             route?.CreatedAt ?? messages.Min(m => m.CreatedAt), route?.ExpiresAt ?? user?.CaptureExpiresAt,
             processing is "pending" or "processing" ? messages.Min(m => m.NextAttemptAt) : route?.State == "pending" ? route.NextAttemptAt : null,
             route?.AttemptCount ?? 0, user?.AttemptCount ?? route?.ExtractionAttemptCount ?? 0,
             user?.ProcessingStage ?? route?.ProcessingStage, user?.ExtractionReason ?? route?.ExtractionReason,
             terminal && user?.ExtractorVersion is ValidatedExtractionPlan.CurrentVersion or ValidatedExtractionPlan.EvidenceVersion
-                ? PublicResults(user.CandidateOutcomesJson) : null);
+                ? PublicResults(user.CandidateOutcomesJson) : null, waiting ? true : null, waiting ? route?.ConfirmationUntil : null);
         await transaction.CommitAsync(cancellationToken);
         return response;
     }

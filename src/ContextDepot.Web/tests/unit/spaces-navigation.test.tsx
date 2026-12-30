@@ -78,7 +78,7 @@ describe("Space browser navigation", () => {
       "/spaces",
       <Summary.Provider
         value={{
-          failed: false,
+          pending: false,
           refresh: () => {},
           summary: {
             openCount: 120,

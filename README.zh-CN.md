@@ -162,6 +162,18 @@ npx skills add danvic712/context-depot --skill context-depot --global
 | Pi | [ContextDepot Pi Package](#pi-与-thinkrail-扩展) |
 | ThinkRail | [ContextDepot 扩展](#pi-与-thinkrail-扩展) |
 
+### 空间匹配与补录
+
+已注册的 Pi 和 ThinkRail 可在同一分支沿用直接父回合的空间、用明确澄清补录上一轮，并在多次人工指定后建议固定目录。默认关闭，见[注册与撤销](extensions/pi/README.md#注册宿主与连续对话)。Codex 两阶段 Hook 继续使用单轮匹配或专属绑定。
+
+升级前先备份数据库。迁移 `20261228145647_WorkspaceRecovery` 新增空间别名与路由恢复字段，再应用 `20261228231514_CaptureHostContinuity` 添加宿主关联字段。暂存默认关闭。所有消费者升级后再开启。降级前关闭暂存并确认没有待确认或正在恢复的回合。
+
+1. 在空间详情打开「项目关联」，每行填写一个明确别名，最多 12 个。简介中的业务关键词帮助召回，不能单独决定写入。
+2. 在「设置 → 会话记忆」启用捕获和「暂存未匹配回合」，选择 1 至 24 小时。时限从首次接纳开始，受原保留期限制。缩短时限或关闭会清理超出范围的等待正文。
+3. 在「活动追踪 → 会话捕获」筛选「待确认空间」，展开会话并点击「指定空间」。选择同一项目的回合，核对可用空间后确认并提取。项目元数据发生变化且仍有尝试次数时可重新匹配。刷新查看新增、复用、未识别长期知识或失败。已经清理正文的旧记录不能恢复。
+
+Codex 专属项目可从「项目关联」复制绑定字段，在已有 Hook 模板的两个 `input` 中同时替换 `workspaceMode` 并添加 `workspace`、`expectedWorkspaceId`。仅用于支持该参数的服务端。不要并行启用全局自动和项目显式两套 Hook。从 Vault 等多项目目录工作时保留自动模式。Pi 与 ThinkRail 见[本地项目关联](extensions/pi/README.md#本地项目关联)。
+
 ### Codex 原生 MCP Hook
 
 Codex 会在提交提问和结束回合时分别发送可见的提问、回复和会话标识。ContextDepot 处理完整回合，复用匹配的已授权空间。当用户原话支持长期记忆且权限允许时，也可以创建项目空间。
@@ -245,16 +257,18 @@ env_http_headers = { "X-ContextDepot-Key" = "CONTEXTDEPOT_MCP_TOKEN" }
 
 ### Pi 与 ThinkRail 扩展
 
-支持安装即启用的 npm 版本发布后，在客户端安装 `@danvic712/pi-context-depot`。包已包含 ContextDepot Skill，通过宿主安装即可，无需下载源码仓库。
+在独立 Pi 的交互式终端或 ThinkRail 主聊天中，ContextDepot 扩展会在后台提交符合条件的回合。它发送用户可见的提问和最终回复原文，以及会话标识，不发送隐藏推理、工具参数或结果、附件。ContextDepot 将回合匹配到已授权的工作空间，并提取可长期保留的知识。npm 包也包含可主动检索和保存知识的 ContextDepot Skill。
 
-- **Pi** 运行 `pi install npm:@danvic712/pi-context-depot@latest`。
-- **ThinkRail** 在**设置 → Extensions & skills → Install package…**中输入 `npm:@danvic712/pi-context-depot@latest`，然后启用 **ContextDepot Session Memory**。
+**版本要求：**从扩展 `0.1.4` 起，后台捕获需要服务端支持 MCP `2026-07-28`，请先升级服务端。从扩展 `0.1.5` 起，ThinkRail 需要扩展 API `1.1`（稳定版 `v0.6.2` 已支持）。仅支持 API `1.0` 的 ThinkRail 请先升级宿主，或继续使用扩展 `0.1.4`。独立 Pi 不受 ThinkRail API 限制。
 
-需要固定版本时，将 `@latest` 换成已发布的具体版本。
+- **Pi：**运行 `pi install npm:@danvic712/pi-context-depot@latest`。
+- **ThinkRail：**在 **Settings → Extensions & skills → Install package…** 中输入 `npm:@danvic712/pi-context-depot@latest`，然后启用 **ContextDepot Session Memory**。
 
-自动捕获要求宿主仅启用一个声明了可解析 `X-ContextDepot-Key` 请求头的 ContextDepot MCP 条目，并公开 `session_capture`。扩展复用的是配置，不是宿主已认证的连接。建议使用宿主进程可读取的环境变量；`!command` 请求头、OAuth 和宿主登录态即使能用于普通 MCP，也不能用于自动捕获。[查看连接要求和停用方式](extensions/pi/README.md#自动启用)。
+`@latest` 安装 npm 上已发布的最新版本。需要固定版本时，将 `latest` 换成已发布的版本号。从本地版切换到 npm 时，先移除旧扩展入口；宿主只需保留一份 Skill。
 
-支持自动来源头的版本会给后台捕获请求默认标注 `pi` 或 `thinkrail`，已有显式来源优先。普通工具调用需单独标注宿主连接：
+自动捕获要求宿主的用户级 `mcp.json` 中仅启用一个声明了可解析 `X-ContextDepot-Key` 请求头的连接，并在该连接中公开 `session_capture`。扩展建立独立连接，不复用宿主的认证连接。请确保宿主进程能读取密钥环境变量；后台捕获不支持 `!command` 请求头、OAuth 或宿主登录态。[查看连接要求和停用方式](extensions/pi/README.md#自动启用)。
+
+后台捕获请求默认标注 `pi` 或 `thinkrail`，显式配置的来源头优先。普通 MCP 调用由宿主发送，可用下方提示词配置连接或单独标注来源。
 
 #### 复制提示词让 Pi 或 ThinkRail 配置
 
@@ -283,9 +297,7 @@ ContextDepot 地址：<已有连接或实际的 https://你的服务地址/mcp>
 
 #### 验证捕获
 
-要验证捕获，可完成一轮包含明确项目决策的对话。若有 `turnReceiptId`，可通过同一连接调用 `session_capture_status`。`accepted` 表示已入队，不代表已保存知识；`workspace_no_match` 表示服务端未匹配到 Workspace。
-
-从本地版切换到 npm 时，先移除宿主中的旧扩展条目。宿主只需保留一份 ContextDepot Skill。
+修改配置后重启宿主，完成一轮包含明确项目决定的对话，然后到 ContextDepot 的 **活动 → 会话捕获**查看。若有 `turnReceiptId`，也可以在原连接调用 `session_capture_status`。`accepted` 只表示已入队，不代表知识已保存；`workspace_no_match` 表示没有匹配到工作空间，不表示连接失败。
 
 ### 查看捕获结果
 

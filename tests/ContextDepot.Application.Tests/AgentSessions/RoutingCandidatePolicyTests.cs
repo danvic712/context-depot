@@ -36,6 +36,11 @@ public sealed class RoutingCandidatePolicyTests
 
     [Theory]
     [InlineData("database", "data", false)]
+    [InlineData("my-data", "data", false)]
+    [InlineData("data_backup", "data", false)]
+    [InlineData("other/data", "data", false)]
+    [InlineData("data.json", "data", false)]
+    [InlineData("use data.", "data", true)]
     [InlineData("use data now", "data", true)]
     [InlineData("摄影项目", "摄影", true)]
     [InlineData("摄影项目", "影", false)]

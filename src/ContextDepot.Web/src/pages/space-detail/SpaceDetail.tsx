@@ -15,6 +15,7 @@ import { Button } from "@/components/ui/button";
 import { RequestFeedback } from "@/components/feedback/RequestFeedback";
 import { SpaceDetailHeading } from "@/features/spaces/SpaceDetailHeading";
 import { SpaceContents } from "@/features/spaces/SpaceContents";
+import { ProjectAssociationDialog } from "@/features/spaces/ProjectAssociationDialog";
 import { SpaceSwitcher } from "@/features/spaces/SpaceBrowser";
 import "@/styles/spaces.css";
 import { DeleteWorkspaceDialog } from "@/features/spaces/DeleteWorkspaceDialog";
@@ -84,6 +85,11 @@ export function SpaceDetail() {
   const actions = space && (
     <>
       <SpaceSwitcher selectedSpaceId={space.id} />
+      <ProjectAssociationDialog
+        key={"project-" + space.id}
+        id={space.id}
+        path={space.path}
+      />
       <Button asChild variant="outline" size="sm">
         <Link
           to={`/search?${new URLSearchParams({ workspace: space.path })}`}

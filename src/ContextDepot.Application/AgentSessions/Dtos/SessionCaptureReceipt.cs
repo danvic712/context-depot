@@ -4,6 +4,10 @@ namespace ContextDepot.Application.AgentSessions.Dtos;
 public sealed record SessionCaptureReceipt(string Status, Guid? ReceiptId = null,
     Guid? TurnReceiptId = null, string? ResultCode = null)
 {
+    /// <summary>Optional, unconfirmed directory association for an authenticated host only.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public ProjectSuggestion? ProjectSuggestion { get; init; }
+
     /// <summary>Original retention deadline for the local activity link, including idempotent retries.</summary>
     [System.Text.Json.Serialization.JsonIgnore]
     public DateTimeOffset? LinkUntil { get; init; }

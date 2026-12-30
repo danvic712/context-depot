@@ -49,6 +49,8 @@ public sealed class SessionCaptureCallBudget(ContextDepotDbContext db, IOptionsM
         var now = await SessionCaptureLocks.NowAsync(db, cancellationToken);
         var settings = options.CurrentValue;
         if (!settings.Enabled) return new("lease_lost");
+        if (route?.InitialRouting is not null && !WorkspaceRecoveryPolicy.CanWait(route, settings, now))
+            return new("expired");
         var expires = route?.ExpiresAt ?? message?.CaptureExpiresAt ?? message?.CreatedAt.AddHours(settings.RetentionHours);
         if (expires is not null && expires <= now) return new("expired");
         if (route is not null)

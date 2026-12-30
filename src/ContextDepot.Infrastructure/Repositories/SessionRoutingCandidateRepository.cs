@@ -25,7 +25,9 @@ public sealed class SessionRoutingCandidateRepository(ScopedInferenceRuntimeSnap
             return new([], Outcome: new("permanent_failure", ResultCode: "unauthorized"));
         var inline = InlineProject.IsInline(lease.ResolverVersion);
         var profile = runtime.Value.Embedding;
-        if (scope.Workspaces.Count is 0 or > 512 || profile is null)
+        // A correction requires an exact current subject. Embedding the previous project can only add noise.
+        if (scope.Workspaces.Count is 0 or > 512 || profile is null ||
+            !inline && RoutingEvidence.Analyze(lease.UserContent).Correction)
             return RoutingCandidatePolicy.Select(scope, lease.UserContent, new Dictionary<Guid, double>(), profile is not null, inline: inline);
         float[]? vector = null;
         if (lease.EncryptedRoutingVector is not null && lease.RoutingEmbeddingFingerprint == profile.ProfileFingerprint)

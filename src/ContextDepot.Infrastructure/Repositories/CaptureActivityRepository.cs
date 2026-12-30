@@ -15,7 +15,9 @@ namespace ContextDepot.Infrastructure.Repositories;
 
 /// <summary>Projects live turns and archived results through the same current-key and workspace grants.</summary>
 internal sealed partial class CaptureActivityRepository(ContextDepotDbContext db, CaptureLinks links, ReviewCapture reviews,
-    IOptionsMonitor<SessionCaptureOptions> options, ContextDepot.Application.Reviews.Contracts.IReviewRepository reviewRepository) : ICaptureActivityRepository
+    IOptionsMonitor<SessionCaptureOptions> options, ContextDepot.Application.Reviews.Contracts.IReviewRepository reviewRepository,
+    ContextDepot.Application.AgentSessions.Contracts.ISessionContentProtector contentProtector,
+    ContextDepot.Application.Shared.Safety.Contracts.ISecretDetector secretDetector) : ICaptureActivityRepository
 {
     private readonly CaptureActivityTimeline timeline = new(db, links);
 
@@ -108,6 +110,17 @@ internal sealed partial class CaptureActivityRepository(ContextDepotDbContext db
                 try
                 {
                     overview = await CaptureQualityQuery.OverviewAsync(rows, ct);
+                    if (!query.WorkspaceId.HasValue && !query.UnboundOnly)
+                    {
+                        var routing = await rows.Where(x => x.InitialRouting != null && x.Status != "protected")
+                            .GroupBy(x => 1).Select(g => new WorkspaceRoutingCounts(g.Count(),
+                                g.Count(x => x.InitialRouting == "resolved"), g.Count(x => x.WorkspaceId != null),
+                                g.Count(x => x.Status == "awaitingWorkspace"),
+                                g.Count(x => (x.RecoveryAction == "assign" || x.RecoveryAction == "retry" || x.RecoveryAction == "clarified") && x.Routing == "promoted"),
+                                g.Count(x => (x.RecoveryAction == "retry" || x.RecoveryAction == "assign" || x.RecoveryAction == "clarified") &&
+                                    (x.Routing == "promoted" || !x.Waiting)))).SingleOrDefaultAsync(ct);
+                        overview = overview with { Routing = routing };
+                    }
                 }
                 catch (Exception ex) when (!ct.IsCancellationRequested && ex is System.Data.Common.DbException or TimeoutException)
                 {

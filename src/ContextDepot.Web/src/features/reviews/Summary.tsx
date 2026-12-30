@@ -1,14 +1,7 @@
 import { useEffect, useState, useCallback, type ReactNode } from "react";
+import { useTranslation } from "react-i18next";
 import { Link, useLocation } from "react-router";
-import {
-  ArrowRight,
-  ClipboardCheck,
-  CheckCircle,
-  ChevronRight,
-  Clock,
-  TriangleAlert,
-  Copy,
-} from "lucide-react";
+import { ClipboardCheck, Clock, TriangleAlert, Copy } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -19,6 +12,8 @@ import {
   ItemDescription,
 } from "@/components/ui/item";
 import { Skeleton } from "@/components/ui/skeleton";
+import { RequestFeedback } from "@/components/feedback/RequestFeedback";
+import { requestFailure, type RequestFailure } from "@/lib/request-failure";
 import { reviews, title, useReviewText } from "./api";
 import type { ReviewRow, ReviewSummary } from "./contracts";
 import { reviewIssuePath } from "./review-filters";
@@ -27,34 +22,32 @@ import "./reviews.css";
 import { Summary, useReviewSummary } from "./summary-context";
 /** Share one authorized snapshot between navigation, workspace directory and home. */
 export function ReviewProvider({ children }: { children: ReactNode }) {
-  const [summary, set] = useState<ReviewSummary>();
-  const [failed, fail] = useState(false);
+  const [snapshot, setSnapshot] = useState<{
+    epoch: number;
+    pathname: string;
+    summary?: ReviewSummary;
+    failure?: RequestFailure;
+  }>();
   const [epoch, bump] = useState(0);
   const refresh = useCallback(() => bump((x) => x + 1), []);
   const { pathname } = useLocation();
   useEffect(() => {
     const c = new AbortController();
-    function clear() {
-      set(undefined);
-      fail(true);
-    }
     if (!document.hidden)
       reviews
         .summary(c.signal)
-        .then((x) => {
-          if (!c.signal.aborted) {
-            set(x);
-            fail(false);
-          }
+        .then((summary) => {
+          if (!c.signal.aborted) setSnapshot({ epoch, pathname, summary });
         })
-        .catch(() => {
-          if (!c.signal.aborted) clear();
+        .catch((error: unknown) => {
+          if (!c.signal.aborted)
+            setSnapshot({ epoch, pathname, failure: requestFailure(error) });
         });
     const timer = setTimeout(refresh, 30000);
     function visibility() {
       if (document.hidden) {
         c.abort();
-        set(undefined);
+        setSnapshot(undefined);
       } else refresh();
     }
     window.addEventListener("focus", refresh);
@@ -67,7 +60,14 @@ export function ReviewProvider({ children }: { children: ReactNode }) {
     };
   }, [epoch, pathname, refresh]);
   return (
-    <Summary.Provider value={{ summary, failed, refresh }}>
+    <Summary.Provider
+      value={{
+        summary: snapshot?.summary,
+        failure: snapshot?.failure,
+        pending: snapshot?.epoch !== epoch || snapshot?.pathname !== pathname,
+        refresh,
+      }}
+    >
       {children}
     </Summary.Provider>
   );
@@ -106,6 +106,7 @@ function ReviewLink({ row }: { row: ReviewRow }) {
           <ItemTitle>{heading}</ItemTitle>
           <ItemDescription>
             {row.workspaceName} · {t(row.kind)}
+            {row.priority === "high" && ` · ${t("high")}`}
           </ItemDescription>
           {row.evidenceExpiresAt && row.status === "open" && (
             <small className="urgent">
@@ -117,55 +118,57 @@ function ReviewLink({ row }: { row: ReviewRow }) {
             <small>{new Date(row.remindAt).toLocaleString()}</small>
           )}
         </ItemContent>
-        <ChevronRight size={15} />
       </Link>
     </Item>
   );
 }
 export function HomeReviews() {
-  const { summary: s, failed, refresh } = useReviewSummary();
+  const { summary: s, failure, pending, refresh } = useReviewSummary();
   const t = useReviewText();
+  const { t: homeText } = useTranslation();
+  if (failure) {
+    return (
+      <section className="review-home" aria-label={t("pending")}>
+        <RequestFeedback
+          title={homeText("homeReviewLoadError")}
+          failure={failure}
+          onRetry={refresh}
+          pending={pending}
+          compact
+        />
+      </section>
+    );
+  }
+  if (s?.openCount === 0) return null;
+  const first = s?.previewItems[0];
   return (
-    <aside className="review-home">
+    <section className="review-home" aria-label={t("pending")}>
       <Card className="review-card">
-        {failed ? (
-          <Button variant="outline" onClick={refresh}>
-            {t("failure")} {t("retry")}
-          </Button>
-        ) : !s ? (
+        {!s ? (
           <Skeleton className="h-16" />
-        ) : s.openCount === 0 ? (
-          <Button asChild variant="ghost">
-            <Link to="/reviews">
-              <CheckCircle />
-              {t("noIssues")}
-              <ChevronRight />
-            </Link>
-          </Button>
         ) : (
           <>
-            <h2>
-              <ClipboardCheck />
-              {t("pending")} <Badge>{s.openCount}</Badge>
-            </h2>
-            <small>
-              {t("totals", {
-                high: s.highPriorityCount,
-                due: s.expiringWithin24hCount,
-              })}
-            </small>
-            {s.previewItems.map((r) => (
-              <ReviewLink key={r.id} row={r} />
-            ))}
-            <Button asChild>
-              <Link to="/reviews">
-                {t("all")}
-                <ArrowRight />
-              </Link>
-            </Button>
+            <div className="home-review-header">
+              <h2>
+                <ClipboardCheck aria-hidden="true" />
+                {t("pending")} <Badge>{s.openCount}</Badge>
+              </h2>
+              <Button variant="link" asChild>
+                <Link to="/reviews">{t("all")}</Link>
+              </Button>
+            </div>
+            {s.expiringWithin24hCount > 0 && (
+              <p className="home-review-warning">
+                <TriangleAlert aria-hidden="true" />
+                {homeText("homeEvidenceExpiring", {
+                  count: s.expiringWithin24hCount,
+                })}
+              </p>
+            )}
+            {first && <ReviewLink row={first} />}
           </>
         )}
       </Card>
-    </aside>
+    </section>
   );
 }

@@ -18,12 +18,27 @@ import { SessionMemoryFields } from "./SessionMemoryFields";
 import { SettingsResourceState } from "./SettingsResourceState";
 import { useSettingsResource } from "./use-settings-resource";
 
+import { AppSelect } from "@/components/ui/AppSelect";
+import {
+  AlertDialog,
+  AlertDialogContent,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogAction,
+  AlertDialogCancel,
+} from "@/components/ui/alert-dialog";
+
 export function SessionMemorySettings() {
   const { t } = useTranslation();
   const { refresh: refreshReviews } = useReviewSummary();
   const resource = useSettingsResource(getAgentSessionSettings);
   const [saved, setSaved] = useState<AgentSessionSettings>();
-  const [saving, setSaving] = useState<SessionSettingSwitch>();
+  const [saving, setSaving] = useState<
+    SessionSettingSwitch | "workspaceRecoveryHours"
+  >();
+  const [confirm, setConfirm] = useState(false);
   const [saveError, setSaveError] = useState<RequestFailure>();
   const request = useRef<AbortController | null>(null);
   useEffect(() => () => request.current?.abort(), []);
@@ -57,7 +72,10 @@ export function SessionMemorySettings() {
     setSaved(undefined);
     resource.refresh();
   }
-  async function toggle(field: SessionSettingSwitch, enabled: boolean) {
+  async function toggle(
+    field: SessionSettingSwitch | "workspaceRecoveryHours",
+    enabled: boolean | number,
+  ) {
     if (request.current || !data) return;
     const controller = new AbortController();
     request.current = controller;
@@ -141,7 +159,11 @@ export function SessionMemorySettings() {
               className={savingHere ? "cursor-wait" : undefined}
               disabled={unavailable && !checked}
               aria-describedby={id + "-state " + id + "-scope"}
-              onCheckedChange={(value) => toggle(field, value)}
+              onCheckedChange={(value) =>
+                field === "enableWorkspaceRecovery" && !value
+                  ? setConfirm(true)
+                  : toggle(field, value)
+              }
             />
           );
         }}
@@ -155,6 +177,38 @@ export function SessionMemorySettings() {
             <p>{t("memoryOff")}</p>
           ))}
       </SessionMemoryFields>
+      {data && (
+        <AppSelect
+          label={t("recoveryWindow")}
+          disabled={busy}
+          value={String(data.workspaceRecoveryHours)}
+          options={Array.from({ length: 24 }, (_, i) => ({
+            value: String(i + 1),
+            label: t("recoveryHours", { hours: i + 1 }),
+          }))}
+          onChange={(value) =>
+            void toggle("workspaceRecoveryHours", Number(value))
+          }
+        />
+      )}
+      <AlertDialog open={confirm} onOpenChange={setConfirm}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{t("stopRecovery")}</AlertDialogTitle>
+            <AlertDialogDescription>
+              {t("settingsWorkspaceRecoveryScope")}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>{t("cancelRecovery")}</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => void toggle("enableWorkspaceRecovery", false)}
+            >
+              {t("clearRecovery")}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </SettingsSection>
   );
 }

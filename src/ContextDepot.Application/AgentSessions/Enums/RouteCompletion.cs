@@ -16,5 +16,6 @@ public enum RouteCompletion
     BudgetDeferred,
     TransientFailure,
     PermanentFailure,
+    AwaitingWorkspace,
     RetryExhausted
 }
