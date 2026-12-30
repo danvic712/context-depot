@@ -266,16 +266,18 @@ For managed session lifecycle, recall and status tools instead of native Hooks, 
 
 ### Pi and ThinkRail extension
 
-Install `@danvic712/pi-context-depot` in your client after an npm release with automatic activation is available. The package includes the ContextDepot Skill and installs through the host without a repository checkout.
+The ContextDepot extension submits eligible turns from standalone Pi’s interactive TUI or ThinkRail’s main chat in the background. It sends the visible prompt and final reply with session identifiers, not hidden reasoning, tool arguments or results, or attachments. ContextDepot matches the turn to an authorized workspace and extracts durable knowledge. The npm package also includes the ContextDepot skill for on-demand recall and saving.
+
+**Compatibility:** Background capture in extension `0.1.4` and later needs a server that supports MCP `2026-07-28`. Upgrade the server first. In ThinkRail, extension `0.1.5` and later needs extension API `1.1`, supported by stable ThinkRail `v0.6.2`. If your ThinkRail only supports API `1.0`, upgrade it or stay on extension `0.1.4`. The ThinkRail API requirement does not apply to standalone Pi.
 
 - **Pi:** run `pi install npm:@danvic712/pi-context-depot@latest`.
 - **ThinkRail:** open **Settings → Extensions & skills → Install package…**, enter `npm:@danvic712/pi-context-depot@latest`, then enable **ContextDepot Session Memory**.
 
-To pin an installation, replace `@latest` with a published version.
+`@latest` installs the latest published npm release. To pin an installation, replace `latest` with a published version number. Remove any old local extension entry before switching to npm, and keep one copy of the skill.
 
-Automatic capture requires a single enabled ContextDepot MCP entry with a resolvable `X-ContextDepot-Key` header and an exposed `session_capture` tool. The extension reuses the configuration, not the host's authenticated connection. Use an environment variable available to the host process; `!command` headers and OAuth or host sign-in credentials are not supported for capture, even if ordinary MCP tools work. [See connection requirements and how to stop capture](extensions/pi/README.md#automatic-activation).
+Automatic capture needs exactly one enabled entry in the host’s user-level `mcp.json` that declares a resolvable `X-ContextDepot-Key` header and exposes `session_capture`. The extension opens its own connection; it does not reuse the host’s authenticated connection. Make the key’s environment variable available to the host process. `!command` headers, OAuth, and host sign-in credentials are not supported for background capture. See [connection requirements and how to stop capture](extensions/pi/README.md#automatic-activation).
 
-In a release with automatic source headers, background capture requests default to `pi` or `thinkrail` unless a source is already configured. For ordinary tools, label the host connection separately:
+Background capture requests default to the source `pi` or `thinkrail` unless a source header is already configured. Ordinary MCP calls are sent by the host; use the prompt below to configure their connection or label their source separately.
 
 #### Copy the Pi or ThinkRail setup prompt
 
@@ -310,9 +312,7 @@ ContextDepot address: <existing connection or actual https://your-server/mcp>
 
 #### Verify capture
 
-To verify capture, finish a turn with a clear project decision. If you have a `turnReceiptId`, call `session_capture_status` on the same connection. `accepted` means the turn was queued, not that knowledge was saved. `workspace_no_match` means the server did not find a Workspace for the turn.
-
-If you previously installed a local copy of the extension, remove that entry before switching to npm. Keep one copy of the Skill in the host.
+After changing the configuration, restart the host and finish a turn with a clear project decision. Check **Activity → Session capture** in ContextDepot. If you have a `turnReceiptId`, you can also call `session_capture_status` on the original connection. `accepted` means the turn was queued, not that knowledge was saved. `workspace_no_match` means no workspace matched, not that the connection failed.
 
 ### Understand a capture result
 
