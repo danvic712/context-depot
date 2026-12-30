@@ -207,7 +207,7 @@ async function mount(lang: "en" | "zh" = "en") {
     root.render(
       <Summary.Provider
         value={{
-          failed: false,
+          pending: false,
           refresh: () => {
             refreshCount++;
           },

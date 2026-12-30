@@ -17,10 +17,12 @@ export function SearchBox({
   onSearch,
   home = false,
   sidebar = false,
+  placeholder,
   onChange,
 }: {
   home?: boolean;
   sidebar?: boolean;
+  placeholder?: string;
   value: string;
   onSearch: (q: string) => void;
   onChange?: (q: string) => void;
@@ -88,7 +90,7 @@ export function SearchBox({
               spellCheck={false}
               enterKeyHint="search"
               maxLength={4000}
-              placeholder={t("searchPlaceholder")}
+              placeholder={placeholder ?? t("searchPlaceholder")}
             />
             <InputGroupAddon align="inline-start">
               <SearchIcon aria-hidden="true" />
